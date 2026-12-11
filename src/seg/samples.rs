@@ -2,7 +2,8 @@ use super::overlap::overlaps;
 use super::{
     Document, Error, FRACTIONAL_TYPE_OCCUPANCY, FRACTIONAL_TYPE_PROBABILITY, Frame, Kind,
     LABEL_MAP_SEGMENTATION_STORAGE, SEGMENTATION_TYPE_FRACTIONAL, SEGMENTS_OVERLAP_NO,
-    SEGMENTS_OVERLAP_YES, TAG_MAXIMUM_FRACTIONAL_VALUE, TAG_SEGMENTATION_FRACTIONAL_TYPE, invalid,
+    SEGMENTS_OVERLAP_YES, TAG_MAXIMUM_FRACTIONAL_VALUE, TAG_PIXEL_PADDING_VALUE,
+    TAG_SEGMENTATION_FRACTIONAL_TYPE, invalid,
 };
 use crate::derivedio as dio;
 use crate::fmath;
@@ -22,6 +23,7 @@ pub(crate) fn read_sample_layout(obj: &Object, doc: &mut Document) -> Result<(),
             ));
         }
         doc.label_map_bits_allocated = bits_allocated;
+        doc.pixel_padding_value = label_map_padding_value(obj);
     } else if doc.segmentation_type == SEGMENTATION_TYPE_FRACTIONAL {
         if bits_allocated != 0 && bits_allocated != 8 {
             return Err(Error::wrap(
@@ -52,6 +54,10 @@ pub(crate) fn read_sample_layout(obj: &Object, doc: &mut Document) -> Result<(),
         ));
     }
     Ok(())
+}
+fn label_map_padding_value(obj: &Object) -> Option<u16> {
+    let value = *dio::ints(Some(obj), TAG_PIXEL_PADDING_VALUE)?.first()?;
+    u16::try_from(value).ok()
 }
 pub const DEFAULT_FRACTIONAL_THRESHOLD: f64 = 0.5;
 pub(crate) fn normalize_fractional_threshold(threshold: f64) -> Result<f64, Error> {

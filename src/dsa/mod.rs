@@ -276,7 +276,8 @@ fn number_of_frames(obj: &Object) -> i64 {
     let Some(value) = obj.get_string(TAG_NUMBER_OF_FRAMES) else {
         return 0;
     };
-    match crate::numtext::parse_int(value.trim()) {
+    let value = crate::object::text::clean_text_value(crate::object::Vr::IS, &value);
+    match crate::numtext::parse_int(&value) {
         Ok(n) if n >= 0 => n,
         _ => 0,
     }

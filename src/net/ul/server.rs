@@ -14,6 +14,11 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+mod accept_retry;
+#[cfg(test)]
+mod tests;
+use accept_retry::AcceptBackoff;
+pub(super) use accept_retry::accept_error_is_fatal;
 pub const DEFAULT_SERVER_MAX_CONCURRENT_ASSOCIATIONS: usize = 64;
 pub const DEFAULT_SERVER_NEGOTIATION_TIMEOUT: Nanos = Nanos(10_000_000_000);
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -23,12 +28,14 @@ pub enum SaturationPolicy {
     Reject,
 }
 pub type AssociationHandler = Arc<dyn Fn(&Ctx, &Association) -> Result<()> + Send + Sync>;
+pub type AcceptErrorHandler = Arc<dyn Fn(&Error) + Send + Sync>;
 #[derive(Clone, Default)]
 pub struct AssociationServerOptions {
     pub accept: AcceptOptions,
     pub max_concurrent_associations: i64,
     pub saturation_policy: SaturationPolicy,
     pub handler: Option<AssociationHandler>,
+    pub on_accept_error: Option<AcceptErrorHandler>,
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AssociationServerMetrics {
@@ -46,9 +53,11 @@ pub struct AssociationServerMetrics {
     pub sink_panics: u64,
     pub raw_dropped: u64,
     pub raw_sink_panics: u64,
+    pub accept_errors: u64,
 }
 #[derive(Default)]
 struct Counters {
+    accept_errors: AtomicU64,
     negotiating: AtomicI64,
     active: AtomicI64,
     accepted: AtomicU64,
@@ -77,6 +86,8 @@ struct Shared {
     done: (Mutex<bool>, Condvar),
     owned_dispatcher: Option<Arc<Dispatcher>>,
     owned_raw_dispatcher: Option<Arc<RawPduDispatcher>>,
+    #[cfg(test)]
+    failing_spawns: std::sync::atomic::AtomicUsize,
 }
 pub struct AssociationServer {
     listener: Arc<Listener>,
@@ -149,6 +160,8 @@ impl AssociationServer {
                 done: (Mutex::new(false), Condvar::new()),
                 owned_dispatcher,
                 owned_raw_dispatcher,
+                #[cfg(test)]
+                failing_spawns: Default::default(),
             }),
         })
     }
@@ -237,25 +250,58 @@ impl AssociationServer {
         cond.notify_all();
     }
     fn accept_loop(&self, ctx: &Ctx) -> Result<()> {
+        let mut backoff = AcceptBackoff::default();
         loop {
-            if self.options.saturation_policy == SaturationPolicy::Backpressure {
+            let backpressure = self.options.saturation_policy == SaturationPolicy::Backpressure;
+            if backpressure {
                 self.acquire_slot(ctx)?;
-                match self.listener.accept_conn(ctx) {
-                    Ok(conn) => self.start_connection(ctx, Arc::new(conn)),
-                    Err(e) => {
-                        Self::release_slot(&self.shared);
-                        return Err(e);
-                    }
-                }
-                continue;
             }
-            let conn = Arc::new(self.listener.accept_conn(ctx)?);
-            if self.try_acquire_slot() {
+            let conn = match self.listener.accept_attempt(ctx) {
+                Ok(conn) => {
+                    backoff.reset();
+                    Arc::new(conn)
+                }
+                Err(failure) => {
+                    if backpressure {
+                        Self::release_slot(&self.shared);
+                    }
+                    if !failure.transient {
+                        return Err(failure.error);
+                    }
+                    self.report_accept_error(&failure.error);
+                    backoff.wait(ctx, &self.listener);
+                    continue;
+                }
+            };
+            if backpressure || self.try_acquire_slot() {
                 self.start_connection(ctx, conn);
             } else {
                 self.reject_saturated(ctx, &conn);
             }
         }
+    }
+    fn report_accept_error(&self, err: &Error) {
+        self.shared
+            .counters
+            .accept_errors
+            .fetch_add(1, Ordering::SeqCst);
+        if let Some(cb) = &self.options.on_accept_error {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb(err)));
+        }
+    }
+    fn spawn_worker(&self, f: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+        #[cfg(test)]
+        {
+            let failing = &self.shared.failing_spawns;
+            let mut n = failing.load(Ordering::SeqCst);
+            while n > 0 {
+                match failing.compare_exchange(n, n - 1, Ordering::SeqCst, Ordering::SeqCst) {
+                    Ok(_) => return Err(std::io::Error::other("thread start refused")),
+                    Err(current) => n = current,
+                }
+            }
+        }
+        std::thread::Builder::new().spawn(f).map(drop)
     }
     fn start_connection(&self, ctx: &Ctx, conn: Arc<Conn>) {
         let id = self.shared.next_id.fetch_add(1, Ordering::SeqCst);
@@ -289,19 +335,29 @@ impl AssociationServer {
         }));
         let handler = self.options.handler.clone().expect("checked in new");
         let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            serve_connection(&shared, id, conn.clone(), accept, &handler, &ctx);
-            shared
-                .connections
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&id);
-            conn.close();
-            Self::release_slot(&shared);
-            let (lock, cond) = &shared.running;
-            *lock.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
-            cond.notify_all();
+        let worker_conn = conn.clone();
+        let started = self.spawn_worker(move || {
+            serve_connection(&shared, id, worker_conn.clone(), accept, &handler, &ctx);
+            Self::end_connection(&shared, id, &worker_conn);
         });
+        if let Err(e) = started {
+            Self::end_connection(&self.shared, id, &conn);
+            self.report_accept_error(&Error::other(format!(
+                "dicom ul: connection thread did not start: {e}"
+            )));
+        }
+    }
+    fn end_connection(shared: &Shared, id: u64, conn: &Conn) {
+        shared
+            .connections
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+        conn.close();
+        Self::release_slot(shared);
+        let (lock, cond) = &shared.running;
+        *lock.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        cond.notify_all();
     }
     fn wait_connections(&self) {
         let (lock, cond) = &self.shared.running;
@@ -441,6 +497,7 @@ impl AssociationServer {
             sink_panics: events.sink_panics,
             raw_dropped: raw.dropped,
             raw_sink_panics: raw.panics,
+            accept_errors: c.accept_errors.load(Ordering::SeqCst),
             negotiating: c.negotiating.load(Ordering::SeqCst),
             active: c.active.load(Ordering::SeqCst),
             accepted: c.accepted.load(Ordering::SeqCst),

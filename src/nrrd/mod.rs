@@ -177,6 +177,8 @@ fn space_alias(name: &str) -> Option<&'static str> {
         "lpst" => "left-posterior-superior-time",
         "rast" => "right-anterior-superior-time",
         "last" => "left-anterior-superior-time",
+        "right up" => "right-up",
+        "right down" => "right-down",
         _ => return None,
     })
 }
@@ -261,7 +263,7 @@ pub fn parse_header(data: &[u8]) -> Result<(Header, usize), Error> {
     if eof
         || !magic.starts_with(b"NRRD000")
         || magic.len() != 8
-        || !(b'1'..=b'5').contains(&magic[7])
+        || !(b'1'..=b'6').contains(&magic[7])
     {
         return Err(bare(Sentinel::NotNrrd));
     }
@@ -364,6 +366,8 @@ fn parse_fields(h: &mut Header) -> Result<(), Error> {
         }
         h.space_dim = if name.ends_with("-time") {
             4
+        } else if name == "right-up" || name == "right-down" {
+            2
         } else if matches!(
             name.as_str(),
             "scanner-xyz" | "3d-right-handed" | "3d-left-handed"

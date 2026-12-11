@@ -5,6 +5,9 @@ use crate::fmath;
 use crate::render::GeometryAffine;
 use crate::textfmt::float_v;
 use std::collections::BTreeSet;
+mod split;
+#[cfg(test)]
+mod tests;
 pub trait LabelField {
     fn dims(&self) -> [i64; 3];
     fn index_to_patient(&self) -> GeometryAffine;
@@ -55,6 +58,7 @@ pub struct LabelSurface {
     pub mesh: Mesh,
     pub pairs: Vec<[u32; 2]>,
     pub labels: Vec<u32>,
+    pub unresolved_cells: i64,
 }
 impl LabelSurface {
     pub fn label_mesh(&self, label: u32) -> Option<Mesh> {
@@ -139,6 +143,7 @@ pub fn extract_labels(
         },
         pairs: nets.pairs,
         labels: nets.seen.into_iter().collect(),
+        unresolved_cells: nets.unresolved,
     };
     if frame.det < 0.0 {
         for t in surface.mesh.triangles.iter_mut() {
@@ -160,13 +165,103 @@ struct SurfaceNets {
     triangles: Vec<[u32; 3]>,
     pairs: Vec<[u32; 2]>,
     seen: BTreeSet<u32>,
+    unresolved: i64,
 }
 fn distinct_labels(corners: [u32; 8]) -> usize {
     (0..8)
         .filter(|i| !corners[..*i].contains(&corners[*i]))
         .count()
 }
+const NONE: u32 = u32::MAX;
+const COUNTED: u32 = 1 << 31;
+struct Slice {
+    z: i64,
+    labels: Vec<u32>,
+    first: Vec<usize>,
+    last: Vec<usize>,
+    seen: Vec<u32>,
+    error: Option<MeshError>,
+    reached: bool,
+}
+impl Slice {
+    fn new(px: usize, py: usize) -> Slice {
+        Slice {
+            z: i64::MIN,
+            labels: vec![0; px * py],
+            first: vec![usize::MAX; py],
+            last: vec![0; py],
+            seen: Vec::new(),
+            error: None,
+            reached: false,
+        }
+    }
+    fn widen(&self, y: usize, range: (usize, usize)) -> (usize, usize) {
+        (
+            range.0.min(self.first[y]).min(self.first[y + 1]),
+            range.1.max(self.last[y]).max(self.last[y + 1]),
+        )
+    }
+}
+struct CellPlane {
+    base: Vec<u32>,
+    assign: Vec<u32>,
+    written: Vec<(usize, usize)>,
+}
 impl SurfaceNets {
+    fn load(&self, field: &dyn LabelField, raw: &mut [u32], slice: &mut Slice, z: i64) {
+        let (nx, ny) = (self.nx, self.ny);
+        let px = nx + 2;
+        slice.z = z;
+        slice.seen.clear();
+        slice.error = None;
+        slice.reached = false;
+        slice.first.fill(usize::MAX);
+        slice.last.fill(0);
+        if z < 0 || z >= self.nz {
+            slice.labels.fill(0);
+            return;
+        }
+        if let Err(e) = field.read_labels(z, raw) {
+            slice.labels.fill(0);
+            slice.error = Some(e);
+            return;
+        }
+        let keep = self.keep.as_ref();
+        let mut newest = 0u32;
+        for y in 0..ny {
+            let row = &mut slice.labels[(y + 1) * px + 1..(y + 1) * px + 1 + nx];
+            let (mut first, mut last) = (usize::MAX, 0usize);
+            let (mut read, mut before) = (0u32, 0u32);
+            for (x, label) in raw[y * nx..(y + 1) * nx].iter().enumerate() {
+                if *label != read {
+                    read = *label;
+                    let kept = if keep.is_some_and(|keep| !keep.contains(&read)) {
+                        0
+                    } else {
+                        read
+                    };
+                    if kept != before {
+                        first = first.min(x);
+                        last = x + 1;
+                        before = kept;
+                        if kept != 0 && kept != newest {
+                            slice.seen.push(kept);
+                            newest = kept;
+                        }
+                    }
+                }
+                row[x] = before;
+            }
+            if before != 0 {
+                first = first.min(nx);
+                last = nx + 1;
+            }
+            slice.first[y + 1] = first;
+            slice.last[y + 1] = last;
+        }
+        slice.seen.sort_unstable();
+        slice.seen.dedup();
+    }
     fn build(
         &mut self,
         field: &dyn LabelField,
@@ -174,91 +269,183 @@ impl SurfaceNets {
     ) -> Result<(), MeshError> {
         let (nx, ny) = (self.nx, self.ny);
         let (px, py) = (nx + 2, ny + 2);
-        let mut labels = [vec![0u32; px * py], vec![0u32; px * py]];
+        let mut slices: [Slice; 4] = std::array::from_fn(|_| Slice::new(px, py));
         let mut raw = vec![0u32; nx * ny];
-        let mut loaded = [-2i64; 2];
         let (cx, cy) = (nx + 1, ny + 1);
-        let mut ids = [vec![0u32; cx * cy], vec![0u32; cx * cy]];
-        const NONE: u32 = u32::MAX;
+        let mut planes: [CellPlane; 2] = std::array::from_fn(|_| CellPlane {
+            base: vec![NONE; cx * cy],
+            assign: vec![0; cx * cy],
+            written: vec![(0, 0); cy],
+        });
         let budget_options = Options {
             max_triangles: opts.max_triangles,
             max_bytes: opts.max_bytes,
             ..Options::default()
         };
+        let slot = |z: i64| z.rem_euclid(4) as usize;
         for k in -1..self.nz {
-            for z in [k, k + 1] {
-                let slot = (z & 1) as usize;
-                if loaded[slot] == z {
+            for z in k - 1..=k + 2 {
+                if slices[slot(z)].z != z {
+                    self.load(field, &mut raw, &mut slices[slot(z)], z);
+                }
+                let slice = &mut slices[slot(z)];
+                if (z == k || z == k + 1) && !slice.reached {
+                    slice.reached = true;
+                    if let Some(e) = slice.error.take() {
+                        return Err(e);
+                    }
+                    self.seen.extend(slice.seen.iter().copied());
+                }
+            }
+            let (lo, hi) = (&slices[slot(k)], &slices[slot(k + 1)]);
+            let corners_of = |plane: i64, i: usize, j: usize| -> [u32; 8] {
+                let (a, b) = (&slices[slot(plane)].labels, &slices[slot(plane + 1)].labels);
+                let o = j * px + i;
+                [
+                    a[o],
+                    a[o + 1],
+                    a[o + px],
+                    a[o + px + 1],
+                    b[o],
+                    b[o + 1],
+                    b[o + px],
+                    b[o + px + 1],
+                ]
+            };
+            let (plane_slot, previous_slot) = (((k + 1) & 1) as usize, (k & 1) as usize);
+            let (head, tail) = planes.split_at_mut(1);
+            let (plane, previous) = if plane_slot == 0 {
+                (&mut head[0], &mut tail[0])
+            } else {
+                (&mut tail[0], &mut head[0])
+            };
+            debug_assert_ne!(plane_slot, previous_slot);
+            for j in 0..cy {
+                let (w0, w1) = plane.written[j];
+                plane.base[j * cx + w0..j * cx + w1].fill(NONE);
+                let (first, last) = hi.widen(j, lo.widen(j, (usize::MAX, 0)));
+                if first >= last {
+                    plane.written[j] = (0, 0);
                     continue;
                 }
-                let buffer = &mut labels[slot];
-                buffer.fill(0);
-                if z >= 0 && z < self.nz {
-                    field.read_labels(z, &mut raw)?;
-                    for y in 0..ny {
-                        let row = &mut buffer[(y + 1) * px + 1..(y + 1) * px + 1 + nx];
-                        for (x, label) in raw[y * nx..(y + 1) * nx].iter().enumerate() {
-                            let mut label = *label;
-                            if self
-                                .keep
-                                .as_ref()
-                                .is_some_and(|keep| !keep.contains(&label))
-                            {
-                                label = 0;
-                            }
-                            row[x] = label;
-                            if label != 0 {
-                                self.seen.insert(label);
-                            }
-                        }
+                plane.written[j] = (first, last);
+                for i in first..last {
+                    let at = j * cx + i;
+                    let corners = corners_of(k, i, j);
+                    if corners == [corners[0]; 8] {
+                        continue;
                     }
-                }
-                loaded[slot] = z;
-            }
-            let (lo, hi) = (&labels[(k & 1) as usize], &labels[((k + 1) & 1) as usize]);
-            let (plane_slot, previous_slot) = (((k + 1) & 1) as usize, (k & 1) as usize);
-            for j in 0..cy {
-                for i in 0..cx {
-                    let o = j * px + i;
-                    let corners = [
-                        lo[o],
-                        lo[o + 1],
-                        lo[o + px],
-                        lo[o + px + 1],
-                        hi[o],
-                        hi[o + 1],
-                        hi[o + px],
-                        hi[o + px + 1],
-                    ];
                     let distinct = distinct_labels(corners);
-                    let mut id = NONE;
-                    if distinct > 1 {
-                        id = self.position.len() as u32;
+                    let mut mask = 0u8;
+                    for (c, label) in corners.iter().enumerate() {
+                        mask |= u8::from(*label != corners[0]) << c;
+                    }
+                    if distinct == 2 && split::plain(mask) {
+                        plane.base[at] = self.position.len() as u32;
+                        plane.assign[at] = 0;
                         self.position
                             .push([i as f64 - 0.5, j as f64 - 0.5, k as f64 + 0.5]);
                         self.cell.push([i as i32 - 1, j as i32 - 1, k as i32]);
+                        self.kind.push(2);
+                        continue;
+                    }
+                    let vertices = split::cell_vertices(&corners, |f| {
+                        let (axis, side) = (f / 2, f % 2);
+                        let mut n = [i as i64, j as i64, k];
+                        n[axis] += if side == 1 { 1 } else { -1 };
+                        if n[0] < 0 || n[0] >= cx as i64 || n[1] < 0 || n[1] >= cy as i64 {
+                            return true;
+                        }
+                        let neighbor = corners_of(n[2], n[0] as usize, n[1] as usize);
+                        split::pairing(&corners, &neighbor, f)
+                    });
+                    let id = self.position.len() as u32;
+                    plane.base[at] = id;
+                    plane.assign[at] = vertices.assign;
+                    let low = [i as i32 - 1, j as i32 - 1, k as i32];
+                    for v in 0..u32::from(vertices.count) {
+                        let place = if vertices.count == 1 {
+                            [0.5; 3]
+                        } else {
+                            split::vertex_place(vertices, v, &corners)
+                        };
+                        self.position.push([
+                            f64::from(low[0]) + place[0],
+                            f64::from(low[1]) + place[1],
+                            f64::from(low[2]) + place[2],
+                        ]);
+                        self.cell.push(low);
                         self.kind.push(distinct as u8);
                     }
-                    ids[plane_slot][j * cx + i] = id;
+                    for f in [0usize, 2, 4] {
+                        if vertices.suspect & (1 << f) == 0 {
+                            continue;
+                        }
+                        let other = match f {
+                            0 if i > 0 => Some((false, at - 1)),
+                            2 if j > 0 => Some((false, at - cx)),
+                            4 => Some((true, at)),
+                            _ => None,
+                        };
+                        let Some((below, n)) = other else { continue };
+                        let (n_base, n_assign) = if below {
+                            (previous.base[n], previous.assign[n])
+                        } else {
+                            (plane.base[n], plane.assign[n])
+                        };
+                        if n_base == NONE {
+                            continue;
+                        }
+                        let here = split::FACES[f].edges.map(|e| vertices.of(e as usize));
+                        let there = split::FACES[f ^ 1]
+                            .edges
+                            .map(|e| split::vertex_of(n_assign, e as usize));
+                        if here != [here[0]; 4] || there != [there[0]; 4] {
+                            continue;
+                        }
+                        if plane.assign[at] & COUNTED == 0 {
+                            plane.assign[at] |= COUNTED;
+                            self.unresolved += 1;
+                        }
+                        let mark = if below {
+                            &mut previous.assign[n]
+                        } else {
+                            &mut plane.assign[n]
+                        };
+                        if *mark & COUNTED == 0 {
+                            *mark |= COUNTED;
+                            self.unresolved += 1;
+                        }
+                    }
                 }
             }
-            let (plane, previous) = (&ids[plane_slot], &ids[previous_slot]);
-            let at = |ids: &[u32], i: i64, j: i64| ids[((j + 1) as usize) * cx + (i + 1) as usize];
+            let (plane, previous) = (&*plane, &*previous);
+            let at = |cells: &CellPlane, i: i64, j: i64, e: usize| {
+                let c = ((j + 1) as usize) * cx + (i + 1) as usize;
+                cells.base[c] + split::vertex_of(cells.assign[c], e)
+            };
             let label =
                 |buffer: &[u32], x: i64, y: i64| buffer[((y + 1) as usize) * px + (x + 1) as usize];
-            let (wx, wy) = (nx as i64, ny as i64);
+            let wy = ny as i64;
+            let (lo_labels, hi_labels) = (&lo.labels[..], &hi.labels[..]);
             for y in 0..wy {
-                for x in 0..wx {
-                    let (a, b) = (label(lo, x, y), label(hi, x, y));
+                let row = y as usize + 1;
+                let first = lo.first[row].min(hi.first[row]);
+                let last = lo.last[row].max(hi.last[row]);
+                if first >= last {
+                    continue;
+                }
+                for x in first as i64..last as i64 - 1 {
+                    let (a, b) = (label(lo_labels, x, y), label(hi_labels, x, y));
                     if a != b {
                         self.quad(
                             a,
                             b,
                             [
-                                at(plane, x - 1, y - 1),
-                                at(plane, x, y - 1),
-                                at(plane, x, y),
-                                at(plane, x - 1, y),
+                                at(plane, x - 1, y - 1, 11),
+                                at(plane, x, y - 1, 10),
+                                at(plane, x, y, 8),
+                                at(plane, x - 1, y, 9),
                             ],
                         );
                     }
@@ -266,34 +453,44 @@ impl SurfaceNets {
             }
             if k >= 0 {
                 for y in 0..wy {
-                    for x in -1..wx {
-                        let (a, b) = (label(lo, x, y), label(lo, x + 1, y));
+                    let row = y as usize + 1;
+                    if lo.first[row] >= lo.last[row] {
+                        continue;
+                    }
+                    for x in lo.first[row] as i64 - 1..lo.last[row] as i64 - 1 {
+                        let (a, b) = (label(lo_labels, x, y), label(lo_labels, x + 1, y));
                         if a != b {
                             self.quad(
                                 a,
                                 b,
                                 [
-                                    at(previous, x, y - 1),
-                                    at(previous, x, y),
-                                    at(plane, x, y),
-                                    at(plane, x, y - 1),
+                                    at(previous, x, y - 1, 3),
+                                    at(previous, x, y, 2),
+                                    at(plane, x, y, 0),
+                                    at(plane, x, y - 1, 1),
                                 ],
                             );
                         }
                     }
                 }
                 for y in -1..wy {
-                    for x in 0..wx {
-                        let (a, b) = (label(lo, x, y), label(lo, x, y + 1));
+                    let row = (y + 1) as usize;
+                    let first = lo.first[row].min(lo.first[row + 1]);
+                    let last = lo.last[row].max(lo.last[row + 1]);
+                    if first >= last {
+                        continue;
+                    }
+                    for x in first as i64..last as i64 - 1 {
+                        let (a, b) = (label(lo_labels, x, y), label(lo_labels, x, y + 1));
                         if a != b {
                             self.quad(
                                 a,
                                 b,
                                 [
-                                    at(previous, x - 1, y),
-                                    at(plane, x - 1, y),
-                                    at(plane, x, y),
-                                    at(previous, x, y),
+                                    at(previous, x - 1, y, 7),
+                                    at(plane, x - 1, y, 5),
+                                    at(plane, x, y, 4),
+                                    at(previous, x, y, 6),
                                 ],
                             );
                         }

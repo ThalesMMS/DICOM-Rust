@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-pub(super) static STD_NAMES: [(u32, &str, &str); 14486] = [
+pub(super) static STD_NAMES: [(u32, &str, &str); 14487] = [
     (0x00000000, "CommandGroupLength", "Command Group Length"),
     (0x00000001, "CommandLengthToEnd", "Command Length To End"),
     (0x00000002, "AffectedSOPClassUID", "Affected SOP Class UID"),
@@ -2003,6 +2003,7 @@ pub(super) static STD_NAMES: [(u32, &str, &str); 14486] = [
     (0x00209164, "DimensionOrganizationUID", "Dimension Organization UID"),
     (0x00209165, "DimensionIndexPointer", "Dimension Index Pointer"),
     (0x00209167, "FunctionalGroupPointer", "Functional Group Pointer"),
+    (0x00209168, "TotalNumberOfFramesInConcatenation", "Total Number Of Frames In Concatenation"),
     (0x00209170, "UnassignedSharedConvertedAttributesSequence", "Unassigned Shared Converted Attributes Sequence"),
     (0x00209171, "UnassignedPerFrameConvertedAttributesSequence", "Unassigned Per Frame Converted Attributes Sequence"),
     (0x00209172, "ConversionSourceAttributesSequence", "Conversion Source Attributes Sequence"),

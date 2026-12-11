@@ -203,16 +203,34 @@ pub fn read_stl(data: &[u8], options: ReadOptions) -> Result<Mesh, MeshError> {
     if data.len() >= 84 {
         let count = u64::from(u32::from_le_bytes([data[80], data[81], data[82], data[83]]));
         if data.len() as u64 == 84 + 50 * count {
-            return read_binary_stl(data, &o);
+            return read_binary_stl(data, count as i64, &o);
+        }
+        let facets = (data.len() - 84) / 50;
+        if facets > 0
+            && (data.len() - 84) % 50 == 0
+            && (!starts_solid(data) || model_text(data, "").is_err())
+        {
+            return read_binary_stl(data, facets as i64, &o);
         }
     }
     read_ascii_stl(data, &o)
 }
+fn starts_solid(data: &[u8]) -> bool {
+    let start = data
+        .iter()
+        .position(|b| !b.is_ascii_whitespace())
+        .unwrap_or(data.len());
+    let word = &data[start..];
+    let end = word
+        .iter()
+        .position(|b| b.is_ascii_whitespace())
+        .unwrap_or(word.len());
+    &word[..end] == b"solid"
+}
 fn le_f32(b: &[u8]) -> f32 {
     f32::from_bits(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
-fn read_binary_stl(data: &[u8], o: &ReadOptions) -> Result<Mesh, MeshError> {
-    let count = i64::from(u32::from_le_bytes([data[80], data[81], data[82], data[83]]));
+fn read_binary_stl(data: &[u8], count: i64, o: &ReadOptions) -> Result<Mesh, MeshError> {
     if count < 1 {
         return Err(invalid("empty STL"));
     }
@@ -221,11 +239,6 @@ fn read_binary_stl(data: &[u8], o: &ReadOptions) -> Result<Mesh, MeshError> {
     }
     let mut m = Mesh::default();
     for facet in data[84..].as_chunks::<50>().0 {
-        for axis in 0..3 {
-            if !le_f32(&facet[axis * 4..]).is_finite() {
-                return Err(invalid("non-finite STL normal"));
-            }
-        }
         let base = m.vertices.len() as u32;
         for vertex in 0..3 {
             let mut point = [0f32; 3];
@@ -279,7 +292,14 @@ fn read_ascii_stl(data: &[u8], o: &ReadOptions) -> Result<Mesh, MeshError> {
                 if f.len() != 5 || f[0] != "facet" || f[1] != "normal" {
                     return Err(invalid("expected facet normal"));
                 }
-                model_point(&f[2..], 1.0)?;
+                for raw in &f[2..] {
+                    if numtext::parse_float_value(raw)
+                        .1
+                        .is_some_and(|e| e.kind == numtext::NumErrorKind::Syntax)
+                    {
+                        model_number(raw)?;
+                    }
+                }
                 state = 2;
             }
             2 => {

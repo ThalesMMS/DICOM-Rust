@@ -18,6 +18,7 @@ pub mod read;
 pub mod reference;
 pub mod relationship;
 pub mod render;
+mod retrieval;
 #[rustfmt::skip]
 mod relationship_tables;
 pub mod template_catalog;
@@ -46,6 +47,7 @@ pub use relationship::{
     relationship_allowed, relationship_constraint_for, validate_relationships,
 };
 pub use relationship_tables::RELATIONSHIP_CONSTRAINTS_EDITION;
+pub use retrieval::SeriesRetrieval;
 pub use template_metadata::{
     CodeContext, CodeKey, ContentItemCodeContexts, EquivalentCodeEntry, TemplateIdentification,
     TemplateValidationMetadata,
@@ -203,6 +205,7 @@ pub struct Document {
     pub continuity_of_content: String,
     pub content: Vec<ContentItem>,
     pub common: DerivedCommon,
+    pub series_retrieval: Vec<SeriesRetrieval>,
 }
 const fn t(group: u16, element: u16) -> Tag {
     Tag::new(group, element)
@@ -379,10 +382,12 @@ impl Document {
         if !self.content.is_empty() {
             elems.push(content_sequence(&self.content)?);
         }
+        retrieval::check_series_retrieval(&self.series_retrieval, &evidence)?;
         if self.sop_class_uid == KEY_OBJECT_SELECTION_DOCUMENT_STORAGE || !evidence.is_empty() {
-            elems.push(hierarchical_reference_sequence(
+            elems.push(hierarchical_reference_sequence_with_retrieval(
                 tg::CURRENT_REQUESTED_PROCEDURE_EVIDENCE,
                 &evidence,
+                &self.series_retrieval,
             ));
         }
         Ok(elems)
@@ -674,6 +679,13 @@ fn content_image_references(items: &[ContentItem]) -> Vec<ImageReference> {
     refs
 }
 pub(crate) fn hierarchical_reference_sequence(tag: Tag, refs: &[ImageReference]) -> Element {
+    hierarchical_reference_sequence_with_retrieval(tag, refs, &[])
+}
+pub(crate) fn hierarchical_reference_sequence_with_retrieval(
+    tag: Tag,
+    refs: &[ImageReference],
+    urls: &[SeriesRetrieval],
+) -> Element {
     struct Series {
         uid: String,
         refs: Vec<(String, String)>,
@@ -729,10 +741,14 @@ pub(crate) fn hierarchical_reference_sequence(tag: Tag, refs: &[ImageReference])
                         .iter()
                         .map(|(c, i)| ds(referenced_sop_elements(c, i)))
                         .collect();
-                    ds(vec![
+                    let mut elements = vec![
                         str_elem(tg::SERIES_INSTANCE_UID, Vr::UI, &series.uid),
                         seq_element(tg::REF_SOP_SEQUENCE, sops),
-                    ])
+                    ];
+                    if let Some(url) = retrieval::retrieve_url(urls, &study.uid, &series.uid) {
+                        elements.push(str_elem(retrieval::RETRIEVE_URL, Vr::UR, url));
+                    }
+                    ds(elements)
                 })
                 .collect();
             ds(vec![

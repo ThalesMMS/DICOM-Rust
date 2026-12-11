@@ -907,7 +907,7 @@ fn transcode_icon(
     if metadata.is_err()
         && recovery.default_image_pixel_module
         && let Some((repaired, applied)) =
-            super::decompress::with_legacy_image_recovery(icon, &icon_source, recovery)
+            super::decompress::with_legacy_image_recovery(icon, &icon_source, recovery)?
     {
         defaulted = repaired;
         icon = &defaulted;

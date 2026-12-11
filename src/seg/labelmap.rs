@@ -13,6 +13,15 @@ pub struct LabelMapOptions {
     pub bits_allocated: i64,
     pub background: Option<Segment>,
 }
+pub fn label_map_background(doc: &Document) -> Option<u16> {
+    if doc.sop_class_uid == LABEL_MAP_SEGMENTATION_STORAGE
+        || doc.segmentation_type == SEGMENTATION_TYPE_LABEL_MAP
+    {
+        Some(doc.pixel_padding_value.unwrap_or(0))
+    } else {
+        None
+    }
+}
 fn first_non_empty(a: &str, b: &str) -> String {
     if a.is_empty() { b } else { a }.to_string()
 }
@@ -72,6 +81,7 @@ pub fn to_label_map(
         columns: doc.columns,
         segmentation_type: SEGMENTATION_TYPE_LABEL_MAP.to_string(),
         label_map_bits_allocated: opts.bits_allocated,
+        pixel_padding_value: Some(0),
         segments: vec![normalize_segment(&background, 0)],
         referenced_images: doc.referenced_images.clone(),
         geometry: doc.geometry.clone(),
@@ -150,6 +160,7 @@ pub fn to_binary(
             doc.rows, doc.columns
         )));
     }
+    let background = i64::from(doc.pixel_padding_value.unwrap_or(0));
     let mut segments = doc.segments.clone();
     segments.sort_by_key(|s| s.number);
     let mut numbers: BTreeMap<i64, i64> = BTreeMap::new();
@@ -167,7 +178,7 @@ pub fn to_binary(
         ..Document::default()
     };
     for mut segment in segments {
-        if segment.number == 0 && !opts.include_zero {
+        if segment.number == background && !opts.include_zero {
             continue;
         }
         if numbers.contains_key(&segment.number) {
@@ -186,7 +197,7 @@ pub fn to_binary(
         let mut masks: BTreeMap<i64, RasterMask> = BTreeMap::new();
         for (index, &value) in frame.label_map.iter().enumerate() {
             let Some(&number) = numbers.get(&i64::from(value)) else {
-                if value != 0 || opts.include_zero {
+                if i64::from(value) != background || opts.include_zero {
                     return Err(invalid(format!("label-map value {value} has no segment")));
                 }
                 continue;

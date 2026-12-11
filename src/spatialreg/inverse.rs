@@ -62,6 +62,28 @@ struct InverseConstants {
     pre_linear: Matrix3,
     pre_determinant: f64,
 }
+pub(crate) struct PointInverter<'a> {
+    registration: &'a Registration,
+    options: InverseOptions,
+    constants: Result<InverseConstants, Error>,
+}
+impl PointInverter<'_> {
+    pub(crate) fn invert_point(&self, source: Vec3) -> (InverseResult, Option<Error>) {
+        if !finite_vec(source) {
+            return (
+                InverseResult::default(),
+                Some(Error::new(Kind::InvalidObject, "non-finite source point")),
+            );
+        }
+        match &self.constants {
+            Ok(constants) => {
+                self.registration
+                    .invert_with_constants(None, source, self.options, constants)
+            }
+            Err(e) => (InverseResult::default(), Some(e.clone())),
+        }
+    }
+}
 fn prepare_inverse_constants(r: &Registration) -> Result<InverseConstants, Error> {
     let (pre, post) = (r.pre.values, r.post.values);
     if !pre.finite() || !post.finite() {
@@ -185,6 +207,13 @@ impl Registration {
             Err(e) => return (InverseResult::default(), Some(e)),
         };
         self.invert_with_constants(None, source, opts, &constants)
+    }
+    pub(crate) fn point_inverter(&self, opts: InverseOptions) -> PointInverter<'_> {
+        PointInverter {
+            registration: self,
+            options: opts.normalized(),
+            constants: prepare_inverse_constants(self),
+        }
     }
     fn invert_with_constants(
         &self,

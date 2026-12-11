@@ -409,12 +409,39 @@ fn bulk_data_encoded_length(size: i64) -> Result<Length, Error> {
         )));
     }
     let encoded = size + size % 2;
-    if encoded >= i64::from(UNDEFINED_LENGTH) {
-        return Err(Error::msg(format!(
+    defined_length(encoded as u64).map_err(|_| {
+        Error::msg(format!(
             "dicom: Bulk Data encoded length {encoded} uses or exceeds the undefined-length sentinel"
+        ))
+    })
+}
+const ERR_LENGTH_OVERFLOW: &str = "dicom: value length exceeds uint32";
+pub(crate) fn defined_length(n: u64) -> Result<Length, Error> {
+    if n >= u64::from(UNDEFINED_LENGTH) {
+        return Err(Error::msg(format!(
+            "dicom: length {n} overflows uint32: {ERR_LENGTH_OVERFLOW}"
         )));
     }
-    Ok(encoded as Length)
+    Ok(n as Length)
+}
+fn even_length(n: usize) -> u64 {
+    let n = n as u64;
+    n + n % 2
+}
+pub(crate) fn raw_value_length(n: usize) -> Result<Length, Error> {
+    defined_length(even_length(n))
+}
+fn string_value_length(n: usize) -> Result<Length, Error> {
+    let total = n as u64;
+    if total >= u64::from(UNDEFINED_LENGTH) {
+        return Err(Error::msg(format!(
+            "dicom: string value length {total} exceeds maximum defined DICOM length: {ERR_LENGTH_OVERFLOW}"
+        )));
+    }
+    defined_length(total)
+}
+fn fragment_item_length(n: usize) -> Result<Length, Error> {
+    defined_length(even_length(n))
 }
 #[derive(Clone)]
 struct Writer {
@@ -1111,11 +1138,12 @@ impl Writer {
                 if undefined {
                     return Err(undefined_error());
                 }
+                let n = raw_value_length(raw.len())
+                    .map_err(|e| write_error(Op::Length, tag, vr, 0, e))?;
                 let mut padded = raw.clone();
                 if padded.len() % 2 == 1 {
                     padded.push(vr.padding_byte());
                 }
-                let n = padded.len() as Length;
                 Ok((padded, n))
             }
             Value::Strings(values) => {
@@ -1221,7 +1249,7 @@ impl Writer {
         for item in items {
             inner.write_item(&mut body, item, false)?;
         }
-        if body.data.len() as u64 >= u64::from(UNDEFINED_LENGTH) {
+        let Ok(length) = defined_length(body.data.len() as u64) else {
             return Err(write_error(
                 Op::Length,
                 tag,
@@ -1229,8 +1257,8 @@ impl Writer {
                 element_length(el),
                 Error::msg("dicom: sequence value too long"),
             ));
-        }
-        self.header(out, tag, vr, body.data.len() as Length)?;
+        };
+        self.header(out, tag, vr, length)?;
         out.append(body);
         Ok(())
     }
@@ -1266,7 +1294,8 @@ impl Writer {
             out.append(body);
             self.delimiter(out, Tag::ITEM_DELIMITATION);
         } else {
-            self.item_header(out, body.data.len() as Length);
+            let length = defined_length(body.data.len() as u64).map_err(item_error)?;
+            self.item_header(out, length);
             out.append(body);
         }
         Ok(())
@@ -1297,11 +1326,18 @@ impl Writer {
                 inner,
             ));
         }
-        self.item_header(out, offset_table.len() as Length);
+        let item_length = |n: Result<Length, Error>| {
+            n.map_err(|e| {
+                let inner = write_error(Op::Length, Tag::ITEM, Vr::UN, 0, e);
+                write_error(Op::Value, Tag::PIXEL_DATA, Vr::OB, UNDEFINED_LENGTH, inner)
+            })
+        };
+        let table = item_length(defined_length(offset_table.len() as u64))?;
+        self.item_header(out, table);
         out.extend_from_slice(offset_table);
         for fragment in fragments {
-            let padded = fragment.len() + fragment.len() % 2;
-            self.item_header(out, padded as Length);
+            let padded = item_length(fragment_item_length(fragment.len()))?;
+            self.item_header(out, padded);
             out.extend_from_slice(fragment);
             if fragment.len() % 2 == 1 {
                 out.push(0);
@@ -1573,7 +1609,7 @@ fn encode_strings(
     if out.len() % 2 == 1 {
         out.push(vr.padding_byte());
     }
-    let n = out.len() as Length;
+    let n = string_value_length(out.len())?;
     Ok((out, n))
 }
 fn number_matches_ds(s: &[u8]) -> bool {
@@ -2635,3 +2671,6 @@ impl ElementStream {
         self.deflated
     }
 }
+#[cfg(test)]
+#[path = "writer_length_tests.rs"]
+mod length_tests;

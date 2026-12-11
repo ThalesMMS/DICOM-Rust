@@ -19,9 +19,12 @@ use crate::object::{
 };
 use crate::textfmt;
 use crate::transfer::{self, Syntax};
+use std::borrow::Cow;
 mod into;
 mod partial;
 mod region;
+#[cfg(test)]
+mod view_tests;
 pub use into::{
     BufferLayout, BufferMode, BufferResult, ERR_BUFFER_LAYOUT_UNAVAILABLE, ERR_BUFFER_TOO_SMALL,
 };
@@ -49,9 +52,36 @@ pub struct FrameReaderOptions {
     pub max_fragments: i64,
 }
 enum Encoded<'a> {
-    Planned(Vec<Result<Vec<u8>, encapsulated::Error>>),
+    Planned {
+        items: Vec<&'a [u8]>,
+        frames: Vec<PlannedFrame>,
+    },
     Items(Vec<&'a [u8]>),
     Collection(Vec<u8>),
+}
+#[derive(Clone, Copy)]
+struct PlannedFrame {
+    start: usize,
+    end: usize,
+    length: usize,
+}
+fn planned_codestream<'s>(items: &[&'s [u8]], f: PlannedFrame) -> Result<Cow<'s, [u8]>, Error> {
+    let run = items.get(f.start..f.end).ok_or_else(layout_bare)?;
+    if let [only] = run {
+        return only
+            .get(..f.length)
+            .map(Cow::Borrowed)
+            .ok_or_else(layout_bare);
+    }
+    let mut data = Vec::with_capacity(f.length);
+    for item in run {
+        let room = f.length.saturating_sub(data.len());
+        data.extend_from_slice(item.get(..room).unwrap_or(item));
+    }
+    if data.len() != f.length {
+        return Err(layout_bare());
+    }
+    Ok(Cow::Owned(data))
 }
 enum Stored<'a> {
     Native(&'a [u8]),
@@ -442,10 +472,25 @@ impl<'a> FrameReader<'a> {
                 Recovery::default(),
             )
             .map_err(|e| layout_wrap(encapsulated_error(&e)))?;
-            let planned = (0..plan.len())
-                .map(|i| plan.frame(i).map(|v| v.data.into_owned()))
-                .collect();
-            return Ok((Encoded::Planned(planned), deferred));
+            let frames = (0..plan.len())
+                .map(|i| {
+                    let (start, end, length) = plan.frame_items(i)?;
+                    Some(PlannedFrame {
+                        start,
+                        end,
+                        length: usize::try_from(length).ok()?,
+                    })
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(layout_bare)?;
+            drop(plan);
+            return Ok((
+                Encoded::Planned {
+                    items: fragments,
+                    frames,
+                },
+                deferred,
+            ));
         }
         if fragments.len() as i64 != frames {
             return Err(layout(format_args!(
@@ -659,18 +704,18 @@ impl<'a> FrameReader<'a> {
         self.metadata.bits_allocated == 1 || self.ow_lanes()
     }
     pub fn raw_frame(&self, i: i64) -> Result<Vec<u8>, Error> {
+        self.raw_frame_view(i).map(Cow::into_owned)
+    }
+    pub fn raw_frame_view(&self, i: i64) -> Result<Cow<'_, [u8]>, Error> {
         self.check_index(i)?;
         match &self.stored {
             Stored::Native(value) => self.raw_native_frame(value, i),
-            Stored::Encapsulated(Encoded::Planned(frames)) => {
-                match frames.get(i as usize).ok_or_else(layout_bare)? {
-                    Ok(data) => Ok(data.clone()),
-                    Err(e) => Err(encapsulated_error(e)),
-                }
+            Stored::Encapsulated(Encoded::Planned { items, frames }) => {
+                planned_codestream(items, *frames.get(i as usize).ok_or_else(layout_bare)?)
             }
-            Stored::Encapsulated(Encoded::Items(items)) => {
-                Ok(items.get(i as usize).ok_or_else(layout_bare)?.to_vec())
-            }
+            Stored::Encapsulated(Encoded::Items(items)) => Ok(Cow::Borrowed(
+                items.get(i as usize).ok_or_else(layout_bare)?,
+            )),
             Stored::Encapsulated(Encoded::Collection(_)) => Err(no_independent_codestream()),
         }
     }
@@ -684,11 +729,8 @@ impl<'a> FrameReader<'a> {
                 }
                 Ok(length)
             }
-            Stored::Encapsulated(Encoded::Planned(frames)) => {
-                match frames.get(i as usize).ok_or_else(layout_bare)? {
-                    Ok(data) => Ok(data.len() as i64),
-                    Err(_) => Err(layout(format_args!("frame {}", i.saturating_add(1)))),
-                }
+            Stored::Encapsulated(Encoded::Planned { frames, .. }) => {
+                Ok(frames.get(i as usize).ok_or_else(layout_bare)?.length as i64)
             }
             Stored::Encapsulated(Encoded::Items(items)) => {
                 Ok(items.get(i as usize).ok_or_else(layout_bare)?.len() as i64)
@@ -872,7 +914,7 @@ impl<'a> FrameReader<'a> {
         }
         Ok(dst)
     }
-    fn raw_native_frame(&self, value: &[u8], i: i64) -> Result<Vec<u8>, Error> {
+    fn raw_native_frame<'v>(&self, value: &'v [u8], i: i64) -> Result<Cow<'v, [u8]>, Error> {
         let size = self.raw_frame_length(i)?;
         if self.shared_units() {
             let mut frame = self.native_into(value, i)?;
@@ -880,13 +922,13 @@ impl<'a> FrameReader<'a> {
             if self.ow_lanes() {
                 swap_words(&mut frame);
             }
-            return Ok(frame);
+            return Ok(Cow::Owned(frame));
         }
         let start = i.saturating_mul(size) as usize;
-        Ok(value
+        value
             .get(start..start.saturating_add(size as usize))
-            .ok_or_else(layout_bare)?
-            .to_vec())
+            .map(Cow::Borrowed)
+            .ok_or_else(layout_bare)
     }
 }
 fn check_frame_read_limits(

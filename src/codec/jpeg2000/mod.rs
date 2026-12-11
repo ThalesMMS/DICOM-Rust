@@ -6,6 +6,7 @@ pub mod encoder;
 pub mod htj2k;
 pub mod j2kcore;
 pub mod j2kpart2;
+mod ybr;
 pub use crate::codec::common::{DecodedFrames, Metadata};
 use crate::pixel::encapsulated::{self, Format, Recovery};
 use crate::textfmt;
@@ -285,7 +286,12 @@ fn validate_metadata(m: &Metadata, allow_palette: bool) -> Result<(), Error> {
                 || photometric == "MONOCHROME2"
                 || (photometric == "PALETTE COLOR" && m.pixel_representation == 0)
         }
-        3 => photometric == "RGB" || photometric == "YBR_RCT" || photometric == "YBR_ICT",
+        3 => {
+            photometric == "RGB"
+                || photometric == "YBR_RCT"
+                || photometric == "YBR_ICT"
+                || (ybr::Ybr::of(m).is_some() && m.pixel_representation == 0)
+        }
         _ => false,
     };
     if !supported || (palette && !allow_palette) {
@@ -468,10 +474,28 @@ fn decode_core_frame(
     options: &CoreOptions,
 ) -> Result<Vec<u8>, Error> {
     let stream = parse(payload, m, options)?;
+    let ybr = check_ybr(&stream, m)?;
     let reinterpret = signedness(&stream, m, options)?;
-    let image = j2kcore::decode(&stream, options.limits.core(), DecodeOptions::default())
+    let mut image = j2kcore::decode(&stream, options.limits.core(), DecodeOptions::default())
         .map_err(classify_core_error)?;
+    if ybr.is_some() {
+        ybr::to_rgb(&mut image, m.bits_stored);
+    }
     pack_core_samples(&image, m, reinterpret)
+}
+fn check_ybr(stream: &Codestream, m: &Metadata) -> Result<Option<ybr::Ybr>, Error> {
+    let layout = ybr::Ybr::of(m);
+    if let Some(layout) = layout {
+        layout.check(stream)?;
+    }
+    Ok(layout)
+}
+fn decoded_photometric(m: &Metadata) -> String {
+    if ybr::Ybr::of(m).is_some() {
+        "RGB".to_string()
+    } else {
+        String::new()
+    }
 }
 fn plan_frames<'a>(
     fragments: &'a [&'a [u8]],
@@ -552,6 +576,7 @@ pub fn decode_frames(
         rows: metadata.rows as usize,
         columns: metadata.columns as usize,
         data,
+        photometric_interpretation: decoded_photometric(metadata),
         ..DecodedFrames::default()
     })
 }
@@ -667,9 +692,10 @@ pub fn decode_partial(
             format_args!("image origin off the grid reduced by 2^{reduce}"),
         ));
     }
+    let ybr = check_ybr(&stream, metadata)?;
     let reinterpret = signedness(&stream, metadata, &options)?;
     let out = reduced_region(region, reduce);
-    let decoded = j2kcore::decode(
+    let mut decoded = j2kcore::decode(
         &stream,
         options.limits.core(),
         DecodeOptions {
@@ -680,6 +706,9 @@ pub fn decode_partial(
         },
     )
     .map_err(classify_core_error)?;
+    if ybr.is_some() {
+        ybr::to_rgb(&mut decoded, metadata.bits_stored);
+    }
     let mut part = metadata.clone();
     part.rows = out.dy() as u16;
     part.columns = out.dx() as u16;
@@ -688,6 +717,7 @@ pub fn decode_partial(
         rows: out.dy() as usize,
         columns: out.dx() as usize,
         data: vec![data],
+        photometric_interpretation: decoded_photometric(metadata),
         ..DecodedFrames::default()
     })
 }

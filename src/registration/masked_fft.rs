@@ -5,6 +5,9 @@ use crate::fmath;
 use crate::numeric::fft::{self, Complex};
 use crate::optimize::Context;
 use crate::render::Vec3;
+use crate::render::parallel;
+#[cfg(test)]
+mod tests;
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct MaskedFftSearch {
     pub min: Vec3,
@@ -210,38 +213,127 @@ fn check(ctx: Context<'_>) -> Result<(), RegError> {
 fn mul(a: Complex, b: Complex) -> Complex {
     Complex::new(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re)
 }
+const ELEMENTS_PER_THREAD: usize = 1 << 18;
+fn one_line(
+    ctx: Context<'_>,
+    block: &mut [Complex],
+    offset: usize,
+    stride: usize,
+    v: &mut [Complex],
+    inverse: bool,
+) -> Result<(), RegError> {
+    check(ctx)?;
+    for (k, x) in v.iter_mut().enumerate() {
+        if k & 1023 == 0 {
+            check(ctx)?;
+        }
+        *x = block[offset + k * stride];
+    }
+    check(ctx)?;
+    fft::transform(v, inverse);
+    check(ctx)?;
+    for (k, x) in v.iter().enumerate() {
+        if k & 1023 == 0 {
+            check(ctx)?;
+        }
+        block[offset + k * stride] = *x;
+    }
+    Ok(())
+}
+fn run_jobs<J>(jobs: Vec<J>, n: usize, line: &mut [Complex]) -> Result<(), RegError>
+where
+    J: FnOnce(&mut [Complex]) -> Result<(), RegError> + Send,
+{
+    let mut jobs = jobs;
+    let Some(own) = jobs.pop() else {
+        return Ok(());
+    };
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = jobs
+            .into_iter()
+            .map(|job| scope.spawn(move || job(&mut vec![Complex::default(); n])))
+            .collect();
+        let mut result = own(&mut line[..n]);
+        for handle in handles {
+            match handle.join() {
+                Ok(r) => result = result.and(r),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        result
+    })
+}
 fn axes(
     ctx: Context<'_>,
     a: &mut [Complex],
     size: [usize; 3],
     line: &mut [Complex],
+    workers: usize,
     inverse: bool,
 ) -> Result<(), RegError> {
+    let threads = workers.min(a.len() / ELEMENTS_PER_THREAD).max(1);
     for axis in 0..3 {
+        let n = size[axis];
         let stride: usize = size[..axis].iter().product();
-        let block = stride * size[axis];
-        let mut start = 0;
-        while start < a.len() {
-            for offset in 0..stride {
-                check(ctx)?;
-                let v = &mut line[..size[axis]];
-                for (k, x) in v.iter_mut().enumerate() {
-                    if k & 1023 == 0 {
-                        check(ctx)?;
-                    }
-                    *x = a[start + offset + k * stride];
-                }
-                check(ctx)?;
-                fft::transform(v, inverse);
-                check(ctx)?;
-                for (k, x) in v.iter().enumerate() {
-                    if k & 1023 == 0 {
-                        check(ctx)?;
-                    }
-                    a[start + offset + k * stride] = *x;
+        let block = stride * n;
+        if threads < 2 {
+            for part in a.chunks_mut(block) {
+                for offset in 0..stride {
+                    one_line(ctx, part, offset, stride, &mut line[..n], inverse)?;
                 }
             }
-            start += block;
+            continue;
+        }
+        let blocks = a.len() / block;
+        if blocks >= threads {
+            let share = blocks.div_ceil(threads) * block;
+            let jobs = a
+                .chunks_mut(share)
+                .map(|blocks| {
+                    move |v: &mut [Complex]| -> Result<(), RegError> {
+                        for part in blocks.chunks_mut(block) {
+                            for offset in 0..stride {
+                                one_line(ctx, part, offset, stride, v, inverse)?;
+                            }
+                        }
+                        Ok(())
+                    }
+                })
+                .collect();
+            run_jobs(jobs, n, line)?;
+            continue;
+        }
+        let share = stride.div_ceil(threads);
+        for part in a.chunks_mut(block) {
+            let mut columns: Vec<Vec<&mut [Complex]>> = (0..stride.div_ceil(share))
+                .map(|_| Vec::with_capacity(n))
+                .collect();
+            for plane in part.chunks_mut(stride) {
+                for (piece, column) in plane.chunks_mut(share).zip(columns.iter_mut()) {
+                    column.push(piece);
+                }
+            }
+            let jobs = columns
+                .into_iter()
+                .map(|mut planes| {
+                    move |v: &mut [Complex]| -> Result<(), RegError> {
+                        let lines = planes.first().map_or(0, |p| p.len());
+                        for offset in 0..lines {
+                            check(ctx)?;
+                            for (x, plane) in v.iter_mut().zip(planes.iter()) {
+                                *x = plane[offset];
+                            }
+                            fft::transform(v, inverse);
+                            check(ctx)?;
+                            for (x, plane) in v.iter().zip(planes.iter_mut()) {
+                                plane[offset] = *x;
+                            }
+                        }
+                        Ok(())
+                    }
+                })
+                .collect();
+            run_jobs(jobs, n, line)?;
         }
     }
     if inverse {
@@ -348,8 +440,10 @@ pub fn estimate_masked_fft_translation(
             }
         }
     }
+    let reservation = parallel::reserve(parallel::workers(p.options.workers));
+    let workers = reservation.workers().max(1) as usize;
     for s in spectra.iter_mut() {
-        axes(ctx, s, p.size, &mut line, false)?;
+        axes(ctx, s, p.size, &mut line, workers, false)?;
     }
     let pairs = [[0, 3], [1, 3], [0, 4], [2, 3], [0, 5], [1, 4]];
     for (k, pair) in pairs.iter().enumerate() {
@@ -360,7 +454,7 @@ pub fn estimate_masked_fft_translation(
             let a = spectra[pair[0]][i];
             *x = mul(Complex::new(a.re, -a.im), spectra[pair[1]][i]);
         }
-        axes(ctx, &mut scratch, p.size, &mut line, true)?;
+        axes(ctx, &mut scratch, p.size, &mut line, workers, true)?;
         for (i, v) in scratch.iter().enumerate() {
             if i & 1023 == 0 {
                 check(ctx)?;
@@ -371,6 +465,7 @@ pub fn estimate_masked_fft_translation(
             moments[k][i] = v.re;
         }
     }
+    reservation.done();
     let smaller = counts[0].min(counts[1]);
     let minimum = p
         .options

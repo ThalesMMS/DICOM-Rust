@@ -22150,6 +22150,7 @@ pub struct dicom_rust::mesh::surface_nets::LabelSurface
 pub dicom_rust::mesh::surface_nets::LabelSurface::labels: alloc::vec::Vec<u32>
 pub dicom_rust::mesh::surface_nets::LabelSurface::mesh: dicom_rust::mesh::Mesh
 pub dicom_rust::mesh::surface_nets::LabelSurface::pairs: alloc::vec::Vec<[u32; 2]>
+pub dicom_rust::mesh::surface_nets::LabelSurface::unresolved_cells: i64
 impl dicom_rust::mesh::surface_nets::LabelSurface
 pub fn dicom_rust::mesh::surface_nets::LabelSurface::label_mesh(&self, u32) -> core::option::Option<dicom_rust::mesh::Mesh>
 pub struct dicom_rust::mesh::surface_nets::SurfaceNetsOptions
@@ -22409,6 +22410,7 @@ pub dicom_rust::metaimage::WriteOptions::compress: bool
 pub dicom_rust::metaimage::WriteOptions::fields: alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>
 pub const dicom_rust::metaimage::MAX_HEADER_BYTES: usize
 pub const dicom_rust::metaimage::WARNING_ORIENTATION_IGNORED: &str
+pub const dicom_rust::metaimage::WARNING_PARENT_TRANSFORM_IGNORED: &str
 pub fn dicom_rust::metaimage::lower_text(&str) -> alloc::string::String
 pub fn dicom_rust::metaimage::parse_header(&[u8]) -> core::result::Result<(dicom_rust::metaimage::Header, usize), dicom_rust::metaimage::Error>
 pub fn dicom_rust::metaimage::read(&[u8], &dicom_rust::metaimage::ReadOptions) -> core::result::Result<dicom_rust::metaimage::Image, dicom_rust::metaimage::Error>
@@ -22980,8 +22982,10 @@ pub const dicom_rust::mpps::TAG_ACCESSION_NUMBER: dicom_rust::object::types::Tag
 pub const dicom_rust::mpps::TAG_CODE_MEANING: dicom_rust::object::types::Tag
 pub const dicom_rust::mpps::TAG_CODE_VALUE: dicom_rust::object::types::Tag
 pub const dicom_rust::mpps::TAG_CODING_SCHEME_DESIGNATOR: dicom_rust::object::types::Tag
+pub const dicom_rust::mpps::TAG_CODING_SCHEME_VERSION: dicom_rust::object::types::Tag
 pub const dicom_rust::mpps::TAG_COMMENTS_ON_PERFORMED_PROCEDURE_STEP: dicom_rust::object::types::Tag
 pub const dicom_rust::mpps::TAG_DISCONTINUATION_REASON_CODE_SEQUENCE: dicom_rust::object::types::Tag
+pub const dicom_rust::mpps::TAG_LONG_CODE_VALUE: dicom_rust::object::types::Tag
 pub const dicom_rust::mpps::TAG_MODALITY: dicom_rust::object::types::Tag
 pub const dicom_rust::mpps::TAG_OPERATORS_NAME: dicom_rust::object::types::Tag
 pub const dicom_rust::mpps::TAG_PATIENT_BIRTH_DATE: dicom_rust::object::types::Tag
@@ -23023,6 +23027,7 @@ pub const dicom_rust::mpps::TAG_SERIES_INSTANCE_UID: dicom_rust::object::types::
 pub const dicom_rust::mpps::TAG_SPECIFIC_CHARACTER_SET: dicom_rust::object::types::Tag
 pub const dicom_rust::mpps::TAG_STUDY_ID: dicom_rust::object::types::Tag
 pub const dicom_rust::mpps::TAG_STUDY_INSTANCE_UID: dicom_rust::object::types::Tag
+pub const dicom_rust::mpps::TAG_URN_CODE_VALUE: dicom_rust::object::types::Tag
 pub trait dicom_rust::mpps::Repository: core::marker::Send + core::marker::Sync
 pub fn dicom_rust::mpps::Repository::compare_and_swap(&self, &dicom_rust::net::audit::Ctx, &str, u64, dicom_rust::mpps::Instance) -> dicom_rust::mpps::Result<dicom_rust::mpps::Instance>
 pub fn dicom_rust::mpps::Repository::create(&self, &dicom_rust::net::audit::Ctx, dicom_rust::mpps::Instance) -> dicom_rust::mpps::Result<bool>
@@ -27495,11 +27500,13 @@ pub const dicom_rust::net::dimse::C_STORE_RSP: u16
 pub const dicom_rust::net::dimse::DATA_SET_ABSENT: u16
 pub const dicom_rust::net::dimse::DATA_SET_PRESENT: u16
 pub const dicom_rust::net::dimse::DATA_SET_SPOOL_PREFIX: &str
+pub const dicom_rust::net::dimse::DEFAULT_C_GET_MAX_SUB_OPERATIONS: i64
 pub const dicom_rust::net::dimse::DEFAULT_FIND_CANCEL_DRAIN_TIMEOUT: dicom_rust::net::audit::Nanos
 pub const dicom_rust::net::dimse::DEFAULT_FIND_TRANSFER_SYNTAXES: [&str; 2]
 pub const dicom_rust::net::dimse::DEFAULT_MAX_INTERLEAVED_EVENT_REPORTS: i64
 pub const dicom_rust::net::dimse::DEFAULT_RETRIEVE_TRANSFER_SYNTAXES: [&str; 2]
 pub const dicom_rust::net::dimse::DEFAULT_SPOOL_INLINE_BYTES: i64
+pub const dicom_rust::net::dimse::DEFAULT_STORAGE_MAX_DATA_SET_BYTES: i64
 pub const dicom_rust::net::dimse::DEFAULT_STORE_MAX_ASSOCIATIONS: i64
 pub const dicom_rust::net::dimse::DEFAULT_STORE_MAX_ITEMS: i64
 pub const dicom_rust::net::dimse::DEFAULT_STORE_MAX_ITEM_BYTES: i64
@@ -27918,6 +27925,8 @@ pub fn dicom_rust::net::dimse::validate_c_store_data_set(&str, &str, &dicom_rust
 pub fn dicom_rust::net::dimse::validate_complete_modality_worklist_core_record(core::option::Option<&dicom_rust::object::Object>) -> dicom_rust::net::dimse::Result<()>
 pub fn dicom_rust::net::dimse::verify_c_echo(core::option::Option<&dicom_rust::net::audit::Ctx>, dicom_rust::net::dimse::CEchoVerificationOptions) -> core::result::Result<dicom_rust::net::dimse::CEchoVerificationResult, (dicom_rust::net::dimse::CEchoVerificationResult, dicom_rust::net::dimse::Error)>
 pub fn dicom_rust::net::dimse::with_c_get_max_data_set_bytes(&dicom_rust::net::audit::Ctx, i64) -> dicom_rust::net::audit::Ctx
+pub fn dicom_rust::net::dimse::with_c_get_max_sub_operations(&dicom_rust::net::audit::Ctx, i64) -> dicom_rust::net::audit::Ctx
+pub fn dicom_rust::net::dimse::with_c_get_max_total_bytes(&dicom_rust::net::audit::Ctx, i64) -> dicom_rust::net::audit::Ctx
 pub fn dicom_rust::net::dimse::with_c_get_spool_dir(&dicom_rust::net::audit::Ctx, &str) -> dicom_rust::net::audit::Ctx
 pub fn dicom_rust::net::dimse::with_c_get_spool_remove_error(&dicom_rust::net::audit::Ctx, core::option::Option<dicom_rust::net::dimse::OnSpoolRemoveError>) -> dicom_rust::net::audit::Ctx
 pub type dicom_rust::net::dimse::AccessCheck = (dyn core::ops::function::Fn(&dicom_rust::net::audit::Ctx) -> dicom_rust::net::dimse::Result<()> + core::marker::Send + core::marker::Sync)
@@ -28989,6 +28998,7 @@ pub fn dicom_rust::net::ul::AssociationServer::shutdown(&self, core::option::Opt
 pub fn dicom_rust::net::ul::AssociationServer::snapshot(&self) -> dicom_rust::net::ul::AssociationServerMetrics
 pub struct dicom_rust::net::ul::AssociationServerMetrics
 pub dicom_rust::net::ul::AssociationServerMetrics::aborted: u64
+pub dicom_rust::net::ul::AssociationServerMetrics::accept_errors: u64
 pub dicom_rust::net::ul::AssociationServerMetrics::accepted: u64
 pub dicom_rust::net::ul::AssociationServerMetrics::active: i64
 pub dicom_rust::net::ul::AssociationServerMetrics::closed: u64
@@ -29006,6 +29016,7 @@ pub struct dicom_rust::net::ul::AssociationServerOptions
 pub dicom_rust::net::ul::AssociationServerOptions::accept: dicom_rust::net::ul::AcceptOptions
 pub dicom_rust::net::ul::AssociationServerOptions::handler: core::option::Option<dicom_rust::net::ul::AssociationHandler>
 pub dicom_rust::net::ul::AssociationServerOptions::max_concurrent_associations: i64
+pub dicom_rust::net::ul::AssociationServerOptions::on_accept_error: core::option::Option<dicom_rust::net::ul::AcceptErrorHandler>
 pub dicom_rust::net::ul::AssociationServerOptions::saturation_policy: dicom_rust::net::ul::SaturationPolicy
 pub struct dicom_rust::net::ul::AsynchronousOperationsWindow
 pub dicom_rust::net::ul::AsynchronousOperationsWindow::maximum_invoked: u16
@@ -29496,6 +29507,7 @@ pub fn dicom_rust::net::ul::validate_ae_title(&str) -> dicom_rust::net::ul::Resu
 pub fn dicom_rust::net::ul::validate_tls_crls<T: core::convert::AsRef<[u8]>>(&[T], std::time::SystemTime) -> dicom_rust::net::ul::Result<()>
 pub fn dicom_rust::net::ul::with_source_port_collision<T>(core::net::socket_addr::SocketAddr, impl core::ops::function::FnOnce() -> T) -> (T, bool)
 pub fn dicom_rust::net::ul::write_pdu<W: core::io::write::Write + ?core::marker::Sized>(&mut W, &dicom_rust::net::ul::Pdu) -> dicom_rust::net::ul::Result<()>
+pub type dicom_rust::net::ul::AcceptErrorHandler = alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(&dicom_rust::net::ul::Error) + core::marker::Send + core::marker::Sync)>
 pub type dicom_rust::net::ul::AdmissionDecider = alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(&dicom_rust::net::audit::Ctx, &dicom_rust::net::ul::AdmissionRequest) -> dicom_rust::net::ul::AdmissionDecision + core::marker::Send + core::marker::Sync)>
 pub type dicom_rust::net::ul::AdmissionHandler = alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(&dicom_rust::net::audit::Ctx, &dicom_rust::net::ul::AdmissionRequest) -> core::option::Option<dicom_rust::net::ul::AssociationRj> + core::marker::Send + core::marker::Sync)>
 pub type dicom_rust::net::ul::AssociationHandler = alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(&dicom_rust::net::audit::Ctx, &dicom_rust::net::ul::Association) -> dicom_rust::net::ul::Result<()> + core::marker::Send + core::marker::Sync)>
@@ -30586,6 +30598,7 @@ pub dicom_rust::object::dict::Context::Xs
 pub struct dicom_rust::object::dict::Entry
 pub dicom_rust::object::dict::Entry::context: core::option::Option<dicom_rust::object::dict::Context>
 pub dicom_rust::object::dict::Entry::vr: dicom_rust::object::types::Vr
+pub const dicom_rust::object::dict::EDITION: &str
 pub fn dicom_rust::object::dict::by_keyword(&str) -> core::option::Option<(dicom_rust::object::types::Tag, &'static str)>
 pub fn dicom_rust::object::dict::by_tag(dicom_rust::object::types::Tag) -> core::option::Option<dicom_rust::object::dict::Entry>
 pub fn dicom_rust::object::dict::is_private_creator(dicom_rust::object::types::Tag) -> bool
@@ -33610,6 +33623,7 @@ pub fn dicom_rust::pixel::frame_reader::FrameReader<'a>::metadata(&self) -> &dic
 pub fn dicom_rust::pixel::frame_reader::FrameReader<'a>::new(&'a dicom_rust::object::File, dicom_rust::pixel::frame_reader::FrameReaderOptions) -> core::result::Result<dicom_rust::pixel::frame_reader::FrameReader<'a>, dicom_rust::pixel::transcode::Error>
 pub fn dicom_rust::pixel::frame_reader::FrameReader<'a>::raw_frame(&self, i64) -> core::result::Result<alloc::vec::Vec<u8>, dicom_rust::pixel::transcode::Error>
 pub fn dicom_rust::pixel::frame_reader::FrameReader<'a>::raw_frame_length(&self, i64) -> core::result::Result<i64, dicom_rust::pixel::transcode::Error>
+pub fn dicom_rust::pixel::frame_reader::FrameReader<'a>::raw_frame_view(&self, i64) -> core::result::Result<alloc::borrow::Cow<'_, [u8]>, dicom_rust::pixel::transcode::Error>
 pub fn dicom_rust::pixel::frame_reader::FrameReader<'a>::transfer_syntax(&self) -> &dicom_rust::transfer::Syntax
 pub fn dicom_rust::pixel::frame_reader::FrameReader<'a>::with_source(&'a dicom_rust::object::File, &'a [u8], dicom_rust::pixel::frame_reader::FrameReaderOptions) -> core::result::Result<dicom_rust::pixel::frame_reader::FrameReader<'a>, dicom_rust::pixel::transcode::Error>
 impl dicom_rust::pixel::compare::PresentedReader for dicom_rust::pixel::frame_reader::FrameReader<'_>
@@ -34346,10 +34360,12 @@ pub dicom_rust::pixel::transcode::TranscodeReport::rewrite: core::option::Option
 pub dicom_rust::pixel::transcode::TranscodeReport::streaming: bool
 pub dicom_rust::pixel::transcode::TranscodeReport::verification: dicom_rust::pixel::transcode::Verification
 pub dicom_rust::pixel::transcode::TranscodeReport::worker_limit: i64
+pub const dicom_rust::pixel::transcode::DIAGNOSTIC_BITS_ALLOCATED_12_AS_16: &str
 pub const dicom_rust::pixel::transcode::DIAGNOSTIC_BIT_COUNT_MASKS: &str
 pub const dicom_rust::pixel::transcode::DIAGNOSTIC_DEFAULT_PLANAR_CONFIGURATION: &str
 pub const dicom_rust::pixel::transcode::DIAGNOSTIC_DEFAULT_SAMPLES_PER_PIXEL: &str
 pub const dicom_rust::pixel::transcode::DIAGNOSTIC_DEFINED_LENGTH_FRAGMENTS: &str
+pub const dicom_rust::pixel::transcode::DIAGNOSTIC_HIGH_BIT_ZERO: &str
 pub const dicom_rust::pixel::transcode::DIAGNOSTIC_IGNORED_PLANAR_CONFIGURATION: &str
 pub const dicom_rust::pixel::transcode::DIAGNOSTIC_INCOMPLETE_PIXEL_DATA: &str
 pub const dicom_rust::pixel::transcode::DIAGNOSTIC_INVALID_PHOTOMETRIC_REPLACED: &str
@@ -44072,6 +44088,7 @@ pub dicom_rust::seg::Document::identification: dicom_rust::seg::Identification
 pub dicom_rust::seg::Document::label_map_bits_allocated: i64
 pub dicom_rust::seg::Document::max_fractional_value: i64
 pub dicom_rust::seg::Document::now: core::option::Option<dicom_rust::dcmtime::ZonedTime>
+pub dicom_rust::seg::Document::pixel_padding_value: core::option::Option<u16>
 pub dicom_rust::seg::Document::referenced_images: alloc::vec::Vec<dicom_rust::seg::ReferencedImage>
 pub dicom_rust::seg::Document::rows: i64
 pub dicom_rust::seg::Document::segmentation_type: alloc::string::String
@@ -44243,6 +44260,7 @@ pub fn dicom_rust::seg::from_roi(&dicom_rust::seg::FromRoiOptions) -> core::resu
 pub fn dicom_rust::seg::from_roi_masks(&dicom_rust::seg::FromRoiMasksOptions) -> core::result::Result<dicom_rust::seg::Document, dicom_rust::seg::Error>
 pub fn dicom_rust::seg::generic_roi_category_code() -> dicom_rust::seg::CodedEntry
 pub fn dicom_rust::seg::generic_roi_type_code() -> dicom_rust::seg::CodedEntry
+pub fn dicom_rust::seg::label_map_background(&dicom_rust::seg::Document) -> core::option::Option<u16>
 pub fn dicom_rust::seg::overlaps(&dicom_rust::seg::Document) -> core::result::Result<dicom_rust::seg::OverlapReport, dicom_rust::seg::Error>
 pub fn dicom_rust::seg::read(&dicom_rust::object::Object) -> core::result::Result<dicom_rust::seg::Document, dicom_rust::seg::Error>
 pub fn dicom_rust::seg::read_context(core::option::Option<&dyn dicom_rust::render::parallel::Cancellation>, &dicom_rust::object::Object, &dicom_rust::seg::PixelDataReadOptions) -> core::result::Result<dicom_rust::seg::Document, dicom_rust::seg::Error>
@@ -45786,6 +45804,7 @@ pub dicom_rust::sr::Document::modality: alloc::string::String
 pub dicom_rust::sr::Document::predecessor_documents: alloc::vec::Vec<dicom_rust::sr::lifecycle::DocumentReference>
 pub dicom_rust::sr::Document::series_instance_uid: alloc::string::String
 pub dicom_rust::sr::Document::series_number: alloc::string::String
+pub dicom_rust::sr::Document::series_retrieval: alloc::vec::Vec<dicom_rust::sr::SeriesRetrieval>
 pub dicom_rust::sr::Document::sop_class_uid: alloc::string::String
 pub dicom_rust::sr::Document::sop_instance_uid: alloc::string::String
 pub dicom_rust::sr::Document::study_instance_uid: alloc::string::String
@@ -45877,6 +45896,10 @@ pub dicom_rust::sr::RelationshipOptions::max_depth: i64
 pub dicom_rust::sr::RelationshipOptions::max_findings: i64
 pub dicom_rust::sr::RelationshipOptions::max_items: i64
 pub dicom_rust::sr::RelationshipOptions::mode: dicom_rust::sr::reference::ValidationMode
+pub struct dicom_rust::sr::SeriesRetrieval
+pub dicom_rust::sr::SeriesRetrieval::retrieve_url: alloc::string::String
+pub dicom_rust::sr::SeriesRetrieval::series_instance_uid: alloc::string::String
+pub dicom_rust::sr::SeriesRetrieval::study_instance_uid: alloc::string::String
 pub struct dicom_rust::sr::SpatialCoordinates
 pub dicom_rust::sr::SpatialCoordinates::coordinates: alloc::vec::Vec<dicom_rust::sr::Point2D>
 pub dicom_rust::sr::SpatialCoordinates::fiducial_uid: alloc::string::String

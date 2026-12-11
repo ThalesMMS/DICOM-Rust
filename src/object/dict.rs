@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use super::dict_tables::STD_VR;
 use super::types::{Tag, Vr};
+pub const EDITION: &str = "2026e";
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Context {
     Xs,

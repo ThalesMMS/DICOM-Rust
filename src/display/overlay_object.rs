@@ -602,7 +602,7 @@ pub fn embedded_overlays(
     let bits_allocated = raw_uint16(obj, TAG_IMAGE_BITS_ALLOCATED);
     let mut image_frames = 1;
     if let Some(value) = obj.get_string(TAG_IMAGE_NUMBER_OF_FRAMES)
-        && let Some(n) = atoi(trim_space(&value))
+        && let Some(n) = atoi(trim_space(&value.replace('\0', "")))
         && n > 0
     {
         image_frames = n;

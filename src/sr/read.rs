@@ -12,8 +12,8 @@ use super::template_metadata::{
 };
 use super::{
     CodedEntry, CompositeReference, ContentItem, Document, ImageReference, Kind, Measurement,
-    Point2D, SpatialCoordinates, SrError, TemporalCoordinates, WaveformChannel, WaveformReference,
-    clean, derivedio, is_modeled_value_type, value,
+    Point2D, SeriesRetrieval, SpatialCoordinates, SrError, TemporalCoordinates, WaveformChannel,
+    WaveformReference, clean, derivedio, is_modeled_value_type, value,
 };
 use crate::object::{Element, Object, Tag, Vr};
 use std::collections::HashMap;
@@ -348,7 +348,8 @@ fn read_inner(obj: Option<&Object>, options: ReadOptions) -> (ReadResult, Option
     if let Some(t) = decode_template_identification(&mut dec, obj, &root_path) {
         dec.add_template_identification(t);
     }
-    let evidence = read_current_requested_procedure_evidence(&mut dec, obj);
+    let (evidence, series_retrieval) = read_evidence_with_retrieval(&mut dec, obj);
+    doc.series_retrieval = series_retrieval;
     let (items, present) = dec.sequence(o, tg::CONTENT_SEQUENCE);
     if present {
         match read_content_items(&mut dec, &items, 1, &root_path) {
@@ -570,13 +571,23 @@ pub(crate) fn read_current_requested_procedure_evidence(
     dec: &mut Decoder,
     obj: &Object,
 ) -> HashMap<String, EvidenceHierarchy> {
+    read_evidence_with_retrieval(dec, obj).0
+}
+pub(crate) fn read_evidence_with_retrieval(
+    dec: &mut Decoder,
+    obj: &Object,
+) -> (HashMap<String, EvidenceHierarchy>, Vec<SeriesRetrieval>) {
     let mut out = HashMap::new();
+    let mut retrieval = Vec::new();
     let (studies, _) = dec.sequence(Some(obj), tg::CURRENT_REQUESTED_PROCEDURE_EVIDENCE);
     for study in &studies {
         let study_uid = dec.string(Some(study), tg::STUDY_INSTANCE_UID);
         let (series_items, _) = dec.sequence(Some(study), tg::REFERENCED_SERIES_SEQUENCE);
         for series in &series_items {
             let series_uid = dec.string(Some(series), tg::SERIES_INSTANCE_UID);
+            if let Some(r) = super::retrieval::series_retrieval(series, &study_uid, &series_uid) {
+                retrieval.push(r);
+            }
             let (sops, _) = dec.sequence(Some(series), tg::REF_SOP_SEQUENCE);
             for sop in &sops {
                 let instance = dec.string(Some(sop), tg::REF_SOP_INSTANCE_UID);
@@ -592,7 +603,7 @@ pub(crate) fn read_current_requested_procedure_evidence(
             }
         }
     }
-    out
+    (out, retrieval)
 }
 fn apply_evidence_hierarchy(
     items: &mut [ContentItem],

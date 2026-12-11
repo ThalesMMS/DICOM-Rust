@@ -644,3 +644,95 @@ fn memory_source_reads_like_the_file() {
     .expect("memory");
     assert_eq!(a.elements().len(), b.elements().len());
 }
+const IMPLICIT: &str = "1.2.840.10008.1.2";
+const JPEG_BASELINE: &str = "1.2.840.10008.1.2.4.50";
+const GIB_LENGTH: [u8; 4] = 0x4000_0000u32.to_le_bytes();
+fn gib_over_ten_bytes(header: &[u8]) -> Vec<u8> {
+    [header, &GIB_LENGTH[..], &[0x55u8; 10][..]].concat()
+}
+fn refused_without_the_gigabyte(uid: &str, body: &[u8]) {
+    let file = part10(uid, body);
+    for limits in [Limits::default(), Limits::NONE] {
+        let (result, peak) = measured(|| object::read_file_with_options(&file, with(limits)));
+        assert!(result.is_err(), "{uid}: the read succeeded");
+        assert!(peak < MIB, "{uid}: peak {peak}");
+    }
+    let syntax = object::transfer::lookup(uid).expect("transfer syntax");
+    let (result, peak) = measured(|| {
+        object::read_data_set_with_options(
+            Box::new(Unsized(body.to_vec(), 0)),
+            syntax,
+            with(Limits::NONE),
+        )
+    });
+    assert!(result.is_err(), "{uid}: the stream read succeeded");
+    assert!(peak < MIB, "{uid}: stream peak {peak}");
+}
+#[test]
+fn gdcm_regression_explicit_ob_declaring_one_gib_over_ten_bytes() {
+    refused_without_the_gigabyte(
+        EXPLICIT,
+        &gib_over_ten_bytes(&[0x42, 0x00, 0x11, 0x00, b'O', b'B', 0, 0]),
+    );
+}
+#[test]
+fn gdcm_regression_implicit_declaring_one_gib_over_ten_bytes() {
+    refused_without_the_gigabyte(IMPLICIT, &gib_over_ten_bytes(&[0x42, 0x00, 0x11, 0x00]));
+}
+#[test]
+fn gdcm_regression_fragment_declaring_one_gib_over_ten_bytes() {
+    let mut body = vec![0xE0, 0x7F, 0x10, 0x00, b'O', b'B', 0, 0];
+    body.extend_from_slice(&UNDEFINED);
+    body.extend_from_slice(&ITEM);
+    body.extend_from_slice(&[0; 4]);
+    body.extend(gib_over_ten_bytes(&ITEM));
+    refused_without_the_gigabyte(JPEG_BASELINE, &body);
+}
+fn forged_native_frame() -> Vec<u8> {
+    let us = |v: u16| v.to_le_bytes();
+    let mut body = [
+        element(0x0028, 0x0002, "US", &us(1)),
+        element(0x0028, 0x0004, "CS", b"MONOCHROME2 "),
+        element(0x0028, 0x0010, "US", &us(32_768)),
+        element(0x0028, 0x0011, "US", &us(32_768)),
+        element(0x0028, 0x0100, "US", &us(8)),
+        element(0x0028, 0x0101, "US", &us(8)),
+        element(0x0028, 0x0102, "US", &us(7)),
+        element(0x0028, 0x0103, "US", &us(0)),
+    ]
+    .concat();
+    body.extend(gib_over_ten_bytes(&[
+        0xE0, 0x7F, 0x10, 0x00, b'O', b'B', 0, 0,
+    ]));
+    body
+}
+#[test]
+fn frame_sink_grows_its_buffer_behind_the_bytes_received() {
+    use dicom_rust::object::deferred::DeferOptions;
+    use dicom_rust::object::frame_sink::{FrameSinkFn, ReadSinks, read_data_set_with_sinks};
+    let body = forged_native_frame();
+    for seekable in [true, false] {
+        let delivered = Rc::new(Cell::new(0usize));
+        let counter = delivered.clone();
+        let sinks = ReadSinks {
+            frame_sink: Some(Box::new(FrameSinkFn(move |_frame| {
+                counter.set(counter.get() + 1);
+                Ok(())
+            }))),
+            encapsulated_sink: None,
+        };
+        let (result, peak) = measured(|| {
+            read_data_set_with_sinks(
+                &body,
+                seekable,
+                object::transfer::EXPLICIT_VR_LITTLE_ENDIAN,
+                with(Limits::NONE),
+                &DeferOptions::default(),
+                sinks,
+            )
+        });
+        assert!(result.is_err(), "seekable {seekable}: the read succeeded");
+        assert_eq!(delivered.get(), 0, "seekable {seekable}");
+        assert!(peak < MIB, "seekable {seekable}: peak {peak}");
+    }
+}

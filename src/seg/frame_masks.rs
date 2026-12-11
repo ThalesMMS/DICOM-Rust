@@ -1,7 +1,7 @@
 use super::samples::fractional_mask;
 use super::{
     Document, Error, Frame, LABEL_MAP_SEGMENTATION_STORAGE, RoiOptions,
-    SEGMENTATION_TYPE_FRACTIONAL, SEGMENTATION_TYPE_LABEL_MAP, invalid,
+    SEGMENTATION_TYPE_FRACTIONAL, SEGMENTATION_TYPE_LABEL_MAP, invalid, label_map_background,
 };
 use crate::roi::RasterMask;
 use std::collections::{HashMap, HashSet};
@@ -25,6 +25,7 @@ impl<'a> FrameMaskExtractor<'a> {
                 doc.rows, doc.columns
             )));
         }
+        let background = i64::from(label_map_background(doc).unwrap_or(0));
         Ok(FrameMaskExtractor {
             doc,
             threshold: opts.fractional_threshold,
@@ -32,7 +33,7 @@ impl<'a> FrameMaskExtractor<'a> {
             labels: doc
                 .segments
                 .iter()
-                .filter(|s| s.number > 0 && s.number <= 0xFFFF)
+                .filter(|s| (0..=0xFFFF).contains(&s.number) && s.number != background)
                 .map(|s| s.number as u16)
                 .collect(),
         })

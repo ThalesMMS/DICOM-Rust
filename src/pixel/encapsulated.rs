@@ -634,6 +634,9 @@ impl<'a> Plan<'a> {
     pub fn frame_length(&self, index: usize) -> Option<u64> {
         self.frames.get(index).map(|f| f.length)
     }
+    pub(crate) fn frame_items(&self, index: usize) -> Option<(usize, usize, u64)> {
+        self.frames.get(index).map(|f| (f.start, f.end, f.length))
+    }
     pub fn max_frame_bytes(&self) -> u64 {
         self.max_frame_bytes
     }

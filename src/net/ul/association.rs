@@ -1147,6 +1147,12 @@ pub struct Listener {
     addr: Option<SocketAddr>,
     closed: AtomicBool,
     buffers: super::socket_buffers::SocketBuffers,
+    #[cfg(test)]
+    injected_accept_errors: std::sync::Mutex<std::collections::VecDeque<std::io::Error>>,
+}
+pub(crate) struct AcceptFailure {
+    pub(crate) error: Error,
+    pub(crate) transient: bool,
 }
 pub fn listen(opts: ListenOptions) -> Result<Listener> {
     let address = if opts.address.is_empty() {
@@ -1177,6 +1183,8 @@ pub fn listen(opts: ListenOptions) -> Result<Listener> {
         listener: std::sync::Mutex::new(Some(listener)),
         closed: AtomicBool::new(false),
         buffers,
+        #[cfg(test)]
+        injected_accept_errors: Default::default(),
     })
 }
 fn listen_error(address: &str, e: &std::io::Error) -> Error {
@@ -1224,32 +1232,64 @@ impl Listener {
     }
     #[doc(hidden)]
     pub fn accept_conn(&self, ctx: &Ctx) -> Result<Conn> {
+        self.accept_attempt(ctx).map_err(|f| f.error)
+    }
+    pub(crate) fn accept_attempt(&self, ctx: &Ctx) -> std::result::Result<Conn, AcceptFailure> {
+        let stop = |error| AcceptFailure {
+            error,
+            transient: false,
+        };
         loop {
             if self.closed.load(Ordering::SeqCst) {
-                return Err(Error::closed());
+                return Err(stop(Error::closed()));
             }
             if let Some(e) = ended_context_error(ctx) {
-                return Err(e);
+                return Err(stop(e));
             }
             let accepted = {
                 let guard = self.listener.lock().unwrap_or_else(|e| e.into_inner());
-                match guard.as_ref() {
-                    Some(listener) => listener.accept(),
-                    None => return Err(Error::closed()),
+                #[cfg(test)]
+                let injected = self
+                    .injected_accept_errors
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .pop_front();
+                #[cfg(not(test))]
+                let injected: Option<std::io::Error> = None;
+                match (guard.as_ref(), injected) {
+                    (None, _) => return Err(stop(Error::closed())),
+                    (Some(_), Some(e)) => Err(e),
+                    (Some(listener), None) => listener.accept(),
                 }
             };
             match accepted {
                 Ok((stream, _)) => {
+                    let transient = |error| AcceptFailure {
+                        error,
+                        transient: true,
+                    };
                     let _ = stream.set_nonblocking(false);
-                    self.buffers.apply(&stream)?;
-                    return Conn::new(stream).map_err(|e| Error::other(e.to_string()));
+                    self.buffers.apply(&stream).map_err(transient)?;
+                    return Conn::new(stream).map_err(|e| transient(Error::other(e.to_string())));
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(2));
                 }
-                Err(e) => return Err(Error::other(format!("accept tcp: {e}"))),
+                Err(e) => {
+                    return Err(AcceptFailure {
+                        transient: !super::server::accept_error_is_fatal(&e),
+                        error: Error::other(format!("accept tcp: {e}")),
+                    });
+                }
             }
         }
+    }
+    #[cfg(test)]
+    pub(crate) fn inject_accept_errors(&self, errors: impl IntoIterator<Item = std::io::Error>) {
+        self.injected_accept_errors
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(errors);
     }
     pub fn accept_association(&self, opts: AcceptOptions) -> Result<Association> {
         let opts = normalize_accept_options(opts);

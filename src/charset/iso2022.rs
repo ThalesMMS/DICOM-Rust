@@ -184,7 +184,8 @@ impl Iso2022CharacterSet {
                 continue;
             }
             let value = text[offset];
-            if is_reset_byte(value, person_name, value_delimiter) {
+            let single_byte = !self.reps[g0].two_byte() || !(0x21..=0x7E).contains(&value);
+            if single_byte && is_reset_byte(value, person_name, value_delimiter) {
                 if !self.is_initial_state(g0, g1) {
                     return Err(code_extension_error(
                         offset,
@@ -194,8 +195,8 @@ impl Iso2022CharacterSet {
                 }
                 out.push(value as char);
                 (g0, g1) = (self.initial_g0, self.initial_g1);
-                if person_name && value == b'=' {
-                    pn_group += 1;
+                if person_name {
+                    pn_group = next_pn_group(pn_group, value);
                 }
                 offset += 1;
                 continue;
@@ -260,8 +261,8 @@ impl Iso2022CharacterSet {
                 self.append_initial_designations(&mut encoded, g0, g1);
                 encoded.push(value as u8);
                 (g0, g1) = (self.initial_g0, self.initial_g1);
-                if person_name && value == '=' {
-                    pn_group += 1;
+                if person_name {
+                    pn_group = next_pn_group(pn_group, value as u8);
                 }
                 continue;
             }
@@ -269,15 +270,20 @@ impl Iso2022CharacterSet {
                 encoded.push(b' ');
                 continue;
             }
-            if let Some(raw) = self.reps[g0].encode_rune(value) {
+            let usable =
+                |raw: &[u8]| raw.len() != 1 || !is_reset_byte(raw[0], person_name, value_delimiter);
+            if let Some(raw) = self.reps[g0].encode_rune(value).filter(|r| usable(r)) {
                 encoded.extend_from_slice(&raw);
                 continue;
             }
-            if let Some(raw) = g1.and_then(|g| self.reps[g].encode_rune(value)) {
+            if let Some(raw) = g1
+                .and_then(|g| self.reps[g].encode_rune(value))
+                .filter(|r| usable(r))
+            {
                 encoded.extend_from_slice(&raw);
                 continue;
             }
-            let Some((rep, raw)) = self.find_repertoire(value) else {
+            let Some((rep, raw)) = self.find_repertoire(value, usable) else {
                 return Err(CharsetError::Unrepresentable(format!(
                     "encode ISO 2022 rune {} at UTF-8 byte {offset}",
                     quote_rune(value)
@@ -313,13 +319,23 @@ impl Iso2022CharacterSet {
             encoded.extend_from_slice(self.reps[initial].escape);
         }
     }
-    fn find_repertoire(&self, value: char) -> Option<(usize, Vec<u8>)> {
-        self.allowed
-            .iter()
-            .find_map(|&i| self.reps[i].encode_rune(value).map(|raw| (i, raw)))
+    fn find_repertoire(
+        &self,
+        value: char,
+        usable: impl Fn(&[u8]) -> bool,
+    ) -> Option<(usize, Vec<u8>)> {
+        self.allowed.iter().find_map(|&i| {
+            self.reps[i]
+                .encode_rune(value)
+                .filter(|raw| usable(raw))
+                .map(|raw| (i, raw))
+        })
     }
 }
 impl Repertoire {
+    fn two_byte(&self) -> bool {
+        matches!(self.kind, Kind::JisX0208 | Kind::JisX0212)
+    }
     fn encoded_size(&self, text: &[u8]) -> Result<usize, &'static str> {
         let Some(&value) = text.first() else {
             return Err("truncated encoded character");
@@ -484,6 +500,13 @@ fn is_gb2312_cell(first: u8, second: u8) -> bool {
 }
 fn in_94_byte_area(value: u8) -> bool {
     (0xA1..=0xFE).contains(&value)
+}
+fn next_pn_group(group: usize, value: u8) -> usize {
+    match value {
+        b'=' => group + 1,
+        b'\\' => 0,
+        _ => group,
+    }
 }
 fn is_reset_byte(value: u8, person_name: bool, value_delimiter: bool) -> bool {
     match value {

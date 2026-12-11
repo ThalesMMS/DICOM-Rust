@@ -1,9 +1,12 @@
 use super::bvh::{TriangleBvh, scale3};
+use super::clean::merge_vertices;
 use super::curvature::edge_id;
 use super::{Mesh, MeshError, add3, cross3, dot3, sub3};
 use crate::fmath;
 use std::collections::HashMap;
 use std::sync::OnceLock;
+#[cfg(test)]
+mod tests;
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct SurfacePoint {
     pub point: [f64; 3],
@@ -44,6 +47,7 @@ pub fn vertex_point(m: &Mesh, v: u32) -> Option<SurfacePoint> {
     None
 }
 struct PseudoNormals {
+    weld: Vec<u32>,
     vertex: Vec<[f64; 3]>,
     edge: HashMap<u64, [f64; 3]>,
 }
@@ -65,7 +69,46 @@ impl<'a> Locator<'a> {
         self.m
     }
     pub fn closest_point(&self, p: [f64; 3]) -> Option<SurfacePoint> {
+        if !p.iter().all(|c| c.is_finite()) {
+            return None;
+        }
         self.closest(p, f64::INFINITY)
+            .or_else(|| self.closest_far(p))
+    }
+    fn closest_far(&self, p: [f64; 3]) -> Option<SurfacePoint> {
+        let m = self.m;
+        let largest = fmath::max(p[0].abs(), fmath::max(p[1].abs(), p[2].abs()));
+        if largest == 0.0 {
+            return None;
+        }
+        let toward = scale3(p, 1.0 / largest);
+        let mut best: Option<(f64, usize, usize)> = None;
+        for (i, t) in m.triangles.iter().enumerate() {
+            for (k, v) in t.iter().enumerate() {
+                let along = dot3(m.point(*v), toward);
+                if best.is_none_or(|b| along > b.0) {
+                    best = Some((along, i, k));
+                }
+            }
+        }
+        let (_, triangle, corner) = best?;
+        let point = m.point(m.triangles[triangle][corner]);
+        let mut barycentric = [0.0; 3];
+        barycentric[corner] = 1.0;
+        let d = sub3(p, point);
+        let span = fmath::max(d[0].abs(), fmath::max(d[1].abs(), d[2].abs()));
+        let distance = if span == 0.0 || span.is_infinite() {
+            span
+        } else {
+            let u = scale3(d, 1.0 / span);
+            span * dot3(u, u).sqrt()
+        };
+        Some(SurfacePoint {
+            point,
+            triangle: triangle as u32,
+            barycentric,
+            distance,
+        })
     }
     fn closest(&self, p: [f64; 3], bound: f64) -> Option<SurfacePoint> {
         let tree = self.tree.as_ref()?;
@@ -122,6 +165,7 @@ impl<'a> Locator<'a> {
         let pseudo = self.pseudo.get_or_init(|| self.build_pseudo_normals());
         let m = self.m;
         let t = m.triangles[s.triangle as usize];
+        let w = t.map(|v| pseudo.weld[v as usize]);
         let zero = [
             s.barycentric[0] <= 0.0,
             s.barycentric[1] <= 0.0,
@@ -133,7 +177,7 @@ impl<'a> Locator<'a> {
             2 => {
                 for k in 0..3 {
                     if !zero[k] {
-                        normal = pseudo.vertex[t[k] as usize];
+                        normal = pseudo.vertex[w[k] as usize];
                     }
                 }
             }
@@ -142,7 +186,7 @@ impl<'a> Locator<'a> {
                     if zero[k] {
                         normal = pseudo
                             .edge
-                            .get(&edge_id(t[(k + 1) % 3], t[(k + 2) % 3]))
+                            .get(&edge_id(w[(k + 1) % 3], w[(k + 2) % 3]))
                             .copied()
                             .unwrap_or_default();
                     }
@@ -163,6 +207,7 @@ impl<'a> Locator<'a> {
     }
     fn build_pseudo_normals(&self) -> PseudoNormals {
         let m = self.m;
+        let weld = merge_vertices(&m.vertices, 0.0);
         let mut vertex = vec![[0.0f64; 3]; m.vertices.len()];
         let mut edge: HashMap<u64, [f64; 3]> = HashMap::with_capacity(3 * m.triangles.len() / 2);
         for t in &m.triangles {
@@ -172,6 +217,7 @@ impl<'a> Locator<'a> {
             if length == 0.0 {
                 continue;
             }
+            let t = t.map(|v| weld[v as usize]);
             let n = scale3(n, 1.0 / length);
             for k in 0..3 {
                 let (a, b) = (sub3(p[(k + 1) % 3], p[k]), sub3(p[(k + 2) % 3], p[k]));
@@ -183,7 +229,7 @@ impl<'a> Locator<'a> {
                 *slot = add3(*slot, n);
             }
         }
-        PseudoNormals { vertex, edge }
+        PseudoNormals { weld, vertex, edge }
     }
     pub fn ray_hit(
         &self,

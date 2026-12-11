@@ -6,6 +6,7 @@ mod harness;
 mod inputs;
 mod part10;
 mod profile;
+mod registration;
 mod render;
 mod synth;
 mod volume;
@@ -126,6 +127,7 @@ fn all_names() -> Vec<String> {
     v.extend(volume::NAMES.iter().map(|s| s.to_string()));
     v.extend(volume_copy::NAMES.iter().map(|s| s.to_string()));
     v.extend(render::NAMES.iter().map(|s| s.to_string()));
+    v.extend(registration::NAMES.iter().map(|s| s.to_string()));
     v
 }
 fn today() -> String {
@@ -172,6 +174,9 @@ fn checks(inp: &Inputs, r: &Runner) -> Result<(), String> {
     }
     if wants(&s(render::NAMES)) {
         render::check(inp)?;
+    }
+    if wants(&s(registration::NAMES)) {
+        registration::check(inp)?;
     }
     Ok(())
 }
@@ -225,6 +230,7 @@ fn run() -> Result<bool, String> {
         volume::run(&mut r, &inp);
         volume_copy::run(&mut r, &inp);
         render::run(&mut r, &inp);
+        registration::run(&mut r, &inp);
     }
     let header = format!(
         "{{\"suite\":\"dicom-rust\",\"format\":1,\"machine\":\"{}\",\"cpu\":\"{}\",\"threads\":{threads},\"os\":\"{}\",\"arch\":\"{}\",\"date\":\"{}\",\"rounds\":{},\"target_ms\":{},\"samples\":{},\"quiet_machine\":{},\"crate_version\":\"{}\"}}",

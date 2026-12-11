@@ -9,8 +9,8 @@ use super::{
     TAG_DIMENSION_ORGANIZATION_UID, TAG_FRAME_CONTENT_SEQUENCE, TAG_FUNCTIONAL_GROUP_POINTER,
     TAG_IMAGE_ORIENTATION_PATIENT, TAG_IMAGE_POSITION_PATIENT, TAG_IMAGE_TYPE,
     TAG_IN_STACK_POSITION_NUMBER, TAG_LOSSY_IMAGE_COMPRESSION, TAG_MAXIMUM_FRACTIONAL_VALUE,
-    TAG_PER_FRAME_FUNCTIONAL_GROUPS, TAG_PIXEL_MEASURES_SEQUENCE, TAG_PIXEL_SPACING,
-    TAG_PLANE_ORIENTATION_SEQUENCE, TAG_PLANE_POSITION_SEQUENCE,
+    TAG_PER_FRAME_FUNCTIONAL_GROUPS, TAG_PIXEL_MEASURES_SEQUENCE, TAG_PIXEL_PADDING_VALUE,
+    TAG_PIXEL_SPACING, TAG_PLANE_ORIENTATION_SEQUENCE, TAG_PLANE_POSITION_SEQUENCE,
     TAG_RECOMMENDED_DISPLAY_CIELAB_VALUE, TAG_REFERENCED_INSTANCE_SEQUENCE,
     TAG_REFERENCED_SEGMENT_NUMBER, TAG_REFERENCED_SERIES_SEQUENCE, TAG_SEGMENT_ALGORITHM_NAME,
     TAG_SEGMENT_ALGORITHM_TYPE, TAG_SEGMENT_IDENTIFICATION_SEQUENCE, TAG_SEGMENT_LABEL,
@@ -129,6 +129,9 @@ pub(crate) fn write_document(doc: &Document, pixels: bool, overlap: &str) -> Res
     if label_map {
         let bits_allocated = label_map_bits_allocated(doc)?;
         elements.extend(layout(bits_allocated as u16));
+        if let Some(background) = doc.pixel_padding_value {
+            elements.push(dio::us(TAG_PIXEL_PADDING_VALUE, &[background]));
+        }
         if pixels {
             let vr = if bits_allocated == 8 { Vr::OB } else { Vr::OW };
             elements.push(dio::raw(
@@ -650,7 +653,7 @@ fn label_map_pixel_data(doc: &Document, bits_allocated: i64) -> Vec<u8> {
     out
 }
 pub(crate) fn label_map_bits_allocated(doc: &Document) -> Result<i64, Error> {
-    let mut largest = 0;
+    let mut largest = doc.pixel_padding_value.map_or(0, i64::from);
     for segment in &doc.segments {
         largest = largest.max(segment.number);
     }

@@ -147,7 +147,12 @@ fn parse_numeric_zone(value: &str) -> Option<i64> {
     }
     let hour = i64::from(b[1] - b'0') * 10 + i64::from(b[2] - b'0');
     let minute = i64::from(b[3] - b'0') * 10 + i64::from(b[4] - b'0');
-    if hour > 24 || minute > 60 {
+    let in_range = match b[0] {
+        b'+' => hour < 14 || hour == 14 && minute == 0,
+        b'-' => (hour, minute) != (0, 0) && (hour < 12 || hour == 12 && minute == 0),
+        _ => false,
+    };
+    if minute > 59 || !in_range {
         return None;
     }
     let offset = (hour * 60 + minute) * 60;
@@ -398,3 +403,6 @@ pub(crate) fn apply_derived_common(
         },
     )
 }
+#[cfg(test)]
+#[path = "inherit_zone_tests.rs"]
+mod zone_tests;

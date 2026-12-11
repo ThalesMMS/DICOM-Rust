@@ -398,7 +398,7 @@ Licence and notice texts: [Slicer-License-1.0.txt]
 
 Source: DICOM Standard, NEMA (DocBook part03, part04, part06, part15, part16)
 Location: https://www.dicomstandard.org/current
-Revision: 2026d (PS3.15 2026b)
+Revision: 2026d (PS3.6 2026e, PS3.15 2026b)
 Licence: NEMA copyright; implementation needs no licence
 Notice: courtesy
 Files in this package:

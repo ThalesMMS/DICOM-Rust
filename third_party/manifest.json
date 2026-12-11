@@ -278,7 +278,7 @@
       "upstream": {
         "project": "DICOM Standard, NEMA (DocBook part03, part04, part06, part15, part16)",
         "url": "https://www.dicomstandard.org/current",
-        "revision": "2026d (PS3.15 2026b)"
+        "revision": "2026d (PS3.6 2026e, PS3.15 2026b)"
       },
       "copyright": ["Copyright NEMA. DICOM is the registered trademark of the National Electrical Manufacturers Association for its Standards publications relating to digital communications of medical information."],
       "license": "NEMA copyright; implementation needs no licence",

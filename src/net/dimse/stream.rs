@@ -160,7 +160,11 @@ pub(crate) fn serve_storage_c_store_stream(
         Ok(Some(s)) => s,
     };
     let max = opts.max_data_set_bytes;
-    let limit = if max > 0 { max + 1 } else { i64::MAX };
+    let limit = if max > 0 {
+        max.saturating_add(1)
+    } else {
+        i64::MAX
+    };
     let mut written: i64 = 0;
     let mut buf = vec![0u8; 32 << 10];
     while written < limit {

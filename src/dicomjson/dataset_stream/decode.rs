@@ -6,7 +6,7 @@ use super::super::jsonwire::stream::StreamDecoder;
 use super::super::jsonwire::{self, JAny, JsonError, RawElement, Token};
 use super::super::{
     Budget, Dataset, ERR_DUPLICATE_DATASET_TAG, ERR_EXPECTED_DATASET_ARRAY,
-    ERR_EXPECTED_DATASET_OBJECT, ERR_MAX_ELEMENTS, ERR_MAX_JSON_BYTES,
+    ERR_EXPECTED_DATASET_OBJECT, ERR_MAX_ELEMENTS, ERR_MAX_JSON_BYTES, ERR_MAX_SEQUENCE_DEPTH,
     ERR_PIXEL_DATA_ENCODING_MISMATCH, Limits, base64_decode_padded, base64_decoded_length,
     index_path, join_path, parse_encapsulated_pixel_data, parse_json_tag, sizedparse,
     trim_unicode_space,
@@ -115,6 +115,52 @@ fn decode_object<R: Read>(
     dec.token().map_err(text)?;
     Ok(dataset)
 }
+fn check_sequence_nesting(value: &[u8], levels: i64) -> Result<(), String> {
+    let levels = levels.max(0);
+    let allowed = usize::try_from(levels.saturating_mul(3).saturating_add(3)).unwrap_or(usize::MAX);
+    if nesting_depth(value) > allowed {
+        return Err(format!(
+            "{ERR_MAX_SEQUENCE_DEPTH}: got {}, limit {levels}",
+            levels.saturating_add(1)
+        ));
+    }
+    Ok(())
+}
+const MAX_RAW_JSON_NESTING: usize = 1024;
+fn check_raw_nesting(value: &[u8]) -> Result<(), String> {
+    if nesting_depth(value) > MAX_RAW_JSON_NESTING {
+        return Err(format!(
+            "{ERR_MAX_SEQUENCE_DEPTH}: JSON nesting deeper than {MAX_RAW_JSON_NESTING} levels"
+        ));
+    }
+    Ok(())
+}
+fn nesting_depth(raw: &[u8]) -> usize {
+    let (mut depth, mut deepest) = (0usize, 0usize);
+    let (mut in_string, mut escaped) = (false, false);
+    for &c in raw {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if c == b'\\' {
+                escaped = true;
+            } else if c == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match c {
+            b'"' => in_string = true,
+            b'{' | b'[' => {
+                depth = depth.saturating_add(1);
+                deepest = deepest.max(depth);
+            }
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest
+}
 type RawMembers = Vec<(String, Vec<u8>)>;
 fn decode_array<R: Read>(
     dec: &mut Decoder<R>,
@@ -148,7 +194,10 @@ pub(crate) fn decode_raw_datasets_reader<R: Read>(
     decode_array(
         &mut dec,
         &mut budget,
-        &mut |value| jsonwire::as_element(value).map(|_| ()).map_err(text),
+        &mut |value| {
+            check_raw_nesting(value)?;
+            jsonwire::as_element(value).map(|_| ()).map_err(text)
+        },
         &mut |budget, raw| {
             let mut dataset: Dataset = Vec::with_capacity(raw.len());
             for (key, value) in raw {
@@ -166,10 +215,11 @@ pub(crate) fn decode_datasets_reader<R: Read>(
 ) -> Result<(), String> {
     let (mut dec, mut budget) = reader(src, opts.limits)?;
     let syntax = opts.transfer_syntax;
+    let levels = budget.limits.max_sequence_depth;
     decode_array(
         &mut dec,
         &mut budget,
-        &mut |_| Ok(()),
+        &mut |value| check_sequence_nesting(value, levels),
         &mut |budget, raw| {
             let mut generic: Vec<(String, JAny)> = raw
                 .into_iter()
@@ -446,5 +496,85 @@ mod tests {
         let err = decode_datasets_reader(&body[..], &ReaderOptions::default(), &mut |_| Ok(()))
             .unwrap_err();
         assert_eq!(err, "dicomjson: text value delimiter");
+    }
+    fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(f)
+            .expect("thread")
+            .join()
+            .expect("no panic")
+    }
+    fn nested_sequences(levels: usize) -> Vec<u8> {
+        let mut body = b"[".to_vec();
+        body.extend(b"{\"00081140\":{\"vr\":\"SQ\",\"Value\":[".repeat(levels));
+        body.extend(b"{}");
+        body.extend(b"]}}".repeat(levels));
+        body.extend(b"]");
+        body
+    }
+    #[test]
+    fn json_nested_10000_deep_on_a_2mib_stack_is_a_depth_error() {
+        let body = nested_sequences(3_332);
+        let expected = format!(
+            "{}: got 65, limit 64",
+            super::super::super::ERR_MAX_SEQUENCE_DEPTH
+        );
+        let (represented, raw) = on_small_stack(move || {
+            let opts = ReaderOptions::default();
+            let represented = decode_datasets_reader(&body[..], &opts, &mut |_| Ok(()));
+            let raw = decode_raw_datasets_reader(&body[..], &opts, &mut |_| Ok(()));
+            (represented, raw)
+        });
+        assert_eq!(represented.unwrap_err(), expected);
+        assert_eq!(
+            raw.unwrap_err(),
+            format!(
+                "{}: JSON nesting deeper than 1024 levels",
+                super::super::super::ERR_MAX_SEQUENCE_DEPTH
+            )
+        );
+    }
+    #[test]
+    fn the_raw_decoder_takes_sequences_past_the_depth_limit() {
+        let body = nested_sequences(67);
+        decode_raw_datasets_reader(&body[..], &ReaderOptions::default(), &mut |_| Ok(())).unwrap();
+        let deepest = nested_sequences(340);
+        on_small_stack(move || {
+            decode_raw_datasets_reader(&deepest[..], &ReaderOptions::default(), &mut |_| Ok(()))
+        })
+        .unwrap();
+    }
+    #[test]
+    fn json_arrays_nested_10000_deep_on_a_2mib_stack_are_refused() {
+        let mut body = br#"[{"00100010":{"vr":"PN","Value":"#.to_vec();
+        body.extend(vec![b'['; 9_990]);
+        body.extend(vec![b']'; 9_990]);
+        body.extend(b"}}]");
+        let (represented, raw) = on_small_stack(move || {
+            let opts = ReaderOptions::default();
+            let represented = decode_datasets_reader(&body[..], &opts, &mut |_| Ok(()));
+            let raw = decode_raw_datasets_reader(&body[..], &opts, &mut |_| Ok(()));
+            (represented, raw)
+        });
+        let depth = super::super::super::ERR_MAX_SEQUENCE_DEPTH;
+        assert!(represented.unwrap_err().starts_with(depth));
+        assert!(raw.unwrap_err().starts_with(depth));
+    }
+    #[test]
+    fn sequences_at_the_depth_limit_still_decode() {
+        let ok = nested_sequences(64);
+        decode_datasets_reader(&ok[..], &ReaderOptions::default(), &mut |_| Ok(())).unwrap();
+        decode_raw_datasets_reader(&ok[..], &ReaderOptions::default(), &mut |_| Ok(())).unwrap();
+        let over = nested_sequences(65);
+        let err = decode_datasets_reader(&over[..], &ReaderOptions::default(), &mut |_| Ok(()))
+            .unwrap_err();
+        assert_eq!(
+            err,
+            format!(
+                "{}: got 65, limit 64",
+                super::super::super::ERR_MAX_SEQUENCE_DEPTH
+            )
+        );
     }
 }

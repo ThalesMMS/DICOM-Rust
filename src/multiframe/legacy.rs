@@ -798,11 +798,13 @@ impl Build<'_> {
             Vr::OW
         };
         let mut data = pixel.data;
+        let length = crate::object::writer::raw_value_length(data.len())
+            .map_err(|_| Error::wrap(Kind::ResourceLimit, "Pixel Data exceeds 32-bit length"))?;
         if data.len() % 2 == 1 {
             data.push(0);
         }
         ds.put(Element {
-            header: ElementHeader::new(T_PIXEL_DATA, vr, data.len() as u32),
+            header: ElementHeader::new(T_PIXEL_DATA, vr, length),
             value: Value::Raw(data),
         });
         let frame_types: Vec<Vec<String>> = self

@@ -361,7 +361,7 @@ fn build(
     if let Some(validate) = k.validate {
         validate(&opts.data)?;
     }
-    if opts.data.len() as u64 > u32::MAX as u64 {
+    if crate::object::writer::raw_value_length(opts.data.len()).is_err() {
         return Err(Error::wrap(
             Kind::TooLarge,
             &format!("{} bytes", opts.data.len()),

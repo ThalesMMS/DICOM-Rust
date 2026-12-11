@@ -38,7 +38,10 @@ pub const TAG_RETRIEVE_AE_TITLE: Tag = tag(0x0008, 0x0054);
 pub const TAG_MODALITY: Tag = tag(0x0008, 0x0060);
 pub const TAG_CODE_VALUE: Tag = tag(0x0008, 0x0100);
 pub const TAG_CODING_SCHEME_DESIGNATOR: Tag = tag(0x0008, 0x0102);
+pub const TAG_CODING_SCHEME_VERSION: Tag = tag(0x0008, 0x0103);
 pub const TAG_CODE_MEANING: Tag = tag(0x0008, 0x0104);
+pub const TAG_LONG_CODE_VALUE: Tag = tag(0x0008, 0x0119);
+pub const TAG_URN_CODE_VALUE: Tag = tag(0x0008, 0x0120);
 pub const TAG_PROCEDURE_CODE_SEQUENCE: Tag = tag(0x0008, 0x1032);
 pub const TAG_SERIES_DESCRIPTION: Tag = tag(0x0008, 0x103E);
 pub const TAG_PERFORMING_PHYSICIAN_NAME: Tag = tag(0x0008, 0x1050);
@@ -661,8 +664,32 @@ impl Checker {
             return;
         }
         for item in ds.get_sequence(tag).unwrap_or_default() {
-            self.type1(&item, TAG_CODE_VALUE);
-            self.type1(&item, TAG_CODING_SCHEME_DESIGNATOR);
+            let mut identifiers = Vec::new();
+            for identifier in [TAG_CODE_VALUE, TAG_LONG_CODE_VALUE, TAG_URN_CODE_VALUE] {
+                if item.get(identifier).is_some() {
+                    identifiers.push(identifier);
+                    self.type1(&item, identifier);
+                }
+            }
+            match identifiers.as_slice() {
+                [] => self.missing.push(TAG_CODE_VALUE),
+                [_] => {}
+                several => self.invalid.extend_from_slice(several),
+            }
+            if identifiers
+                .first()
+                .is_some_and(|&first| first != TAG_URN_CODE_VALUE)
+            {
+                self.type1(&item, TAG_CODING_SCHEME_DESIGNATOR);
+            }
+            if item.get(TAG_CODING_SCHEME_VERSION).is_some()
+                && item.get(TAG_CODING_SCHEME_DESIGNATOR).is_none()
+            {
+                self.invalid.push(TAG_CODING_SCHEME_VERSION);
+            }
+            if tag == TAG_SCHEDULED_PROTOCOL_CODE_SEQUENCE {
+                self.type1(&item, TAG_CODE_MEANING);
+            }
         }
     }
     fn series(&mut self, ds: &Object, required: bool) {

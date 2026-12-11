@@ -34,6 +34,7 @@ const TAG_RECOGNITION_CODE: Tag = Tag::new(0x0008, 0x0010);
 const TAG_SOP_CLASS: Tag = Tag::new(0x0008, 0x0016);
 const ERR_UNSUPPORTED_DECOMPRESSION: &str = "dicom: unsupported still-image decompression";
 pub const DIAGNOSTIC_BIT_COUNT_MASKS: &str = "bit-count-masks-repaired";
+pub const DIAGNOSTIC_HIGH_BIT_ZERO: &str = "high-bit-zero-repaired";
 pub const DIAGNOSTIC_DEFINED_LENGTH_FRAGMENTS: &str = "encapsulated-defined-length";
 #[doc(hidden)]
 pub const DIAGNOSTIC_NATIVE_UNDER_ENCAPSULATED: &str =
@@ -45,6 +46,7 @@ pub const DIAGNOSTIC_DEFAULT_SAMPLES_PER_PIXEL: &str = "default-samples-per-pixe
 pub const DIAGNOSTIC_DEFAULT_PHOTOMETRIC: &str = "default-photometric-interpretation";
 pub const DIAGNOSTIC_NUMBER_OF_FRAMES_FROM_PLANES: &str = "number-of-frames-from-planes";
 pub const DIAGNOSTIC_UNPACKED_12_BIT: &str = "unpacked-12-bit";
+pub const DIAGNOSTIC_BITS_ALLOCATED_12_AS_16: &str = "bits-allocated-12-as-16";
 pub const DIAGNOSTIC_LIBIDO_DIMENSIONS: &str =
     crate::object::legacy_upgrade::LEGACY_DIAGNOSTIC_LIBIDO_DIMENSIONS;
 pub const DIAGNOSTIC_LIBIDO_RGB24: &str =
@@ -194,11 +196,11 @@ fn photometric_element(value: &str) -> Element {
 }
 fn number_of_frames(obj: &Object) -> Result<i64, Error> {
     let value = obj.get_string(TAG_NUMBER_OF_FRAMES).unwrap_or_default();
-    let v = value.trim();
+    let v = crate::object::text::clean_text_value(Vr::IS, &value);
     if v.is_empty() {
         return Ok(1);
     }
-    match crate::numtext::parse_int(v) {
+    match crate::numtext::parse_int(&v) {
         Ok(n) if n > 0 && n <= i64::from(i32::MAX) => Ok(n),
         _ => Err(invalid("invalid NumberOfFrames")),
     }
@@ -227,7 +229,7 @@ fn high_bit_mask(v: u16) -> Option<u16> {
 fn with_bit_count_mask_repair(
     dataset: &Object,
     source: &Syntax,
-) -> Option<(Object, Vec<MetadataReconciliation>)> {
+) -> Option<(Object, Vec<MetadataReconciliation>, Vec<&'static str>)> {
     let allocated = get_u16(dataset, TAG_BITS_ALLOCATED)?;
     let stored = get_u16(dataset, TAG_BITS_STORED)?;
     let high = get_u16(dataset, TAG_HIGH_BIT)?;
@@ -253,13 +255,28 @@ fn with_bit_count_mask_repair(
         new_high = n;
         replace("HighBit", TAG_HIGH_BIT, high, n);
     }
+    let masked = (new_allocated, new_stored, new_high) != (allocated, stored, high);
+    let high_zero = high == 0 && new_stored > 1;
+    if high_zero {
+        new_high = new_stored.saturating_sub(1);
+        replace("HighBit", TAG_HIGH_BIT, high, new_high);
+    }
+    let allocated_ok =
+        new_allocated == 8 || new_allocated == 16 || (new_allocated == 32 && !masked);
     if reconciled.is_empty()
-        || (new_allocated != 8 && new_allocated != 16)
+        || !allocated_ok
         || new_stored == 0
         || new_stored > new_allocated
         || new_high != new_stored.wrapping_sub(1)
     {
         return None;
+    }
+    let mut diagnostics = Vec::new();
+    if masked {
+        diagnostics.push(DIAGNOSTIC_BIT_COUNT_MASKS);
+    }
+    if high_zero {
+        diagnostics.push(DIAGNOSTIC_HIGH_BIT_ZERO);
     }
     let order = dataset.value_big_endian();
     let mut elements = dataset.elements().to_vec();
@@ -284,7 +301,7 @@ fn with_bit_count_mask_repair(
             }
         }
     }
-    Some((out, reconciled))
+    Some((out, reconciled, diagnostics))
 }
 const MAX_DEFINED_LENGTH_FRAGMENTS: usize = 100_000;
 pub(crate) fn defined_length_fragments(dataset: &Object, source: &Syntax) -> Option<Object> {
@@ -471,17 +488,21 @@ pub(crate) fn with_legacy_image_recovery(
     dataset: &Object,
     source: &Syntax,
     recovery: &DecodeRecovery,
-) -> Option<(Object, Vec<String>)> {
+) -> Result<Option<(Object, Vec<String>)>, Error> {
     if !recovery.default_image_pixel_module && !recovery.unpack_12_bit_packed {
-        return None;
+        return Ok(None);
     }
-    let pixel = extract_view(dataset).ok()?;
+    let Ok(pixel) = extract_view(dataset) else {
+        return Ok(None);
+    };
     let pixel_raw = native_raw(&pixel);
     let native = pixel_raw.is_some() && !source.encapsulated;
     let order = dataset.value_big_endian();
     let mut elements = dataset.elements().to_vec();
     let mut applied: Vec<String> = Vec::new();
-    let mut frames = number_of_frames(dataset).ok()?;
+    let Ok(mut frames) = number_of_frames(dataset) else {
+        return Ok(None);
+    };
     if recovery.default_image_pixel_module {
         let has_frames = dataset.get_string(TAG_NUMBER_OF_FRAMES).is_some();
         let dims = get_u16(dataset, TAG_IMAGE_DIMENSIONS).unwrap_or(0);
@@ -498,9 +519,13 @@ pub(crate) fn with_legacy_image_recovery(
             applied.push(DIAGNOSTIC_NUMBER_OF_FRAMES_FROM_PLANES.into());
         }
     }
-    let mut rows = get_u16(dataset, TAG_ROWS)?;
-    let mut columns = get_u16(dataset, TAG_COLUMNS)?;
-    let mut bits = get_u16(dataset, TAG_BITS_ALLOCATED)?;
+    let (Some(mut rows), Some(mut columns), Some(mut bits)) = (
+        get_u16(dataset, TAG_ROWS),
+        get_u16(dataset, TAG_COLUMNS),
+        get_u16(dataset, TAG_BITS_ALLOCATED),
+    ) else {
+        return Ok(None);
+    };
     let raw_len = pixel_raw.map_or(0, <[u8]>::len) as i64;
     let mut libido_rgb = false;
     if recovery.default_image_pixel_module
@@ -545,23 +570,38 @@ pub(crate) fn with_legacy_image_recovery(
         && native
         && bits == 12
         && let Some(raw) = pixel_raw
+        && let Some(count) = super::checked_product(&[
+            i64::from(rows),
+            i64::from(columns),
+            frames,
+            i64::from(samples),
+        ])
     {
-        let count = i64::from(rows)
-            .saturating_mul(i64::from(columns))
-            .saturating_mul(frames)
-            .saturating_mul(i64::from(samples));
-        if count > 0 && count % 2 == 0 && raw.len() as i64 == (count / 2).saturating_mul(3) {
-            let unpacked = unpack_12_bit(raw, order);
+        let packed = (count / 2).saturating_mul(3);
+        let size = raw.len() as i64;
+        if count % 2 == 0
+            && (size == packed || (packed % 2 == 1 && size == packed.saturating_add(1)))
+        {
+            let unpacked = unpack_12_bit(raw.get(..packed as usize).unwrap_or(raw), order);
             unpacked_len = unpacked.len() as i64;
-            bits = 16;
             replace_element(&mut elements, raw_element(TAG_PIXEL_DATA, Vr::OW, unpacked));
-            replace_element(&mut elements, u16_element(TAG_BITS_ALLOCATED, 16, order));
             applied.push(DIAGNOSTIC_UNPACKED_12_BIT.into());
+        } else if count.checked_mul(2) == Some(size) {
+            applied.push(DIAGNOSTIC_BITS_ALLOCATED_12_AS_16.into());
+        } else {
+            return Err(Error::pixel(
+                PixelErrorKind::PixelDataSizeMismatch,
+                format_args!(
+                    "Bits Allocated 12 Pixel Data of {size} bytes holds {count} samples neither packed 12-bit (3 bytes per 2) nor as 16-bit words"
+                ),
+            ));
         }
+        bits = 16;
+        replace_element(&mut elements, u16_element(TAG_BITS_ALLOCATED, 16, order));
     }
     if recovery.default_image_pixel_module {
         if libido_rgb {
-            return Some((object_from(elements, order), applied));
+            return Ok(Some((object_from(elements, order), applied)));
         }
         let photometric =
             normalized_photometric(&dataset.get_string(TAG_PHOTOMETRIC).unwrap_or_default());
@@ -581,9 +621,9 @@ pub(crate) fn with_legacy_image_recovery(
         }
     }
     if applied.is_empty() {
-        return None;
+        return Ok(None);
     }
-    Some((object_from(elements, order), applied))
+    Ok(Some((object_from(elements, order), applied)))
 }
 fn photometric_samples(name: &str) -> u16 {
     match name {
@@ -1709,9 +1749,9 @@ pub(crate) fn decompress_recovering(
         };
     }
     if r.repair_bit_count_masks
-        && let Some((out, masks)) = with_bit_count_mask_repair(current!(), &source)
+        && let Some((out, masks, repairs)) = with_bit_count_mask_repair(current!(), &source)
     {
-        defaulted.push(DIAGNOSTIC_BIT_COUNT_MASKS.into());
+        defaulted.extend(repairs.into_iter().map(String::from));
         reconciled.extend(masks);
         owned = Some(out);
     }
@@ -1721,7 +1761,7 @@ pub(crate) fn decompress_recovering(
         defaulted.push(DIAGNOSTIC_DEFINED_LENGTH_FRAGMENTS.into());
         owned = Some(out);
     }
-    if let Some((out, legacy)) = with_legacy_image_recovery(current!(), &source, r) {
+    if let Some((out, legacy)) = with_legacy_image_recovery(current!(), &source, r)? {
         defaulted.extend(legacy);
         owned = Some(out);
     }

@@ -1,16 +1,17 @@
-use super::demons::{compose_field, exponentiate, gaussian_kernel, new_field};
-use super::displacement::{DisplacementField, DisplacementFieldTransform, sample_vectors};
+use super::demons::{composed_vectors, exponentiate, gaussian_kernel, new_field};
+use super::displacement::{DisplacementField, position_jacobian, sample_vectors};
 use super::error::{RegError, Sentinel};
 use super::image::Image;
 use super::matrix::{finite, finite_vec};
 use super::method::{CtxAdapter, Method, ctx_check};
 use super::metric::MetricDomain;
 use super::neighborhood::{NeighborhoodCorrelation, NeighborhoodCorrelationOptions, mask_at};
-use super::transform::Transform;
 use crate::fmath;
 use crate::optimize::Context;
 use crate::render::Vec3;
 use crate::spatialreg::{self, InverseOptions, Kind as SpatialKind};
+#[cfg(test)]
+mod tests;
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct SyNLevel {
     pub shrink: i64,
@@ -397,9 +398,6 @@ struct Warped {
     fixed_gradient: Vec<Vec3>,
     moving_gradient: Vec<Vec3>,
 }
-fn field_transform(field: &DisplacementField, grid: &Image) -> DisplacementFieldTransform {
-    DisplacementFieldTransform::from_parts(field.clone(), grid.clone())
-}
 #[allow(clippy::too_many_arguments)]
 fn syn_warp(
     ctx: Context<'_>,
@@ -418,11 +416,9 @@ fn syn_warp(
         valid: vec![false; n],
         ..Warped::default()
     };
-    let mut transforms = None;
     if gradients {
         w.fixed_gradient = vec![Vec3::ZERO; n];
         w.moving_gradient = vec![Vec3::ZERO; n];
-        transforms = Some((field_transform(hf, &grid), field_transform(hm, &grid)));
     }
     for i in 0..n {
         if i % 256 == 0 {
@@ -442,13 +438,11 @@ fn syn_warp(
         w.fixed[i] = fixed.linear_at(fi);
         w.moving[i] = moving.linear_at(mi);
         w.valid[i] = true;
-        if let Some((tf, tm)) = &transforms {
-            w.fixed_gradient[i] = tf
-                .jacobian_with_respect_to_position(p)
+        if gradients {
+            w.fixed_gradient[i] = position_jacobian(hf, &grid, p)
                 .transpose()
                 .mul_vec(fixed.gradient_at(fi));
-            w.moving_gradient[i] = tm
-                .jacobian_with_respect_to_position(p)
+            w.moving_gradient[i] = position_jacobian(hm, &grid, p)
                 .transpose()
                 .mul_vec(moving.gradient_at(mi));
             if !finite_vec(w.fixed_gradient[i]) || !finite_vec(w.moving_gradient[i]) {
@@ -558,32 +552,40 @@ fn syn_level(
         ..SyNProgress::default()
     };
     let variance = config.options.minimum_variance;
+    let regularized = o.regularization != 0.0;
     for iteration in 0..iterations {
         let w = syn_warp(ctx, fixed, moving, hf, hm, masks, true)?;
         let (value, df, dm, centers) =
             syn_correlation(ctx, &w, hf.size, config.radius, variance, true)?;
-        let (pf, gf) = syn_membrane(ctx, hf, true)?;
-        let (pm, gm) = syn_membrane(ctx, hm, true)?;
-        let energy = value + o.regularization * (pf + pm);
-        let grid = hf.grid().unwrap_or_default();
-        let (tf, tm) = (field_transform(hf, &grid), field_transform(hm, &grid));
         let mut uf = vec![Vec3::ZERO; df.len()];
         let mut um = vec![Vec3::ZERO; dm.len()];
-        for i in 0..uf.len() {
-            let p = syn_point(&grid, i);
-            uf[i] = w.fixed_gradient[i].scale(-df[i]).sub(
-                tf.jacobian_with_respect_to_position(p)
-                    .transpose()
-                    .mul_vec(gf[i])
-                    .scale(o.regularization),
-            );
-            um[i] = w.moving_gradient[i].scale(-dm[i]).sub(
-                tm.jacobian_with_respect_to_position(p)
-                    .transpose()
-                    .mul_vec(gm[i])
-                    .scale(o.regularization),
-            );
-        }
+        let energy = if regularized {
+            let (pf, gf) = syn_membrane(ctx, hf, true)?;
+            let (pm, gm) = syn_membrane(ctx, hm, true)?;
+            let grid = hf.grid().unwrap_or_default();
+            for i in 0..uf.len() {
+                let p = syn_point(&grid, i);
+                uf[i] = w.fixed_gradient[i].scale(-df[i]).sub(
+                    position_jacobian(hf, &grid, p)
+                        .transpose()
+                        .mul_vec(gf[i])
+                        .scale(o.regularization),
+                );
+                um[i] = w.moving_gradient[i].scale(-dm[i]).sub(
+                    position_jacobian(hm, &grid, p)
+                        .transpose()
+                        .mul_vec(gm[i])
+                        .scale(o.regularization),
+                );
+            }
+            value + o.regularization * (pf + pm)
+        } else {
+            for i in 0..uf.len() {
+                uf[i] = w.fixed_gradient[i].scale(-df[i]);
+                um[i] = w.moving_gradient[i].scale(-dm[i]);
+            }
+            value
+        };
         syn_smooth(ctx, &mut uf, hf.size, hf.spacing, o.update_sigma_mm)?;
         syn_smooth(ctx, &mut um, hm.size, hm.spacing, o.update_sigma_mm)?;
         syn_zero_boundary(&mut uf, hf.size);
@@ -617,19 +619,26 @@ fn syn_level(
             let step = o.learning_rate_mm / fmath::pow(2.0, attempt as f64);
             let sf: Vec<Vec3> = uf.iter().map(|u| u.scale(step / largest)).collect();
             let sm: Vec<Vec3> = um.iter().map(|u| u.scale(step / largest)).collect();
-            let mut cf = hf.clone();
-            let mut cm = hm.clone();
             let ef = exponentiate(&sf, fixed);
-            compose_field(&mut cf, &ef, fixed);
+            let cf = DisplacementField {
+                vectors: composed_vectors(hf, &ef, fixed),
+                ..geometry_of(hf)
+            };
             ctx_check(ctx)?;
             let em = exponentiate(&sm, fixed);
-            compose_field(&mut cm, &em, fixed);
+            let cm = DisplacementField {
+                vectors: composed_vectors(hm, &em, fixed),
+                ..geometry_of(hm)
+            };
             for i in 0..cf.vectors.len() {
                 if !finite_vec(cf.vectors[i]) || !finite_vec(cm.vectors[i]) {
                     return Err(bare(Sentinel::SyN));
                 }
             }
             let (bf, _) = syn_gradient_certificate(ctx, &cf)?;
+            if !finite(bf) || bf >= o.maximum_half_gradient {
+                continue;
+            }
             let (bm, _) = syn_gradient_certificate(ctx, &cm)?;
             let bound = fmath::max(bf, bm);
             if !finite(bound) || bound >= o.maximum_half_gradient {
@@ -638,9 +647,13 @@ fn syn_level(
             let candidate = syn_warp(ctx, fixed, moving, &cf, &cm, masks, false)?;
             let (next, _, _, _) =
                 syn_correlation(ctx, &candidate, cf.size, config.radius, variance, false)?;
-            let (pf, _) = syn_membrane(ctx, &cf, false)?;
-            let (pm, _) = syn_membrane(ctx, &cm, false)?;
-            let next_energy = next + o.regularization * (pf + pm);
+            let next_energy = if regularized {
+                let (pf, _) = syn_membrane(ctx, &cf, false)?;
+                let (pm, _) = syn_membrane(ctx, &cm, false)?;
+                next + o.regularization * (pf + pm)
+            } else {
+                next
+            };
             if !finite(next_energy) || next_energy >= energy - o.minimum_improvement {
                 continue;
             }
@@ -666,6 +679,15 @@ fn syn_level(
         }
     }
     Ok(last)
+}
+fn geometry_of(field: &DisplacementField) -> DisplacementField {
+    DisplacementField {
+        size: field.size,
+        origin: field.origin,
+        spacing: field.spacing,
+        direction: field.direction,
+        vectors: Vec::new(),
+    }
 }
 fn syn_membrane(
     ctx: Context<'_>,
@@ -765,8 +787,6 @@ fn syn_gradient_certificate(
 ) -> Result<(f64, i64), RegError> {
     let s = field.size.map(|n| n as usize);
     let sp = [field.spacing.x, field.spacing.y, field.spacing.z];
-    let mut largest = 0.0;
-    let mut cells = 0i64;
     let inverse = field.direction.inverse()?;
     let gram = inverse.transpose().mul(&inverse);
     let mut direction_bound = 0.0;
@@ -778,7 +798,23 @@ fn syn_gradient_certificate(
         direction_bound = fmath::max(direction_bound, sum);
     }
     let direction_bound = f64::sqrt(direction_bound) * (1.0 + 1e-12);
-    let at = |x: usize, y: usize, z: usize| field.vectors[(z * s[1] + y) * s[0] + x];
+    let (largest, cells) = if s.iter().all(|n| *n >= 2) {
+        certificate_cells(ctx, &field.vectors, s, sp)?
+    } else {
+        certificate_any_size(ctx, &field.vectors, s, sp)?
+    };
+    ctx_check(ctx)?;
+    Ok((largest * direction_bound, cells))
+}
+fn certificate_any_size(
+    ctx: Context<'_>,
+    vectors: &[Vec3],
+    s: [usize; 3],
+    sp: [f64; 3],
+) -> Result<(f64, i64), RegError> {
+    let mut largest = 0.0;
+    let mut cells = 0i64;
+    let at = |x: usize, y: usize, z: usize| vectors[(z * s[1] + y) * s[0] + x];
     let span = |a: usize| 1usize.min(s[a].saturating_sub(1));
     for z in 0..1.max(s[2] as i64 - 1) as usize {
         for y in 0..1.max(s[1] as i64 - 1) as usize {
@@ -831,8 +867,72 @@ fn syn_gradient_certificate(
             }
         }
     }
-    ctx_check(ctx)?;
-    Ok((largest * direction_bound, cells))
+    Ok((largest, cells))
+}
+fn certificate_cells(
+    ctx: Context<'_>,
+    vectors: &[Vec3],
+    s: [usize; 3],
+    sp: [f64; 3],
+) -> Result<(f64, i64), RegError> {
+    let finite_at: Vec<bool> = vectors.iter().map(|v| finite_vec(*v)).collect();
+    let (row, plane) = (s[0], s[0] * s[1]);
+    let corners = [
+        0,
+        1,
+        row,
+        row + 1,
+        plane,
+        plane + 1,
+        plane + row,
+        plane + row + 1,
+    ];
+    const EDGES: [[(usize, usize); 4]; 3] = [
+        [(0, 1), (2, 3), (4, 5), (6, 7)],
+        [(0, 2), (1, 3), (4, 6), (5, 7)],
+        [(0, 4), (1, 5), (2, 6), (3, 7)],
+    ];
+    let per_mm = [1.0 / sp[0], 1.0 / sp[1], 1.0 / sp[2]];
+    let mut largest_sum = 0.0;
+    let mut cells = 0i64;
+    for z in 0..s[2] - 1 {
+        for y in 0..s[1] - 1 {
+            for x in 0..s[0] - 1 {
+                if x % 128 == 0 {
+                    ctx_check(ctx)?;
+                }
+                let base = z * plane + y * row + x;
+                if !corners.iter().all(|c| finite_at[base + c]) {
+                    continue;
+                }
+                cells += 1;
+                let v = corners.map(|c| vectors[base + c]);
+                let mut bounds = [[0f64; 3]; 3];
+                for (a, edges) in EDGES.iter().enumerate() {
+                    for (lo, hi) in edges {
+                        let d = v[*hi].sub(v[*lo]).scale(per_mm[a]);
+                        for (comp, value) in
+                            [d.x.abs(), d.y.abs(), d.z.abs()].into_iter().enumerate()
+                        {
+                            if value > bounds[comp][a] {
+                                bounds[comp][a] = value;
+                            }
+                        }
+                    }
+                }
+                let mut sum = 0.0;
+                for row in &bounds {
+                    for b in row {
+                        sum += b * b;
+                    }
+                }
+                if sum > largest_sum {
+                    largest_sum = sum;
+                }
+            }
+        }
+    }
+    Ok((f64::sqrt(largest_sum), cells))
 }
 type Composed = (DisplacementField, Vec<bool>, f64);
 fn syn_compose_inverse(
@@ -856,12 +956,13 @@ fn syn_compose_inverse(
     let payload_nan = f64::from_bits(0x7FF8_0000_0000_0001);
     let nan = Vec3::new(payload_nan, payload_nan, payload_nan);
     let mut maximum = 0.0;
+    let inverter = r.point_inverter(options);
     for i in 0..field.vectors.len() {
         if i % 64 == 0 {
             ctx_check(ctx)?;
         }
         let p = syn_point(source, i);
-        let (inverse, err) = r.invert_point(p, options);
+        let (inverse, err) = inverter.invert_point(p);
         if let Some(e) = err {
             if !e.is(SpatialKind::OutsideDomain) && !e.is(SpatialKind::InverseNotConverged) {
                 return Err(e.into());

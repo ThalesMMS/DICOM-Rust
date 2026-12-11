@@ -10,7 +10,7 @@ use super::samples::cutoff_value;
 use super::{
     Document, Error, Kind, LABEL_MAP_SEGMENTATION_STORAGE, SEGMENTATION_TYPE_BINARY,
     SEGMENTATION_TYPE_FRACTIONAL, SEGMENTATION_TYPE_LABEL_MAP, geometry_for_frame, invalid,
-    valid_slice_geometry,
+    label_map_background, valid_slice_geometry,
 };
 use crate::fmath;
 use crate::render::SliceGeometry;
@@ -42,6 +42,44 @@ pub struct Resampler {
     binary: BTreeMap<i64, MaskStack>,
     fractional: BTreeMap<i64, FractionStack>,
     labels: Option<LabelStack>,
+    zero_label: Option<u16>,
+}
+fn canonical_labels(values: &[u16], background: u16, zero_label: Option<u16>) -> Vec<u16> {
+    if background == 0 {
+        return values.to_vec();
+    }
+    values
+        .iter()
+        .map(|&v| {
+            if v == background {
+                0
+            } else if v == 0 {
+                zero_label.unwrap_or(0)
+            } else {
+                v
+            }
+        })
+        .collect()
+}
+fn spare_label(doc: &Document, background: u16) -> Result<Option<u16>, Error> {
+    if background == 0 {
+        return Ok(None);
+    }
+    let mut used = vec![false; 0x1_0000];
+    for frame in &doc.frames {
+        for &v in &frame.label_map {
+            used[usize::from(v)] = true;
+        }
+    }
+    if !used[0] {
+        return Ok(None);
+    }
+    match (1..=u16::MAX).find(|&v| v != background && !used[usize::from(v)]) {
+        Some(v) => Ok(Some(v)),
+        None => Err(invalid(
+            "label map uses every 16-bit value besides its background",
+        )),
+    }
 }
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Resampled {
@@ -108,11 +146,14 @@ impl Resampler {
             binary: BTreeMap::new(),
             fractional: BTreeMap::new(),
             labels: None,
+            zero_label: None,
         };
         let pixels = (doc.rows * doc.columns) as usize;
         let slice_count = grid.slices.max(0) as usize;
         match r.layout {
             SEGMENTATION_TYPE_LABEL_MAP => {
+                let background = label_map_background(doc).unwrap_or(0);
+                r.zero_label = spare_label(doc, background)?;
                 let mut slices: Vec<Option<Vec<u16>>> = vec![None; slice_count];
                 for (i, frame) in doc.frames.iter().enumerate() {
                     cancelled(i)?;
@@ -125,10 +166,11 @@ impl Resampler {
                             frame.label_map.len()
                         )));
                     }
+                    let values = canonical_labels(&frame.label_map, background, r.zero_label);
                     match &mut slices[frame_slices[i] as usize] {
-                        slot @ None => *slot = Some(frame.label_map.clone()),
+                        slot @ None => *slot = Some(values),
                         Some(merged) => {
-                            for (out, &value) in merged.iter_mut().zip(&frame.label_map) {
+                            for (out, &value) in merged.iter_mut().zip(&values) {
                                 if value != 0 {
                                     *out = value;
                                 }
@@ -272,8 +314,13 @@ impl Resampler {
                     .copied()
                     .collect();
                 for label in numbers {
+                    let number = if Some(label) == self.zero_label {
+                        0
+                    } else {
+                        i64::from(label)
+                    };
                     out.segments.push(ResampledSegment {
-                        number: i64::from(label),
+                        number,
                         masks: result.masks.remove(&label),
                         voxels: report.counts.get(&label).copied().unwrap_or(0),
                         preserved: report.preserved.contains(&label),

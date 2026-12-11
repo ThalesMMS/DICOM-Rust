@@ -338,6 +338,13 @@ pub(crate) fn exponentiate(v: &[Vec3], grid: &Image) -> Vec<Vec3> {
     out
 }
 pub(crate) fn compose_field(field: &mut DisplacementField, exponential: &[Vec3], grid: &Image) {
+    field.vectors = composed_vectors(field, exponential, grid);
+}
+pub(crate) fn composed_vectors(
+    field: &DisplacementField,
+    exponential: &[Vec3],
+    grid: &Image,
+) -> Vec<Vec3> {
     let size = field.size.map(|n| n as usize);
     let mut composed = vec![Vec3::ZERO; field.vectors.len()];
     for z in 0..size[2] {
@@ -355,7 +362,7 @@ pub(crate) fn compose_field(field: &mut DisplacementField, exponential: &[Vec3],
             }
         }
     }
-    field.vectors.copy_from_slice(&composed);
+    composed
 }
 pub(crate) fn gaussian_kernel(sigma: f64, max_error: f64, max_width: i64) -> Vec<f64> {
     let t = sigma * sigma;

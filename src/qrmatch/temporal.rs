@@ -93,6 +93,16 @@ fn digits(s: &[u8]) -> Option<i64> {
     }
     Some(s.iter().fold(0, |n, &b| n * 10 + i64::from(b - b'0')))
 }
+fn valid_utc_offset(sign: u8, hours: i64, minutes: i64) -> bool {
+    if !(0..=59).contains(&minutes) || hours < 0 {
+        return false;
+    }
+    match sign {
+        b'+' => hours < 14 || hours == 14 && minutes == 0,
+        b'-' => !(hours == 0 && minutes == 0) && (hours < 12 || hours == 12 && minutes == 0),
+        _ => false,
+    }
+}
 fn last_day(year: i64, month: i64) -> i64 {
     FixedZoneTime::date(year, month + 1, 0, 0, 0, 0, 0, 0)
         .fields()
@@ -268,15 +278,7 @@ fn parse_datetime(value: &str) -> Option<ParsedDatetime> {
     }
     let mut seconds = 0;
     if let Some((sign, oh, om)) = offset {
-        if !(0..=59).contains(&om) {
-            return None;
-        }
-        let valid = if sign == b'+' {
-            oh < 14 || oh == 14 && om == 0
-        } else {
-            !(oh == 0 && om == 0) && (oh < 12 || oh == 12 && om == 0)
-        };
-        if !valid {
+        if !valid_utc_offset(sign, oh, om) {
             return None;
         }
         seconds = (oh * 3600 + om * 60) * if sign == b'-' { -1 } else { 1 };
@@ -592,6 +594,12 @@ pub fn parse_timezone_offset(value: &str) -> Result<TimezoneOffset, TimezoneOffs
             quote(value)
         )));
     };
+    if !valid_utc_offset(b[0], hours, minutes) {
+        return Err(TimezoneOffsetError(format!(
+            "dicom qrmatch: timezone offset {} is outside -1200 to +1400",
+            quote(value)
+        )));
+    }
     let mut seconds = (hours * 3600 + minutes * 60) as i32;
     if b[0] == b'-' {
         seconds = -seconds;
@@ -623,5 +631,25 @@ mod tests {
         assert!(parse_time("10.5").is_none());
         assert!(parse_datetime("20260604100000-0000").is_none());
         assert!(parse_datetime("20260604100000+1400").is_some());
+    }
+    #[test]
+    fn timezone_offsets_stay_within_the_standard_range() {
+        for ok in ["+0000", "-1200", "+1400", "+0545", "-0930", "+1345"] {
+            assert!(parse_timezone_offset(ok).is_ok(), "{ok}");
+        }
+        assert_eq!(
+            parse_timezone_offset("-1200").map(|z| z.seconds),
+            Ok(-43200)
+        );
+        for bad in [
+            "-1400", "+1459", "-0000", "-1201", "+1401", "+1500", "+0060",
+        ] {
+            assert!(parse_timezone_offset(bad).is_err(), "{bad}");
+        }
+        let text = parse_timezone_offset("+1459").err().map(|e| e.to_string());
+        assert_eq!(
+            text.as_deref(),
+            Some("dicom qrmatch: timezone offset \"+1459\" is outside -1200 to +1400")
+        );
     }
 }

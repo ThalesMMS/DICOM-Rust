@@ -28,7 +28,7 @@ use crate::textfmt::quote;
 pub use algorithm::AlgorithmIdentification;
 pub use encapsulated::{PixelDataReadOptions, read_context};
 pub use frame_masks::{FrameMask, FrameMaskExtractor};
-pub use labelmap::{BinaryOptions, LabelMapOptions, to_binary, to_label_map};
+pub use labelmap::{BinaryOptions, LabelMapOptions, label_map_background, to_binary, to_label_map};
 pub use overlap::{OverlapReport, SegmentOverlap, overlaps};
 pub use read::{read, read_header, read_with_options, read_with_options_report};
 pub use resample::{ResampleOptions, Resampled, ResampledSegment, Resampler, resample};
@@ -189,6 +189,7 @@ pub(crate) const TAG_REFERENCED_SEGMENT_NUMBER: Tag = Tag::new(0x0062, 0x000B);
 pub(crate) const TAG_RECOMMENDED_DISPLAY_CIELAB_VALUE: Tag = Tag::new(0x0062, 0x000D);
 pub(crate) const TAG_SEGMENTED_PROPERTY_TYPE_SEQ: Tag = Tag::new(0x0062, 0x000F);
 pub(crate) const TAG_MAXIMUM_FRACTIONAL_VALUE: Tag = Tag::new(0x0062, 0x000E);
+pub(crate) const TAG_PIXEL_PADDING_VALUE: Tag = Tag::new(0x0028, 0x0120);
 pub(crate) const TAG_SEGMENTATION_FRACTIONAL_TYPE: Tag = Tag::new(0x0062, 0x0010);
 pub(crate) const TAG_SEGMENTS_OVERLAP: Tag = Tag::new(0x0062, 0x0013);
 pub(crate) const TAG_PIXEL_SPACING: Tag = Tag::new(0x0028, 0x0030);
@@ -306,6 +307,7 @@ pub struct Document {
     pub fractional_type: String,
     pub max_fractional_value: i64,
     pub label_map_bits_allocated: i64,
+    pub pixel_padding_value: Option<u16>,
     pub segments_overlap: String,
     pub segments: Vec<Segment>,
     pub referenced_images: Vec<ReferencedImage>,
@@ -525,8 +527,12 @@ pub fn to_roi_with_options(
     opts: RoiOptions,
 ) -> Result<Segmentation3D, Error> {
     let threshold = samples::normalize_fractional_threshold(opts.fractional_threshold)?;
+    let background = label_map_background(doc).map(i64::from);
     if segment_number == 0
-        && let Some(segment) = doc.segments.iter().find(|s| s.number != 0)
+        && let Some(segment) = doc
+            .segments
+            .iter()
+            .find(|s| s.number != 0 && Some(s.number) != background)
     {
         segment_number = segment.number;
     }

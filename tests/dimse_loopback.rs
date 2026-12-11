@@ -454,6 +454,7 @@ fn association_server_saturation_and_shutdown() {
                 max_concurrent_associations: 1,
                 saturation_policy: ul::SaturationPolicy::Reject,
                 handler: Some(handler),
+                ..Default::default()
             },
         )
         .unwrap(),

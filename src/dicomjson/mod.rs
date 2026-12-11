@@ -362,11 +362,11 @@ fn fragment_value_field(
         put_u16(out, tag.element, big);
         put_u32(out, len, big);
     };
-    item(&mut out, Tag::ITEM, offset_table.len() as u32);
+    let length = |n: usize| crate::object::writer::raw_value_length(n).map_err(|e| e.to_string());
+    item(&mut out, Tag::ITEM, length(offset_table.len())?);
     out.extend_from_slice(offset_table);
     for f in fragments {
-        let len = f.len().saturating_add(f.len() % 2);
-        item(&mut out, Tag::ITEM, len as u32);
+        item(&mut out, Tag::ITEM, length(f.len())?);
         out.extend_from_slice(f);
         if f.len() % 2 == 1 {
             out.push(0);

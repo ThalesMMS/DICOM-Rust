@@ -65,6 +65,31 @@ pub(crate) fn sample_vectors(vectors: &[Vec3], size: [usize; 3], index: Vec3) ->
     }
     out
 }
+pub(crate) fn position_jacobian(field: &DisplacementField, grid: &Image, point: Vec3) -> Matrix3 {
+    let mut out = Matrix3::identity();
+    let index = grid.continuous_index(point);
+    if !grid.inside(index) {
+        return out;
+    }
+    let (at, _, slope) = trilinear(field.size, index);
+    let mut per_index = [[0f64; 3]; 3];
+    for corner in 0..8 {
+        let v = field.vectors[at[corner]];
+        for a in 0..3 {
+            per_index[0][a] += slope[corner][a] * v.x;
+            per_index[1][a] += slope[corner][a] * v.y;
+            per_index[2][a] += slope[corner][a] * v.z;
+        }
+    }
+    let p = &grid.physical_to_index.0;
+    for d in 0..3 {
+        for a in 0..3 {
+            out.0[d][a] +=
+                per_index[d][0] * p[0][a] + per_index[d][1] * p[1][a] + per_index[d][2] * p[2][a];
+        }
+    }
+    out
+}
 impl Kind {
     pub const DISPLACEMENT_FIELD: Kind = Kind("DisplacementFieldTransform");
 }
@@ -136,65 +161,61 @@ impl DisplacementFieldTransform {
         self.grid = grid;
         Ok(())
     }
-    pub(crate) fn from_parts(field: DisplacementField, grid: Image) -> DisplacementFieldTransform {
-        DisplacementFieldTransform { field, grid }
-    }
     pub fn field(&self) -> DisplacementField {
         self.field.clone()
     }
-    fn trilinear(&self, index: Vec3) -> ([usize; 8], [f64; 8], [[f64; 3]; 8]) {
-        let size = self.field.size;
-        let mut base = [0i64; 3];
-        let mut frac = [0f64; 3];
-        let mut moves = [false; 3];
-        for (axis, value) in [index.x, index.y, index.z].into_iter().enumerate() {
-            let last = size[axis] - 1;
-            let clamped = fmath::min(fmath::max(value, 0.0), last as f64);
-            let floor = clamped.floor();
-            base[axis] = fmath::f64_to_i64(floor);
-            frac[axis] = clamped - floor;
-            moves[axis] = value > 0.0 && value < last as f64;
-            if base[axis] >= last {
-                base[axis] = last;
-                frac[axis] = 0.0;
-            }
+}
+fn trilinear(size: [i64; 3], index: Vec3) -> ([usize; 8], [f64; 8], [[f64; 3]; 8]) {
+    let mut base = [0i64; 3];
+    let mut frac = [0f64; 3];
+    let mut moves = [false; 3];
+    for (axis, value) in [index.x, index.y, index.z].into_iter().enumerate() {
+        let last = size[axis] - 1;
+        let clamped = fmath::min(fmath::max(value, 0.0), last as f64);
+        let floor = clamped.floor();
+        base[axis] = fmath::f64_to_i64(floor);
+        frac[axis] = clamped - floor;
+        moves[axis] = value > 0.0 && value < last as f64;
+        if base[axis] >= last {
+            base[axis] = last;
+            frac[axis] = 0.0;
         }
-        let mut at = [0usize; 8];
-        let mut weight = [0f64; 8];
-        let mut slope = [[0f64; 3]; 8];
-        for corner in 0..8 {
-            let mut c = base;
-            let mut w = 1.0;
-            let mut factors = [0f64; 3];
-            let mut derivatives = [0f64; 3];
-            for axis in 0..3 {
-                if corner >> axis & 1 == 1 {
-                    c[axis] = (c[axis] + 1).min(size[axis] - 1);
-                    factors[axis] = frac[axis];
-                    derivatives[axis] = 1.0;
-                } else {
-                    factors[axis] = 1.0 - frac[axis];
-                    derivatives[axis] = -1.0;
-                }
-                if !moves[axis] {
-                    derivatives[axis] = 0.0;
-                }
-                w *= factors[axis];
-            }
-            at[corner] = ((c[2] * size[1] + c[1]) * size[0] + c[0]) as usize;
-            weight[corner] = w;
-            for axis in 0..3 {
-                let mut s = derivatives[axis];
-                for (other, factor) in factors.iter().enumerate() {
-                    if other != axis {
-                        s *= factor;
-                    }
-                }
-                slope[corner][axis] = s;
-            }
-        }
-        (at, weight, slope)
     }
+    let mut at = [0usize; 8];
+    let mut weight = [0f64; 8];
+    let mut slope = [[0f64; 3]; 8];
+    for corner in 0..8 {
+        let mut c = base;
+        let mut w = 1.0;
+        let mut factors = [0f64; 3];
+        let mut derivatives = [0f64; 3];
+        for axis in 0..3 {
+            if corner >> axis & 1 == 1 {
+                c[axis] = (c[axis] + 1).min(size[axis] - 1);
+                factors[axis] = frac[axis];
+                derivatives[axis] = 1.0;
+            } else {
+                factors[axis] = 1.0 - frac[axis];
+                derivatives[axis] = -1.0;
+            }
+            if !moves[axis] {
+                derivatives[axis] = 0.0;
+            }
+            w *= factors[axis];
+        }
+        at[corner] = ((c[2] * size[1] + c[1]) * size[0] + c[0]) as usize;
+        weight[corner] = w;
+        for axis in 0..3 {
+            let mut s = derivatives[axis];
+            for (other, factor) in factors.iter().enumerate() {
+                if other != axis {
+                    s *= factor;
+                }
+            }
+            slope[corner][axis] = s;
+        }
+    }
+    (at, weight, slope)
 }
 impl Transform for DisplacementFieldTransform {
     fn kind(&self) -> Kind {
@@ -302,7 +323,7 @@ impl Transform for DisplacementFieldTransform {
         if !self.grid.inside(index) {
             return;
         }
-        let (at, weight, _) = self.trilinear(index);
+        let (at, weight, _) = trilinear(self.field.size, index);
         for corner in 0..8 {
             for d in 0..3 {
                 out.values[d * out.columns + 3 * at[corner] + d] += weight[corner];
@@ -310,30 +331,7 @@ impl Transform for DisplacementFieldTransform {
         }
     }
     fn jacobian_with_respect_to_position(&self, point: Vec3) -> Matrix3 {
-        let mut out = Matrix3::identity();
-        let index = self.grid.continuous_index(point);
-        if !self.grid.inside(index) {
-            return out;
-        }
-        let (at, _, slope) = self.trilinear(index);
-        let mut per_index = [[0f64; 3]; 3];
-        for corner in 0..8 {
-            let v = self.field.vectors[at[corner]];
-            for a in 0..3 {
-                per_index[0][a] += slope[corner][a] * v.x;
-                per_index[1][a] += slope[corner][a] * v.y;
-                per_index[2][a] += slope[corner][a] * v.z;
-            }
-        }
-        let p = &self.grid.physical_to_index.0;
-        for d in 0..3 {
-            for a in 0..3 {
-                out.0[d][a] += per_index[d][0] * p[0][a]
-                    + per_index[d][1] * p[1][a]
-                    + per_index[d][2] * p[2][a];
-            }
-        }
-        out
+        position_jacobian(&self.field, &self.grid, point)
     }
     fn clone_box(&self) -> Box<dyn Transform> {
         Box::new(self.clone())

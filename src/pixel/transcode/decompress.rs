@@ -810,6 +810,19 @@ fn jpeg2000_irreversible(data: &[u8]) -> Option<bool> {
                 if segment.len() >= 36 {
                     components = be16(segment, 34)?;
                 }
+                if components > 1 && components < 257 {
+                    let sampling = |k: usize| {
+                        let at = k.saturating_mul(3).saturating_add(37);
+                        segment.get(at..at.saturating_add(2))
+                    };
+                    let first = sampling(0)?;
+                    for k in 1..components {
+                        if sampling(k)? != first {
+                            lossy = true;
+                            known = true;
+                        }
+                    }
+                }
             }
             0x52 => {
                 known = true;

@@ -462,6 +462,12 @@ impl Reader {
                 state.metadata.planar_configuration_present = true;
             }
             TAG_NUMBER_OF_FRAMES => {
+                let without_nul: Vec<u8>;
+                let mut data = data;
+                if data.contains(&0) {
+                    without_nul = data.iter().copied().filter(|&b| b != 0).collect();
+                    data = &without_nul;
+                }
                 let value = trim_unicode_space(trim_text_value_bytes(header.vr, data));
                 if value.is_empty() {
                     state.metadata.number_of_frames = 1;
@@ -536,8 +542,8 @@ impl Reader {
             ));
         }
         for i in 0..metadata.number_of_frames {
-            let mut data = vec![0u8; frame_size as usize];
-            if let (_, Some(err)) = source::read_full(&mut self.counter, &mut data) {
+            let (data, err) = self.read_frame_bytes(frame_size);
+            if let Some(err) = err {
                 let offset = value_offset.saturating_add(i.saturating_mul(frame_size));
                 return Err(parse(offset, required(err)));
             }
@@ -581,6 +587,32 @@ impl Reader {
         self.element_count = self.element_count.saturating_add(1);
         self.delimiter_check_pending = true;
         Ok(element_token(header, Value::Nil))
+    }
+    fn read_frame_bytes(&mut self, len: i64) -> (Vec<u8>, Option<Error>) {
+        const CHUNK: i64 = 32 << 10;
+        let len = len.max(0);
+        if len <= CHUNK
+            || (self.source_end > 0 && len <= self.source_end.saturating_sub(self.position()))
+        {
+            let mut data = vec![0u8; len as usize];
+            let (_, err) = source::read_full(&mut self.counter, &mut data);
+            return (data, err);
+        }
+        let mut out: Vec<u8> = Vec::with_capacity(CHUNK as usize);
+        while (out.len() as i64) < len {
+            let start = out.len();
+            let want = len
+                .saturating_sub(start as i64)
+                .min(CHUNK.max(start as i64)) as usize;
+            out.resize(start.saturating_add(want), 0);
+            let (n, err) =
+                source::read_full(&mut self.counter, out.get_mut(start..).unwrap_or_default());
+            out.truncate(start.saturating_add(n));
+            if err.is_some() {
+                return (out, err);
+            }
+        }
+        (out, None)
     }
     pub(super) fn has_encapsulated_sink(&self) -> bool {
         self.sinks.encapsulated_sink.is_some()

@@ -81,6 +81,55 @@ pub fn with_c_get_max_data_set_bytes(ctx: &Ctx, max: i64) -> Ctx {
     }
     ctx.with_value(CGetMaxDataSetBytes(max))
 }
+pub const DEFAULT_C_GET_MAX_SUB_OPERATIONS: i64 = 65_535;
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CGetMaxSubOperations(pub i64);
+pub fn with_c_get_max_sub_operations(ctx: &Ctx, max: i64) -> Ctx {
+    if max <= 0 {
+        return ctx.clone();
+    }
+    ctx.with_value(CGetMaxSubOperations(max))
+}
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CGetMaxTotalBytes(pub i64);
+pub fn with_c_get_max_total_bytes(ctx: &Ctx, max: i64) -> Ctx {
+    if max <= 0 {
+        return ctx.clone();
+    }
+    ctx.with_value(CGetMaxTotalBytes(max))
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CGetLimits {
+    pub(crate) data_set_bytes: i64,
+    pub(crate) sub_operations: i64,
+    pub(crate) total_bytes: i64,
+}
+impl CGetLimits {
+    pub(crate) fn of(ctx: &Ctx) -> CGetLimits {
+        let set = |v: Option<i64>, default: i64| v.filter(|v| *v > 0).unwrap_or(default);
+        CGetLimits {
+            data_set_bytes: set(
+                ctx.value::<CGetMaxDataSetBytes>().map(|m| m.0),
+                DEFAULT_STORAGE_MAX_DATA_SET_BYTES,
+            ),
+            sub_operations: set(
+                ctx.value::<CGetMaxSubOperations>().map(|m| m.0),
+                DEFAULT_C_GET_MAX_SUB_OPERATIONS,
+            ),
+            total_bytes: set(ctx.value::<CGetMaxTotalBytes>().map(|m| m.0), 0),
+        }
+    }
+    pub(crate) fn next_data_set_bytes(&self, taken: i64) -> i64 {
+        if self.total_bytes <= 0 {
+            return self.data_set_bytes;
+        }
+        self.data_set_bytes
+            .min(self.total_bytes.saturating_sub(taken))
+            .max(1)
+    }
+}
+#[cfg(test)]
+mod limit_tests;
 pub(crate) fn has_accepted_storage_scp_role(assoc: &Association) -> bool {
     let accepted: Vec<&str> = assoc
         .accepted_contexts
@@ -111,7 +160,7 @@ fn receive_spooled_c_get_data_set(
     syntax: Syntax,
     dir: &str,
     max_bytes: i64,
-) -> (Result<Object>, super::spool::SpoolRelease) {
+) -> (Result<(Object, i64)>, super::spool::SpoolRelease) {
     let rctx = data_set_read_context(Some(ctx), Some(assoc));
     let mut reader = PDataReader::typed(Some(rctx), Some(assoc), pc_id, false);
     let (result, release) = super::spool::spool_data_set(
@@ -129,7 +178,7 @@ fn receive_spooled_c_get_data_set(
         },
     );
     match result {
-        Ok(o) => (Ok(o), release),
+        Ok(o) => (Ok((o, reader.received_bytes() as i64)), release),
         Err(err) => {
             if should_drain_on_error(&err)
                 && let Err(d) = drain_pdata_reader(&mut reader)
@@ -149,11 +198,11 @@ fn handle_c_get_store_request(
     pc_id: u8,
     command: &Object,
     handler: &CGetStoreHandler,
-) -> Result<()> {
+    max: i64,
+) -> Result<i64> {
     let req = parse_c_store_request(command)?;
     let pc = accepted_context_by_id(assoc, pc_id)?;
     let syntax = transfer_syntax_for_accepted_context(&pc)?;
-    let max = ctx.value::<CGetMaxDataSetBytes>().map_or(0, |m| m.0);
     let spool_dir = super::spool::c_get_spool_dir(ctx);
     let mut _release = super::spool::SpoolRelease::default();
     let received = if spool_dir.is_empty() {
@@ -162,7 +211,7 @@ fn handle_c_get_store_request(
         let (r, release) =
             receive_spooled_c_get_data_set(ctx, assoc, pc_id, syntax, &spool_dir, max);
         _release = release;
-        r.map(|o| (o, 0))
+        r
     };
     if let Err(e) = &received
         && storage_data_set_error_status(e) != STATUS_C_STORE_OUT_OF_RESOURCES
@@ -170,9 +219,11 @@ fn handle_c_get_store_request(
         return Err(e.clone());
     }
     let mut handler_err = None;
+    let mut taken = 0;
     let mut status = match received {
         Err(_) => STATUS_C_STORE_OUT_OF_RESOURCES,
-        Ok((dataset, _)) => {
+        Ok((dataset, size)) => {
+            taken = size;
             if validate_c_store_data_set(
                 &req.affected_sop_class_uid,
                 &req.affected_sop_instance_uid,
@@ -215,7 +266,8 @@ fn handle_c_get_store_request(
             status,
             error_comment: String::new(),
         },
-    )
+    )?;
+    Ok(taken)
 }
 fn parse_c_get_response_with_identifier(
     ctx: &Ctx,
@@ -272,6 +324,9 @@ pub fn send_c_get_with_progress(
     let _guard = begin_association_operation(Some(assoc))?;
     send_c_get_request(assoc, pc_id, req)?;
     send_data_set(None, assoc, pc_id, identifier, syntax)?;
+    let limits = CGetLimits::of(&ctx);
+    let mut sub_operations: i64 = 0;
+    let mut taken: i64 = 0;
     loop {
         if let Some(e) = context_err(&ctx) {
             abort_c_get_association(assoc);
@@ -289,13 +344,32 @@ pub fn send_c_get_with_progress(
         let field = command_uint16(Some(&command), COMMAND_FIELD)?;
         match field {
             C_STORE_RQ => {
-                if let Err(e) =
-                    handle_c_get_store_request(&ctx, assoc, command_pc, &command, store_handler)
-                {
-                    if ctx.err().is_some() {
-                        abort_c_get_association(assoc);
+                sub_operations = sub_operations.saturating_add(1);
+                if sub_operations > limits.sub_operations {
+                    abort_c_get_association(assoc);
+                    return Err(Error::wrap(
+                        Kind::StoreResourceLimit,
+                        format!(
+                            "C-GET C-STORE sub-operation {sub_operations} exceeds the limit of {}",
+                            limits.sub_operations
+                        ),
+                    ));
+                }
+                match handle_c_get_store_request(
+                    &ctx,
+                    assoc,
+                    command_pc,
+                    &command,
+                    store_handler,
+                    limits.next_data_set_bytes(taken),
+                ) {
+                    Ok(size) => taken = taken.saturating_add(size),
+                    Err(e) => {
+                        if ctx.err().is_some() {
+                            abort_c_get_association(assoc);
+                        }
+                        return Err(e);
                     }
-                    return Err(e);
                 }
             }
             C_GET_RSP => {

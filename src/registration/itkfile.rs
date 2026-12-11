@@ -395,6 +395,15 @@ fn parse_itk_vector(value: &str, limit: i64) -> Result<Vec<f64>, String> {
 }
 pub(crate) fn new_itk_transform(type_name: &str) -> Result<Box<dyn Transform>, RegError> {
     let parts: Vec<&str> = type_name.split('_').collect();
+    if parts.len() == 5 && parts[0] == "BSplineTransform" {
+        if parts[4] != "3" {
+            return Err(unsupported(format!(
+                "{type_name}: B-spline order {} (only cubic B-splines are read)",
+                quote(parts[4])
+            )));
+        }
+        return new_itk_transform(&parts[..4].join("_"));
+    }
     if parts.len() != 4 || (parts[1] != "double" && parts[1] != "float") {
         return Err(unsupported(format!("transform type {}", quote(type_name))));
     }

@@ -69,6 +69,7 @@ fn wrap(sentinel: Sentinel, detail: impl AsRef<str>) -> Error {
 }
 pub const MAX_HEADER_BYTES: usize = 1 << 20;
 pub const WARNING_ORIENTATION_IGNORED: &str = "anatomical-orientation-ignored";
+pub const WARNING_PARENT_TRANSFORM_IGNORED: &str = "parent-transform-ignored";
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Header {
     pub fields: BTreeMap<String, Vec<u8>>,
@@ -225,6 +226,49 @@ pub fn parse_header(data: &[u8]) -> Result<(Header, usize), Error> {
     parse_fields(&mut h)?;
     Ok((h, read))
 }
+fn format_version(value: Option<&Vec<u8>>) -> Result<i64, Error> {
+    let Some(value) = value else {
+        return Ok(0);
+    };
+    match parse_int(trim_space(value)) {
+        Some(version @ (0 | 1)) => Ok(version),
+        Some(version) if version > 1 => Err(wrap(
+            Sentinel::Unsupported,
+            format!("FileFormatVersion {version}"),
+        )),
+        _ => Err(wrap(
+            Sentinel::MalformedHeader,
+            format!("FileFormatVersion {}", quote_bytes(&truncate(value))),
+        )),
+    }
+}
+fn parent_transform_ignored(h: &Header) -> bool {
+    if !matches!(format_version(h.fields.get("fileformatversion")), Ok(1)) {
+        return false;
+    }
+    let values = |name: &str| -> Option<Vec<f64>> {
+        let value = h.fields.get(name)?;
+        fields(value)
+            .into_iter()
+            .map(|part| {
+                std::str::from_utf8(part)
+                    .ok()
+                    .and_then(|text| numtext::parse_float(text).ok())
+            })
+            .collect()
+    };
+    let n = h.ndims.max(1) as usize;
+    let moved = h.fields.contains_key("elementorigin")
+        && values("offset").is_some_and(|offset| offset.iter().any(|&v| v != 0.0));
+    let turned = h.fields.contains_key("elementdirection")
+        && values("transformmatrix").is_some_and(|matrix| {
+            matrix
+                .iter()
+                .enumerate()
+                .any(|(i, &v)| v != if i / n == i % n { 1.0 } else { 0.0 })
+        });
+    moved || turned
+}
 fn parse_fields(h: &mut Header) -> Result<(), Error> {
     let fields_map = h.fields.clone();
     let field = |names: &[&str]| -> Option<&Vec<u8>> {
@@ -341,17 +385,25 @@ fn parse_fields(h: &mut Header) -> Result<(), Error> {
         return Err(malformed("ElementSpacing must be positive".to_string()));
     }
     h.spacing = spacing;
-    h.offset = floats(n, &["Offset", "Origin", "Position"])?.unwrap_or_else(|| vec![0.0; n]);
-    h.direction = match floats(n * n, &["TransformMatrix", "Rotation", "Orientation"])? {
-        Some(direction) => direction,
-        None => {
-            let mut direction = vec![0.0; n * n];
-            for i in 0..n {
-                direction[i * n + i] = 1.0;
-            }
-            direction
+    let identity = || {
+        let mut direction = vec![0.0; n * n];
+        for i in 0..n {
+            direction[i * n + i] = 1.0;
         }
+        direction
     };
+    if format_version(field(&["FileFormatVersion"]))? == 0 {
+        h.offset = floats(n, &["Offset", "Origin", "Position"])?.unwrap_or_else(|| vec![0.0; n]);
+        h.direction = floats(n * n, &["TransformMatrix", "Rotation", "Orientation"])?
+            .unwrap_or_else(identity);
+    } else {
+        let offset = floats(n, &["Offset"])?;
+        let matrix = floats(n * n, &["TransformMatrix"])?;
+        let origin = floats(n, &["ElementOrigin"])?;
+        let direction = floats(n * n, &["ElementDirection"])?;
+        h.offset = origin.or(offset).unwrap_or_else(|| vec![0.0; n]);
+        h.direction = direction.or(matrix).unwrap_or_else(identity);
+    }
     let boolean = |names: &[&str]| -> Result<bool, Error> {
         let Some(value) = field(names) else {
             return Ok(false);
@@ -589,6 +641,9 @@ fn decode(
             warnings.push(WARNING_ORIENTATION_IGNORED.to_string());
         }
     }
+    if parent_transform_ignored(&h) {
+        warnings.push(WARNING_PARENT_TRANSFORM_IGNORED.to_string());
+    }
     Ok(Image {
         header: h,
         volume,
@@ -610,7 +665,7 @@ fn anatomical_orientation(columns: &[Vec3; 3]) -> String {
     }
     out
 }
-const RESERVED_FIELDS: [&str; 22] = [
+const RESERVED_FIELDS: [&str; 25] = [
     "objecttype",
     "ndims",
     "binarydata",
@@ -633,6 +688,9 @@ const RESERVED_FIELDS: [&str; 22] = [
     "elementdatafile",
     "headersize",
     "elementnumberofchannels",
+    "fileformatversion",
+    "elementorigin",
+    "elementdirection",
 ];
 fn format_number(v: f64) -> String {
     if v == 0.0 {

@@ -397,9 +397,11 @@ fn manifest_evidence(ds: &Object, study_uid: &str) -> Result<(Vec<InstanceRef>, 
         {
             return Err(Error::Manifest);
         }
-        if item
-            .get_string(TAG_RETRIEVE_URL)
-            .is_some_and(|url| !url.is_empty())
+        if let Some(urls) = item.get_strings(TAG_RETRIEVE_URL)
+            && (urls.len() > 1
+                || urls
+                    .iter()
+                    .any(|u| u.contains('\\') || u.chars().any(char::is_control)))
         {
             return Err(Error::Manifest);
         }

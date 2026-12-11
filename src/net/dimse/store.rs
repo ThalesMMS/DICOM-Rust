@@ -384,6 +384,7 @@ pub struct CStoreRequestContext {
 pub type CStoreHandler =
     Arc<dyn Fn(&Ctx, &CStoreRequestContext) -> (u16, Option<Error>) + Send + Sync>;
 pub type OnCStoreResponse = Arc<dyn Fn(&Ctx, &CStoreRequestContext, u16) + Send + Sync>;
+pub const DEFAULT_STORAGE_MAX_DATA_SET_BYTES: i64 = 2 << 30;
 #[derive(Clone, Default)]
 pub struct StorageScpOptions {
     pub store_handler: Option<CStoreHandler>,
@@ -400,6 +401,17 @@ pub struct StorageScpOptions {
     pub spool_inline_bytes: i64,
     pub on_spool_remove_error: Option<OnSpoolRemoveError>,
 }
+fn bounded_storage_options(opts: &StorageScpOptions) -> std::borrow::Cow<'_, StorageScpOptions> {
+    if opts.max_data_set_bytes != 0 {
+        return std::borrow::Cow::Borrowed(opts);
+    }
+    std::borrow::Cow::Owned(StorageScpOptions {
+        max_data_set_bytes: DEFAULT_STORAGE_MAX_DATA_SET_BYTES,
+        ..opts.clone()
+    })
+}
+#[cfg(test)]
+mod default_limit_tests;
 pub(crate) fn storage_coercion_options(
     opts: &StorageScpOptions,
 ) -> (StoreCoercionOptions, Option<Error>) {
@@ -647,6 +659,7 @@ pub(crate) fn serve_storage_c_store(
     command: &Object,
     opts: &StorageScpOptions,
 ) -> Result<()> {
+    let opts = &*bounded_storage_options(opts);
     let req = parse_c_store_request(command)?;
     let pc = accepted_context_by_id(assoc, pc_id)?;
     let ctx_v = ctx.cloned().unwrap_or_default();

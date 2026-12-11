@@ -41,7 +41,15 @@ pub(crate) struct Layout {
 pub(crate) fn single_fragment(uid: &str) -> bool {
     matches!(
         uid,
-        "1.2.840.10008.1.2.5" | "1.2.840.10008.1.2.1.98" | "1.2.840.10008.1.2.8.1"
+        "1.2.840.10008.1.2.5"
+            | "1.2.840.10008.1.2.1.98"
+            | "1.2.840.10008.1.2.8.1"
+            | "1.2.840.10008.1.2.4.201"
+            | "1.2.840.10008.1.2.4.202"
+            | "1.2.840.10008.1.2.4.203"
+            | "1.2.840.10008.1.2.4.110"
+            | "1.2.840.10008.1.2.4.111"
+            | "1.2.840.10008.1.2.4.112"
     )
 }
 pub(crate) fn fragment_length(remaining: u64, cap: u64) -> u64 {
@@ -127,7 +135,7 @@ pub(crate) fn plan(
 fn declared_frame_count(dataset: &Object) -> i64 {
     let value = dataset
         .get_string(TAG_NUMBER_OF_FRAMES)
-        .map(|v| v.trim().to_string());
+        .map(|v| super::text::clean_text_value(Vr::IS, &v));
     match value {
         None => 1,
         Some(v) if v.is_empty() => 1,

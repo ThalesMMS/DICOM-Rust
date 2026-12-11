@@ -10,6 +10,7 @@ use crate::codec::jpeglossless;
 use crate::codec::jpegls;
 use crate::codec::{common, rle};
 use crate::limits::Limits as ResourceLimits;
+use crate::object::text::clean_text_value;
 use crate::object::transfer::{self, Syntax};
 use crate::object::{Element, Object, Tag, Value, Vr};
 use crate::textfmt;
@@ -192,11 +193,11 @@ fn missing(name: &str, tag: Tag) -> PixelError {
 }
 fn number_of_frames(obj: &Object) -> Result<i64, PixelError> {
     let value = obj.get_string(TAG_NUMBER_OF_FRAMES).unwrap_or_default();
-    let v = value.trim();
+    let v = clean_text_value(Vr::IS, &value);
     if v.is_empty() {
         return Ok(1);
     }
-    match crate::numtext::parse_int(v) {
+    match crate::numtext::parse_int(&v) {
         Ok(n) if n > 0 && n <= i64::from(i32::MAX) => Ok(n),
         _ => Err(PixelError::detail(
             PixelErrorKind::InvalidMetadata,

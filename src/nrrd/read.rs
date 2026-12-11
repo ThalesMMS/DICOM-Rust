@@ -44,7 +44,12 @@ pub fn read_file(path: impl AsRef<std::path::Path>, options: &ReadOptions) -> Re
         return decode(header, &data[consumed..], None, options);
     }
     let name = &header.data_file;
-    if to_upper(name).starts_with("LIST") || name.contains(&b'%') || name.contains(&b' ') {
+    let upper = to_upper(name);
+    if upper.starts_with("LIST")
+        || upper.starts_with("SKIPLIST")
+        || name.contains(&b'%')
+        || name.contains(&b' ')
+    {
         return Err(wrap(Sentinel::Unsupported, "data file lists and patterns"));
     }
     let outside = || {
