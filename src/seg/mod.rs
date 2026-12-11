@@ -30,6 +30,7 @@ pub use encapsulated::{PixelDataReadOptions, read_context};
 pub use frame_masks::{FrameMask, FrameMaskExtractor};
 pub use labelmap::{BinaryOptions, LabelMapOptions, label_map_background, to_binary, to_label_map};
 pub use overlap::{OverlapReport, SegmentOverlap, overlaps};
+pub(crate) use read::read_document_header;
 pub use read::{read, read_header, read_with_options, read_with_options_report};
 pub use resample::{ResampleOptions, Resampled, ResampledSegment, Resampler, resample};
 pub use samples::{DEFAULT_FRACTIONAL_THRESHOLD, fractional_cutoff};
@@ -192,6 +193,8 @@ pub(crate) const TAG_MAXIMUM_FRACTIONAL_VALUE: Tag = Tag::new(0x0062, 0x000E);
 pub(crate) const TAG_PIXEL_PADDING_VALUE: Tag = Tag::new(0x0028, 0x0120);
 pub(crate) const TAG_SEGMENTATION_FRACTIONAL_TYPE: Tag = Tag::new(0x0062, 0x0010);
 pub(crate) const TAG_SEGMENTS_OVERLAP: Tag = Tag::new(0x0062, 0x0013);
+pub(crate) const TAG_TRACKING_ID: Tag = Tag::new(0x0062, 0x0020);
+pub(crate) const TAG_TRACKING_UID: Tag = Tag::new(0x0062, 0x0021);
 pub(crate) const TAG_PIXEL_SPACING: Tag = Tag::new(0x0028, 0x0030);
 pub(crate) const TAG_PIXEL_MEASURES_SEQUENCE: Tag = Tag::new(0x0028, 0x9110);
 pub(crate) const TAG_DIMENSION_INDEX_VALUES: Tag = Tag::new(0x0020, 0x9157);
@@ -243,6 +246,8 @@ pub struct Segment {
     pub recommended_display_cielab: [u16; 3],
     pub segmented_property_category: CodedEntry,
     pub segmented_property_type: CodedEntry,
+    pub tracking_id: String,
+    pub tracking_uid: String,
 }
 pub(crate) fn trim_space(s: &str) -> &str {
     s.trim_matches(|c: char| c.is_whitespace() || c == '\u{85}' || c == '\u{A0}')
@@ -269,6 +274,40 @@ impl Segment {
             }
         }
         self.algorithm_identification.validate()
+    }
+    pub fn validate_tracking(&self) -> Result<(), Error> {
+        let id = trim_space(&self.tracking_id);
+        let uid = trim_space(&self.tracking_uid);
+        match (id.is_empty(), uid.is_empty()) {
+            (true, true) => return Ok(()),
+            (false, true) => {
+                return Err(invalid(format!(
+                    "segment {} has a Tracking ID without a Tracking UID",
+                    self.number
+                )));
+            }
+            (true, false) => {
+                return Err(invalid(format!(
+                    "segment {} has a Tracking UID without a Tracking ID",
+                    self.number
+                )));
+            }
+            (false, false) => {}
+        }
+        if id.chars().count() > 64 || id.contains('\\') {
+            return Err(invalid(format!(
+                "segment {} Tracking ID is not a valid LO value",
+                self.number
+            )));
+        }
+        if !crate::object::is_valid_uid(uid.as_bytes()) {
+            return Err(invalid(format!(
+                "segment {} Tracking UID {} is not a valid UID",
+                self.number,
+                quote(uid)
+            )));
+        }
+        Ok(())
     }
 }
 pub fn rgb_to_dicom_cielab(rgb: [i64; 3]) -> [u16; 3] {
@@ -477,6 +516,8 @@ pub(crate) fn normalize_segment(segment: &Segment, fallback_number: i64) -> Segm
     }
     segment.algorithm_type = trim_space(&segment.algorithm_type).to_string();
     segment.algorithm_name = trim_space(&segment.algorithm_name).to_string();
+    segment.tracking_id = trim_space(&segment.tracking_id).to_string();
+    segment.tracking_uid = trim_space(&segment.tracking_uid).to_string();
     if segment.algorithm_type.is_empty() {
         segment.algorithm_type = ALGORITHM_MANUAL.to_string();
     }

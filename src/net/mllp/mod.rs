@@ -4,9 +4,10 @@ mod server;
 mod stream;
 use crate::hl7;
 pub use client::{Client, ClientOptions};
+pub use server::OnUnparsed;
+pub use server::{Handler, OnError, OriginalAckHandler, Request, ServerOptions, Shutdown, serve};
 #[cfg(feature = "tls")]
-pub use server::serve_tls;
-pub use server::{Handler, OriginalAckHandler, Request, ServerOptions, Shutdown, serve};
+pub use server::{serve_tls, serve_tls_profile};
 use std::fmt;
 use std::io::Read;
 #[cfg(feature = "tls")]

@@ -3,16 +3,22 @@ mod client;
 mod manifest;
 mod metadata;
 mod read;
+mod registry;
 mod wire;
 use crate::dictionary::uid::{StorageCategory, lookup_storage_sop_class};
 use crate::net::ul::{Ctx, Kind as CtxKind};
 use crate::object::is_valid_uid;
 pub use client::{
     AuthorizeFn, Client, ClientConfig, HoldFn, HttpOptions, InstanceResult, MappingFn,
-    PublicationResult, RegistryError, Release, RetrievalResult,
+    PublicationResult, RegistryError, Release, RespondingGateway, RetrievalResult,
+    valid_home_community_id,
 };
 pub use manifest::{Manifest, ManifestOptions, build_manifest, parse_manifest};
 pub use metadata::{Code, PublicationMetadata};
+pub use registry::{
+    APPROVED, DocumentEntry, DocumentResult, FIND_DOCUMENTS, QueryResult, STATUS_FAILURE,
+    STATUS_PARTIAL, STATUS_SUCCESS,
+};
 use std::fmt;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -75,12 +81,20 @@ fn ctx_err(ctx: &Ctx) -> Result<(), Error> {
 pub enum Operation {
     Publish,
     Retrieve,
+    Query,
+    RetrieveDocument,
+    CrossGatewayQuery,
+    CrossGatewayRetrieve,
 }
 impl Operation {
     pub fn as_str(self) -> &'static str {
         match self {
             Operation::Publish => "RAD-68",
             Operation::Retrieve => "RAD-69",
+            Operation::Query => "ITI-18",
+            Operation::RetrieveDocument => "ITI-43",
+            Operation::CrossGatewayQuery => "ITI-38",
+            Operation::CrossGatewayRetrieve => "ITI-39",
         }
     }
 }
@@ -125,8 +139,20 @@ impl PatientId {
             && is_printable_ascii(&self.id)
             && is_valid_uid(self.issuer_oid.as_bytes())
     }
-    fn cx(&self) -> String {
+    pub fn cx(&self) -> String {
         format!("{}^^^&{}&ISO", self.id, self.issuer_oid)
+    }
+    pub fn from_cx(cx: &str) -> Option<PatientId> {
+        let (id, authority) = cx.split_once("^^^")?;
+        let oid = authority.strip_prefix('&')?.strip_suffix("&ISO")?;
+        let patient = PatientId {
+            id: id.to_string(),
+            issuer_oid: oid.to_string(),
+        };
+        patient.valid().then_some(patient)
+    }
+    pub fn is_valid(&self) -> bool {
+        self.valid()
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

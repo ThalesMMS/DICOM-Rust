@@ -92,6 +92,15 @@ impl Manifest {
     pub fn sop_instance_uid(&self) -> &str {
         &self.uid
     }
+    pub fn study_instance_uid(&self) -> &str {
+        &self.study_uid
+    }
+    pub fn source_uid(&self) -> &str {
+        &self.source_uid
+    }
+    pub fn patient(&self) -> &PatientId {
+        &self.patient
+    }
 }
 fn manifest_references(
     ctx: &Ctx,

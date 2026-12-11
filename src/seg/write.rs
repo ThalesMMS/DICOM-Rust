@@ -17,9 +17,9 @@ use super::{
     TAG_SEGMENT_NUMBER, TAG_SEGMENT_SEQUENCE, TAG_SEGMENTATION_FRACTIONAL_TYPE,
     TAG_SEGMENTATION_TYPE, TAG_SEGMENTED_PROPERTY_CATEGORY_SEQ, TAG_SEGMENTED_PROPERTY_TYPE_SEQ,
     TAG_SEGMENTS_OVERLAP, TAG_SHARED_FUNCTIONAL_GROUPS, TAG_SLICE_THICKNESS,
-    TAG_SPACING_BETWEEN_SLICES, TAG_STACK_ID, geometry_for_frame, invalid, normalize_segment,
-    segmentation_type, set_packed_bit_range, trim_space, valid_slice_geometry,
-    validate_representable_segmentation_type,
+    TAG_SPACING_BETWEEN_SLICES, TAG_STACK_ID, TAG_TRACKING_ID, TAG_TRACKING_UID,
+    geometry_for_frame, invalid, normalize_segment, segmentation_type, set_packed_bit_range,
+    trim_space, valid_slice_geometry, validate_representable_segmentation_type,
 };
 use crate::dcmtime::ZonedTime;
 use crate::derivation::{self, Derivation, Source};
@@ -242,6 +242,10 @@ fn segment_sequence(segments: &[Segment], label_map: bool) -> Element {
                 &segment.recommended_display_cielab,
             ));
         }
+        if !segment.tracking_id.is_empty() && !segment.tracking_uid.is_empty() {
+            elements.push(dio::lo(TAG_TRACKING_ID, &segment.tracking_id));
+            elements.push(dio::ui(TAG_TRACKING_UID, &segment.tracking_uid));
+        }
         items.push(dio::data_set(elements));
     }
     dio::seq(TAG_SEGMENT_SEQUENCE, items)
@@ -411,6 +415,7 @@ pub(crate) fn validate_unsigned_short_fields(doc: &Document) -> Result<(), Error
         }
         normalized.number = number;
         normalized.validate_algorithm()?;
+        normalized.validate_tracking()?;
         seen.insert(number);
     }
     if label_map {

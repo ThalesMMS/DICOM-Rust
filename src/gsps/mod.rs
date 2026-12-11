@@ -5,6 +5,7 @@ mod glyphs;
 mod model;
 mod overlay;
 mod render;
+pub mod softcopy;
 use crate::deid::trim_space;
 use crate::derivation::DerivedCommon;
 use crate::derivedio as dio;
@@ -43,6 +44,12 @@ pub use overlay::{OverlayActivation, active_overlays};
 use overlay::{overlay_activation_elements, read_overlay_activations, read_state_overlays};
 pub use render::{
     BasicFont, Font, Raster, Rect, RenderOptions, basic_font, render, render_annotation_overlay,
+};
+pub use softcopy::{
+    ADVANCED_BLENDING_PRESENTATION_STATE_STORAGE, BLENDING_SOFTCOPY_PRESENTATION_STATE_STORAGE,
+    COLOR_SOFTCOPY_PRESENTATION_STATE_STORAGE, Handling, ModuleSupport,
+    PSEUDO_COLOR_SOFTCOPY_PRESENTATION_STATE_STORAGE, SoftcopyClass, SoftcopyState,
+    XA_XRF_GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE, read_softcopy,
 };
 pub const GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.11.1";
 pub const PRESENTATION_LUT_IDENTITY: &str = "IDENTITY";
@@ -389,6 +396,9 @@ pub fn read(obj: Option<&Object>) -> Result<State, Error> {
     if sop_class_uid != GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE {
         return Err(Error::new(Kind::UnsupportedSopClass, &sop_class_uid));
     }
+    read_modules(obj, sop_class_uid)
+}
+pub(crate) fn read_modules(obj: &Object, sop_class_uid: String) -> Result<State, Error> {
     let vois = read_softcopy_vois(obj)?;
     let displayed_areas = read_displayed_areas(obj)?;
     let shutter = shutter_from_object(obj).map_err(|e| Error::other(e).wrap("dicom/gsps"))?;

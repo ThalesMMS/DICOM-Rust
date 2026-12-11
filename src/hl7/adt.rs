@@ -435,7 +435,7 @@ pub struct Visit {
     pub admitted_date_time_is_null: bool,
     pub discharged_date_time_is_null: bool,
 }
-fn visit_from(pv1: &Segment) -> Visit {
+pub(super) fn visit_from(pv1: &Segment) -> Visit {
     let location = pv1.field(3).first_rep();
     let (name, reserved) = dicom_person_name(pv1.field(8).first_rep(), true);
     Visit {

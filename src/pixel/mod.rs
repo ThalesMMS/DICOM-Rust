@@ -3,6 +3,7 @@
     not(test),
     warn(clippy::indexing_slicing, clippy::arithmetic_side_effects)
 )]
+pub mod capabilities;
 pub mod codec_router;
 #[cfg(feature = "render")]
 pub mod compare;

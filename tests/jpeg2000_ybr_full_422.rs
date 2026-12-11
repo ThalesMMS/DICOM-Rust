@@ -287,6 +287,27 @@ fn decompressing_a_422_file_gives_rgb_marked_lossy() {
         rgb(&luma(), &blue(half), &red(half), 2)
     );
 }
+#[test]
+fn a_wrapped_tile_grid_is_checked_without_visiting_every_tile() {
+    let mut cs = joined(
+        [
+            (&luma(), ROWS, COLUMNS),
+            (&blue(COLUMNS), ROWS, COLUMNS),
+            (&red(COLUMNS), ROWS, COLUMNS),
+        ],
+        [(1, 1); 3],
+    );
+    assert_eq!(&cs[2..4], &[0xFF, 0x51]);
+    cs[32..36].copy_from_slice(&183u32.to_be_bytes());
+    cs[36..40].copy_from_slice(&0x0200_0000u32.to_be_bytes());
+    let start = std::time::Instant::now();
+    let _ = decode(&cs, &metadata("YBR_FULL"));
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(10),
+        "took {:?}",
+        start.elapsed()
+    );
+}
 fn pad(mut b: Vec<u8>) -> Vec<u8> {
     if b.len() % 2 == 1 {
         b.push(0);

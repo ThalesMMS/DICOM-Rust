@@ -37,24 +37,46 @@ pub struct ClientConfig {
     pub http: Option<HttpOptions>,
     pub repository_endpoint: String,
     pub imaging_endpoint: String,
+    pub registry_endpoint: String,
     pub imaging_source_uid: String,
     pub allow_http: bool,
     pub limits: Limits,
     pub mapping: Option<MappingFn>,
     pub authorize: Option<AuthorizeFn>,
     pub hold_instances: Option<HoldFn>,
+    pub responding_gateways: Vec<RespondingGateway>,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RespondingGateway {
+    pub home_community_id: String,
+    pub query_endpoint: String,
+    pub retrieve_endpoint: String,
+}
+pub fn valid_home_community_id(id: &str) -> bool {
+    id.strip_prefix("urn:oid:")
+        .is_some_and(|oid| is_valid_uid(oid.as_bytes()))
+}
+pub(super) struct Gateway {
+    pub(super) home: String,
+    pub(super) query: urlrules::Url,
+    pub(super) query_text: String,
+    pub(super) retrieve: urlrules::Url,
+    pub(super) retrieve_text: String,
 }
 pub struct Client {
-    http: HttpOptions,
-    repository: urlrules::Url,
+    pub(super) http: HttpOptions,
+    pub(super) repository: urlrules::Url,
     imaging: urlrules::Url,
-    repository_text: String,
+    pub(super) registry: Option<urlrules::Url>,
+    pub(super) repository_text: String,
     imaging_text: String,
+    pub(super) registry_text: String,
     source_uid: String,
-    limits: Limits,
+    pub(super) limits: Limits,
     mapping: Option<MappingFn>,
     authorize: AuthorizeFn,
     hold: Option<HoldFn>,
+    pub(super) gateways: Vec<Gateway>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RegistryError {
@@ -114,6 +136,30 @@ impl Client {
         let (Some(repository), Some(imaging)) = (repository, imaging) else {
             return Err(Error::Mapping);
         };
+        let registry = match config.registry_endpoint.as_str() {
+            "" => None,
+            raw => Some(endpoint(raw, config.allow_http).ok_or(Error::Mapping)?),
+        };
+        let mut gateways: Vec<Gateway> = Vec::new();
+        for g in &config.responding_gateways {
+            let query = endpoint(&g.query_endpoint, config.allow_http);
+            let retrieve = endpoint(&g.retrieve_endpoint, config.allow_http);
+            let (Some(query), Some(retrieve)) = (query, retrieve) else {
+                return Err(Error::Mapping);
+            };
+            if !valid_home_community_id(&g.home_community_id)
+                || gateways.iter().any(|o| o.home == g.home_community_id)
+            {
+                return Err(Error::Mapping);
+            }
+            gateways.push(Gateway {
+                home: g.home_community_id.clone(),
+                query,
+                query_text: g.query_endpoint.clone(),
+                retrieve,
+                retrieve_text: g.retrieve_endpoint.clone(),
+            });
+        }
         let mut http = http;
         if http.timeout.is_zero() {
             http.timeout = Duration::from_secs(30);
@@ -122,16 +168,24 @@ impl Client {
             http,
             repository,
             imaging,
+            registry,
             repository_text: config.repository_endpoint,
             imaging_text: config.imaging_endpoint,
+            registry_text: config.registry_endpoint,
             source_uid: config.imaging_source_uid,
             limits,
             mapping: config.mapping,
             authorize,
             hold: config.hold_instances,
+            gateways,
         })
     }
-    fn authorized(&self, ctx: &Ctx, op: Operation, refs: &[InstanceRef]) -> Result<(), Error> {
+    pub(super) fn authorized(
+        &self,
+        ctx: &Ctx,
+        op: Operation,
+        refs: &[InstanceRef],
+    ) -> Result<(), Error> {
         (self.authorize)(ctx, op, refs).map_err(|e| Error::Authorization(Some(Box::new(e))))
     }
     pub fn publish(
@@ -205,7 +259,7 @@ impl Client {
         })
     }
     #[allow(clippy::too_many_arguments)]
-    fn exchange(
+    pub(super) fn exchange(
         &self,
         ctx: &Ctx,
         url: &urlrules::Url,
@@ -430,7 +484,7 @@ impl Drop for ReleaseOnDrop {
         }
     }
 }
-fn transport_error(e: TransportError) -> Error {
+pub(super) fn transport_error(e: TransportError) -> Error {
     match e {
         TransportError::Timeout => Error::Transport {
             timeout: true,
@@ -446,9 +500,9 @@ fn transport_error(e: TransportError) -> Error {
         },
     }
 }
-struct LimitedBody<'a> {
-    body: &'a mut Body,
-    n: i64,
+pub(super) struct LimitedBody<'a> {
+    pub(super) body: &'a mut Body,
+    pub(super) n: i64,
 }
 impl Read for LimitedBody<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
@@ -468,10 +522,13 @@ impl Read for LimitedBody<'_> {
         }
     }
 }
-fn registry_response(node: &Node) -> Result<(String, Vec<RegistryError>), Error> {
+pub(super) fn registry_response(node: &Node) -> Result<(String, Vec<RegistryError>), Error> {
     if !node.name.is(NS_RS, "RegistryResponse") {
         return Err(Error::Protocol);
     }
+    registry_status(node)
+}
+pub(super) fn registry_status(node: &Node) -> Result<(String, Vec<RegistryError>), Error> {
     let status = node.attr("status");
     if status != STATUS_SUCCESS && status != STATUS_PARTIAL && status != STATUS_FAILURE {
         return Err(Error::Protocol);
@@ -510,13 +567,13 @@ fn registry_response(node: &Node) -> Result<(String, Vec<RegistryError>), Error>
     }
     Ok((status.to_string(), errors))
 }
-fn text_child(node: &Node, ns: &str, local: &str) -> Result<String, Error> {
+pub(super) fn text_child(node: &Node, ns: &str, local: &str) -> Result<String, Error> {
     match node.one(ns, local) {
         Ok(child) if child.children.is_empty() => Ok(trim_unicode_space(&child.text).to_string()),
         _ => Err(Error::Protocol),
     }
 }
-fn has_registry_error(errors: &[RegistryError]) -> bool {
+pub(super) fn has_registry_error(errors: &[RegistryError]) -> bool {
     errors.iter().any(|e| e.severity.ends_with(":Error"))
 }
 fn retrieve_body(manifest: &Manifest, syntaxes: &[String]) -> Node {

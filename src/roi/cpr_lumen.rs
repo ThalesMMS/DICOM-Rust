@@ -73,13 +73,13 @@ fn input() -> Error {
 fn limit() -> Error {
     Error::sentinel(ERR_CPR_LUMEN_LIMIT)
 }
-fn poll(ctx: Option<&dyn Cancellation>) -> Result<(), Error> {
+pub(crate) fn poll(ctx: Option<&dyn Cancellation>) -> Result<(), Error> {
     match ctx_err(ctx) {
         Some(e) => Err(e),
         None => Ok(()),
     }
 }
-fn normalize(
+pub(crate) fn normalize(
     path: Option<&CprPath>,
     mut o: CprLumenOptions,
 ) -> Result<(CprLumenOptions, i64, Vec<f64>), Error> {
@@ -153,6 +153,35 @@ pub fn analyze_cpr_lumen(
     path: Option<&CprPath>,
     opts: CprLumenOptions,
 ) -> Result<CprLumenProfile, Error> {
+    let mut profile = measure_cpr_lumen_sections(ctx, volume, path, opts)?;
+    let opts = profile.options;
+    if profile.reference_index < 0 || !profile.sections[profile.reference_index as usize].valid {
+        return Err(Error::with_message(
+            ERR_CPR_LUMEN_REFERENCE,
+            format!(
+                "{ERR_CPR_LUMEN_REFERENCE} at {:.3} mm",
+                opts.reference_arc_mm
+            ),
+        ));
+    }
+    let r = profile.sections[profile.reference_index as usize].clone();
+    for s in profile.sections.iter_mut() {
+        if s.valid {
+            s.area_reduction_percent = 100.0 * (1.0 - s.area_mm2 / r.area_mm2);
+            s.diameter_reduction_percent = 100.0 * (1.0 - s.min_diameter_mm / r.min_diameter_mm);
+            if !finite(s.area_reduction_percent) || !finite(s.diameter_reduction_percent) {
+                return Err(input());
+            }
+        }
+    }
+    Ok(profile)
+}
+pub(crate) fn measure_cpr_lumen_sections(
+    ctx: Option<&dyn Cancellation>,
+    volume: Option<&Arc<Volume>>,
+    path: Option<&CprPath>,
+    opts: CprLumenOptions,
+) -> Result<CprLumenProfile, Error> {
     poll(ctx)?;
     let (opts, side, positions) = normalize(path, opts)?;
     let (Some(volume), Some(path)) = (volume, path) else {
@@ -187,39 +216,27 @@ pub fn analyze_cpr_lumen(
         }
         profile.sections.push(section);
     }
-    if profile.reference_index < 0 || !profile.sections[profile.reference_index as usize].valid {
-        return Err(Error::with_message(
-            ERR_CPR_LUMEN_REFERENCE,
-            format!(
-                "{ERR_CPR_LUMEN_REFERENCE} at {:.3} mm",
-                opts.reference_arc_mm
-            ),
-        ));
-    }
-    let r = profile.sections[profile.reference_index as usize].clone();
-    for s in profile.sections.iter_mut() {
-        if s.valid {
-            s.area_reduction_percent = 100.0 * (1.0 - s.area_mm2 / r.area_mm2);
-            s.diameter_reduction_percent = 100.0 * (1.0 - s.min_diameter_mm / r.min_diameter_mm);
-            if !finite(s.area_reduction_percent) || !finite(s.diameter_reduction_percent) {
-                return Err(input());
-            }
-        }
-    }
     Ok(profile)
 }
-fn measure_section(
+pub(crate) struct SectionGrid {
+    pub(crate) side: i64,
+    pub(crate) values: Vec<f64>,
+    pub(crate) available: Vec<bool>,
+    pub(crate) inside: Vec<bool>,
+    pub(crate) score: Vec<f64>,
+}
+pub(crate) fn sample_section(
     ctx: Option<&dyn Cancellation>,
     sample: &dyn Fn(Vec3) -> Option<f64>,
     frame: &CprPathSample,
     opts: &CprLumenOptions,
     side: i64,
-) -> Result<CprLumenSection, Error> {
+) -> Result<(CprLumenSection, SectionGrid), Error> {
     let angle = opts.rotation_degrees * std::f64::consts::PI / 180.0;
     let (cos, sin) = (fmath::cos(angle), fmath::sin(angle));
     let u = frame.normal.scale(cos).add(frame.binormal.scale(sin));
     let v = frame.binormal.scale(cos).sub(frame.normal.scale(sin));
-    let mut section = CprLumenSection {
+    let section = CprLumenSection {
         arc_length_mm: frame.arc_length,
         center: frame.position,
         normal: u,
@@ -227,10 +244,13 @@ fn measure_section(
         ..Default::default()
     };
     let n = (side * side) as usize;
-    let s = side as usize;
-    let mut inside = vec![false; n];
-    let mut available = vec![false; n];
-    let mut score = vec![0.0; n];
+    let mut grid = SectionGrid {
+        side,
+        values: vec![0.0; n],
+        available: vec![false; n],
+        inside: vec![false; n],
+        score: vec![0.0; n],
+    };
     let half = side / 2;
     for y in 0..side {
         poll(ctx)?;
@@ -244,16 +264,29 @@ fn measure_section(
                 None => (0.0, false),
             };
             let index = (y * side + x) as usize;
-            available[index] = ok && finite(value);
-            inside[index] =
-                available[index] && value >= opts.threshold_min && value <= opts.threshold_max;
-            score[index] = fmath::min(value - opts.threshold_min, opts.threshold_max - value);
+            grid.values[index] = value;
+            grid.available[index] = ok && finite(value);
+            grid.inside[index] =
+                grid.available[index] && value >= opts.threshold_min && value <= opts.threshold_max;
+            grid.score[index] = fmath::min(value - opts.threshold_min, opts.threshold_max - value);
         }
     }
+    Ok((section, grid))
+}
+pub(crate) fn grow_lumen(
+    ctx: Option<&dyn Cancellation>,
+    grid: &SectionGrid,
+    section: &mut CprLumenSection,
+) -> Result<Option<Vec<bool>>, Error> {
+    let side = grid.side;
+    let n = (side * side) as usize;
+    let s = side as usize;
+    let half = side / 2;
+    let (inside, available) = (&grid.inside, &grid.available);
     let seed = (half * side + half) as usize;
     if !inside[seed] {
         section.reason = "centerline seed outside threshold or source".into();
-        return Ok(section);
+        return Ok(None);
     }
     let mut component = vec![false; n];
     let mut queue: Vec<usize> = Vec::with_capacity(n);
@@ -268,12 +301,12 @@ fn measure_section(
         let (x, y) = (index % s, index / s);
         if x == 0 || y == 0 || x == s - 1 || y == s - 1 {
             section.reason = "lumen reaches analysis boundary".into();
-            return Ok(section);
+            return Ok(None);
         }
         for neighbor in [index - 1, index + 1, index - s, index + s] {
             if !available[neighbor] {
                 section.reason = "lumen reaches source FOV boundary".into();
-                return Ok(section);
+                return Ok(None);
             }
             if inside[neighbor] && !component[neighbor] {
                 component[neighbor] = true;
@@ -282,6 +315,18 @@ fn measure_section(
         }
         head += 1;
     }
+    Ok(Some(component))
+}
+pub(crate) fn measure_component(
+    ctx: Option<&dyn Cancellation>,
+    grid: &SectionGrid,
+    component: &[bool],
+    opts: &CprLumenOptions,
+    section: &mut CprLumenSection,
+) -> Result<(), Error> {
+    let side = grid.side;
+    let half = side / 2;
+    let (score, available) = (&grid.score, &grid.available);
     let contours = iso_contours(
         side,
         side,
@@ -318,12 +363,25 @@ fn measure_section(
     }
     if !(section.area_mm2 > 0.0) || outer.len() < 3 {
         section.reason = "no closed lumen contour".into();
-        return Ok(section);
+        return Ok(());
     }
     let (min, max) = polygon_feret_diameters_context(ctx, &outer)?;
     section.min_diameter_mm = min;
     section.max_diameter_mm = max;
     section.valid = true;
+    Ok(())
+}
+fn measure_section(
+    ctx: Option<&dyn Cancellation>,
+    sample: &dyn Fn(Vec3) -> Option<f64>,
+    frame: &CprPathSample,
+    opts: &CprLumenOptions,
+    side: i64,
+) -> Result<CprLumenSection, Error> {
+    let (mut section, grid) = sample_section(ctx, sample, frame, opts, side)?;
+    if let Some(component) = grow_lumen(ctx, &grid, &mut section)? {
+        measure_component(ctx, &grid, &component, opts, &mut section)?;
+    }
     Ok(section)
 }
 #[derive(Debug, Clone, PartialEq, Default)]

@@ -8,6 +8,8 @@ use crate::fmath;
 use crate::render::Vec3;
 use crate::textfmt::float_v;
 use std::fmt;
+#[cfg(test)]
+mod tests;
 pub const DEFAULT_PEAK_VOLUME_MM3: f64 = 1000.0;
 pub const MAX_PEAK_VOXEL_READS: u64 = 1 << 30;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -16,12 +18,14 @@ impl PeakSearch {
     pub const VOI: PeakSearch = PeakSearch(0);
     pub const AROUND_MAXIMUM: PeakSearch = PeakSearch(1);
     pub const AT_MAXIMUM: PeakSearch = PeakSearch(2);
+    pub const CONTAINED: PeakSearch = PeakSearch(3);
 }
 impl fmt::Display for PeakSearch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match *self {
             PeakSearch::AROUND_MAXIMUM => "around the maximum",
             PeakSearch::AT_MAXIMUM => "at the maximum",
+            PeakSearch::CONTAINED => "contained in the VOI",
             _ => "whole VOI",
         })
     }
@@ -48,12 +52,54 @@ pub struct PeakResult {
     pub search: PeakSearch,
     pub maximum: f64,
     pub maximum_voxel: [i64; 3],
+    pub maximum_point: Vec3,
     pub candidates: i64,
     pub skipped_incomplete: i64,
     pub incomplete: bool,
     pub covered_volume_mm3: f64,
+    pub outside_voi_volume_mm3: f64,
+    pub tied_maxima: i64,
 }
 pub const ERR_NO_PEAK: &str = "roi: no complete peak sphere is centred inside the VOI";
+pub const ERR_NO_CONTAINED_PEAK: &str = "roi: no peak sphere fits wholly inside the VOI";
+struct Membership {
+    lo: [i64; 3],
+    size: [i64; 3],
+    inside: Vec<bool>,
+}
+impl Membership {
+    fn new(mask: &VoiMask) -> Membership {
+        let mut lo = [i64::MAX; 3];
+        let mut hi = [i64::MIN; 3];
+        for v in mask.voxels.iter().filter(|v| v.centre_inside) {
+            for (a, x) in [v.column, v.row, v.slice].into_iter().enumerate() {
+                lo[a] = lo[a].min(x);
+                hi[a] = hi[a].max(x);
+            }
+        }
+        if lo[0] > hi[0] {
+            return Membership {
+                lo: [0; 3],
+                size: [0; 3],
+                inside: Vec::new(),
+            };
+        }
+        let size = [hi[0] - lo[0] + 1, hi[1] - lo[1] + 1, hi[2] - lo[2] + 1];
+        let mut inside = vec![false; (size[0] * size[1] * size[2]) as usize];
+        for v in mask.voxels.iter().filter(|v| v.centre_inside) {
+            let at = ((v.slice - lo[2]) * size[1] + (v.row - lo[1])) * size[0] + (v.column - lo[0]);
+            inside[at as usize] = true;
+        }
+        Membership { lo, size, inside }
+    }
+    fn contains(&self, i: i64, j: i64, k: i64) -> bool {
+        let (x, y, z) = (i - self.lo[0], j - self.lo[1], k - self.lo[2]);
+        if x < 0 || y < 0 || z < 0 || x >= self.size[0] || y >= self.size[1] || z >= self.size[2] {
+            return false;
+        }
+        self.inside[((z * self.size[1] + y) * self.size[0] + x) as usize]
+    }
+}
 #[derive(Debug, Clone, Copy)]
 struct KernelVoxel {
     di: i64,
@@ -148,7 +194,7 @@ impl VoiMask {
             ));
         }
         match opts.search {
-            PeakSearch::VOI | PeakSearch::AT_MAXIMUM => {}
+            PeakSearch::VOI | PeakSearch::AT_MAXIMUM | PeakSearch::CONTAINED => {}
             PeakSearch::AROUND_MAXIMUM => {
                 if !finite_positive(opts.search_radius_mm) {
                     return fail(Error::wrap(
@@ -239,8 +285,23 @@ impl VoiMask {
                 .index_to_point(voxel[0] as f64, voxel[1] as f64, voxel[2] as f64)
         };
         let max_point = point(maximum.voxel);
+        result.maximum_point = max_point;
+        result.tied_maxima = candidates
+            .iter()
+            .filter(|c| c.value == maximum.value)
+            .count() as i64;
+        let membership = Membership::new(m);
         match opts.search {
-            PeakSearch::AT_MAXIMUM => candidates = vec![maximum],
+            PeakSearch::AT_MAXIMUM => candidates.retain(|c| c.value == maximum.value),
+            PeakSearch::CONTAINED => candidates.retain(|c| {
+                kernel.iter().all(|kv| {
+                    membership.contains(
+                        c.voxel[0].wrapping_add(kv.di),
+                        c.voxel[1].wrapping_add(kv.dj),
+                        c.voxel[2].wrapping_add(kv.dk),
+                    )
+                })
+            }),
             PeakSearch::AROUND_MAXIMUM => {
                 candidates
                     .retain(|c| point(c.voxel).sub(max_point).length() <= opts.search_radius_mm);
@@ -306,9 +367,28 @@ impl VoiMask {
             result.covered_volume_mm3 = weight * voxel_volume;
         }
         if !found {
-            return (result, Some(Error::sentinel(ERR_NO_PEAK)));
+            let err = if opts.search == PeakSearch::CONTAINED {
+                ERR_NO_CONTAINED_PEAK
+            } else {
+                ERR_NO_PEAK
+            };
+            return (result, Some(Error::sentinel(err)));
         }
         result.center = point(result.center_voxel);
+        let c = result.center_voxel;
+        let outside: f64 = kernel
+            .iter()
+            .filter(|kv| {
+                let (i, j, k) = (
+                    c[0].wrapping_add(kv.di),
+                    c[1].wrapping_add(kv.dj),
+                    c[2].wrapping_add(kv.dk),
+                );
+                t.in_grid(i, j, k) && !membership.contains(i, j, k)
+            })
+            .map(|kv| kv.weight)
+            .sum();
+        result.outside_voi_volume_mm3 = outside * voxel_volume;
         (result, None)
     }
 }

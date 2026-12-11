@@ -700,7 +700,16 @@ struct ReaderRegistration {
     registrations: Vec<ReaderRegistrationItem>,
 }
 fn read_seg(dataset: &Object) -> Result<ReaderObject, Cause> {
-    let doc = crate::seg::read(dataset).map_err(Cause::Seg)?;
+    let encapsulated = matches!(
+        dataset.get(Tag::new(0x7FE0, 0x0010)).map(|e| &e.value),
+        Some(crate::object::Value::Fragments { .. })
+    );
+    let doc = if encapsulated {
+        crate::seg::read_document_header(dataset)
+    } else {
+        crate::seg::read(dataset)
+    }
+    .map_err(Cause::Seg)?;
     Ok(ReaderObject {
         study_instance_uid: doc.study_instance_uid,
         frame_of_reference_uid: doc.frame_of_reference_uid,

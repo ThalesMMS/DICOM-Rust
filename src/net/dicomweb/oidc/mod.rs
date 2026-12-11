@@ -1,6 +1,6 @@
 mod client;
 mod errors;
-mod json;
+pub(crate) mod json;
 mod jwk;
 mod jwt;
 mod login;

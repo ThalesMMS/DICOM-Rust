@@ -10,6 +10,108 @@ Each release ends with a "Release gates" note: the result of the
 hour-per-target fuzz run, the public API diff against the previous version
 and the minimum supported Rust version.
 
+## [0.3.0] - 2026-12-11
+
+### Breaking
+
+- New public fields on structs that callers build with a literal:
+  - `net::mllp::ServerOptions::on_unparsed`; `on_error` is now declared
+    with the named type `net::mllp::OnError` (the same callback);
+  - `net::xdsi::ClientConfig::registry_endpoint` and `responding_gateways`;
+  - `pet::Metadata`: `acquisition`, `administration_date`,
+    `inconsistent_attributes`, `patient_height_m`, `patient_sex`,
+    `radiopharmaceutical_items`, `recorded_glucose`, `series_time` and
+    `series_time_ok`;
+  - `roi::voi_peak::PeakResult`: `maximum_point`, `outside_voi_volume_mm3`
+    and `tied_maxima`;
+  - `seg::Segment` and `surfaceseg::segment::Segment`: `tracking_id` and
+    `tracking_uid`;
+  - `sr::measurement_export::ViewerMeasurement`: `finding_sites` and
+    `finding_site_laterality`; `sr::measurement_report::MeasurementGroup`:
+    `finding_site_laterality`.
+- New variants of exhaustive enums: `net::fhir::Error::Resource`;
+  `net::xdsi::Operation::Query`, `RetrieveDocument`, `CrossGatewayQuery`
+  and `CrossGatewayRetrieve`.
+
+### Added
+
+- Breast imaging: `mammo` (view, laterality and image kind of an object:
+  acquired 2D, synthesized 2D, tomosynthesis volume or slab, and the links
+  between them) and `sr::breast_imaging` (TID 4200 as typed fields: build,
+  read back and check).
+- PET: `pet::acquisition` (what identifies a PET acquisition and the
+  comparison of two series by it), blood-glucose correction and named SUV
+  normalizations (`GlucoseCorrection`, `SuvNormalization`, `SuvFactor`),
+  `pet::mtv` (metabolic tumour volume and total lesion glycolysis) and
+  `pet::percist` (metabolic response by a versioned rule set).
+- Perfusion: `perfusion` (`curves`, `deconv`, `leakage`, `signal`),
+  bolus-tracking perfusion from CT and DSC MR with leakage correction.
+- Vessels along CPR centerlines: `render::cpr_path_set` (several named
+  centerlines of one volume and their branches), `render::cpr_route_check`
+  (where a route leaves the lumen), `roi::cpr_stretch`, `roi::cpr_plaque`,
+  `roi::cpr_wall`, `roi::cpr_stenosis` (the degree of a narrowing and its
+  TID 1500 report), `roi::cpr_struts` (the ring of a stent's struts, with
+  per-path counts of sections where it was found or missed) and
+  `roi::vessel_tube`.
+- Quantitative ROI modules: `roi::mineral_density`,
+  `roi::body_composition`, `roi::vertebral_height`, `roi::mask_section`
+  and `roi::reflect` (an ROI reflected by a plane); `roi::calcium::protocol`
+  (the acquisition and method parameters a calcium score depends on).
+- `render::palette` (a colour table from control points, with a validated
+  text form) and `render::volume_isolate` (a copy of a volume that keeps
+  the voxels of a mask).
+- `imagebuild`: a colour overlay series of a segmentation, one RGB
+  Secondary Capture per original slice that keeps its geometry and
+  references the slice and the segmentation (`OverlayBuilder`,
+  `build_overlay_series`).
+- `pixel::capabilities`: what this build does with each transfer syntax
+  (read, decode, encode, lossy or lossless, and the feature of each codec).
+- Derived objects: `derivation::identity` (references and provenance of a
+  derived object and the rules it must follow) and `derivation::corrected`
+  (a corrected copy with new identifiers and a reference to the original).
+- Presentation and key objects: `gsps::softcopy` (the colour, pseudo-colour,
+  blending and other softcopy presentation state classes) and
+  `sr::kos_presentation` (presentation states selected with the images of
+  a Key Object Selection).
+- Structured reports: `sr::coverage` (what a reader took from an SR
+  document and what it left) and `sr::dose_report` (X-Ray Radiation Dose
+  SR reading); finding sites and laterality in measurement reports.
+- HL7 v2: typed imaging orders (ORM^O01, OMI^O23), unsolicited results
+  (ORU^R01), visit and account events, and an MLLP callback for messages
+  that cannot be parsed.
+- FHIR: SMART token requests (`net::fhir::token`), including client
+  credentials with a signed assertion; a DiagnosticReport by id or by a
+  conditional update on its identifier.
+- XDS-I: a registry endpoint of its own, and Cross Gateway Query and
+  Retrieve (ITI-38, ITI-39) through responding gateways.
+- Print Management: a listening Print Management SCP with a spool and a
+  backend chosen per association (`printmgmt::PrintListener`, `Spool`).
+- Diffusion and relaxometry additions in `mrdiffusion`; `seg::Segment`
+  tracking identifiers.
+
+### Fixed
+
+- JPEG 2000 and HTJ2K: the check that refuses a multi-component transform
+  on YCbCr data reads the tiles' own coding style markers and the main
+  header instead of visiting every tile. A code stream whose tile origin
+  lies past the image wrapped the grid to billions of tiles, and the
+  check ran until the fuzzers timed out.
+
+### Release gates
+
+- Tests, Clippy with warnings denied (default, no and all features),
+  rustfmt, the build without default features, the unsafe check, the
+  NOTICES check, the documentation build and `cargo publish --dry-run`
+  pass on this commit. The library builds on Rust 1.88.
+- Public API: 2100 lines added to `api/public-api.txt` since 0.2.0 and one
+  changed (`net::mllp::ServerOptions::on_error`, now the named type). The
+  new public fields and enum variants above are why this release raises
+  the minor version.
+- Fuzzing: all 30 fuzz targets ran for one hour each under libFuzzer, eight
+  at a time (14.3 billion executions), with no crash, timeout, leak or
+  out-of-memory report.
+- Minimum supported Rust version: 1.88, unchanged.
+
 ## [0.2.0] - 2026-11-26
 
 ### Breaking
@@ -172,5 +274,6 @@ First release.
   next diff.
 - Minimum supported Rust version: 1.88.
 
+[0.3.0]: https://github.com/ThalesMMS/dicom-rust/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ThalesMMS/dicom-rust/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ThalesMMS/dicom-rust/releases/tag/v0.1.0

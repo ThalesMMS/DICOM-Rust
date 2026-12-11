@@ -30,6 +30,7 @@ type State = ();
 pub type Handler = Arc<dyn Fn(&Request) -> Option<Message> + Send + Sync>;
 pub type OriginalAckHandler = Arc<dyn Fn(&Request, &[u8]) -> Result<Vec<u8>, Error> + Send + Sync>;
 pub type OnError = Arc<dyn Fn(Option<SocketAddr>, &Error) + Send + Sync>;
+pub type OnUnparsed = Arc<dyn Fn(Option<SocketAddr>, &[u8], &Error) + Send + Sync>;
 #[derive(Clone, Default)]
 pub struct ServerOptions {
     pub release: Release,
@@ -43,6 +44,7 @@ pub struct ServerOptions {
     pub write_timeout: Duration,
     pub max_connections: usize,
     pub on_error: Option<OnError>,
+    pub on_unparsed: Option<OnUnparsed>,
 }
 impl ServerOptions {
     fn with_defaults(mut self) -> ServerOptions {
@@ -120,6 +122,15 @@ pub fn serve_tls(
     tls: Arc<rustls::ServerConfig>,
 ) -> Result<(), Error> {
     serve_with(listener, options, shutdown, Some(tls))
+}
+#[cfg(feature = "tls")]
+pub fn serve_tls_profile(
+    listener: TcpListener,
+    options: ServerOptions,
+    shutdown: Arc<Shutdown>,
+    tls: &crate::net::ul::TlsServerConfig,
+) -> Result<(), Error> {
+    serve_with(listener, options, shutdown, Some(tls.config.clone()))
 }
 #[cfg_attr(not(feature = "tls"), allow(clippy::clone_on_copy, clippy::unit_arg))]
 fn serve_with(
@@ -352,7 +363,11 @@ fn respond(
         Ok(m) => m,
         Err(err) => {
             let limit = err.is(hl7::Sentinel::Limit);
-            report(options, remote, &Error::Hl7(err));
+            let err = Error::Hl7(err);
+            if let Some(f) = &options.on_unparsed {
+                f(remote, payload, &err);
+            }
+            report(options, remote, &err);
             let header = parse_header_only(payload, &options.parse_options)?;
             let code = if limit {
                 ERROR_CODE_APPLICATION_INTERNAL_ERROR
@@ -557,4 +572,82 @@ fn single_ack_value(field: &[hl7::Repetition]) -> Option<String> {
         && field[0].len() == 1
         && field[0][0].len() == 1)
         .then(|| value.to_owned())
+}
+#[cfg(test)]
+mod tests {
+    use super::super::{CARRIAGE_RETURN, END_BLOCK, START_BLOCK};
+    use super::*;
+    use std::io::{Read as _, Write as _};
+    fn exchange(addr: SocketAddr, payload: &[u8]) -> Vec<u8> {
+        let mut conn = TcpStream::connect(addr).unwrap();
+        conn.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut frame = vec![START_BLOCK];
+        frame.extend_from_slice(payload);
+        frame.extend_from_slice(&[END_BLOCK, CARRIAGE_RETURN]);
+        conn.write_all(&frame).unwrap();
+        let mut out = Vec::new();
+        let mut byte = [0u8; 1];
+        while conn.read(&mut byte).unwrap() == 1 {
+            out.push(byte[0]);
+            if out.ends_with(&[END_BLOCK, CARRIAGE_RETURN]) {
+                break;
+            }
+        }
+        out
+    }
+    #[test]
+    fn a_frame_that_does_not_parse_reaches_on_unparsed_with_its_bytes() {
+        type Seen = Arc<Mutex<Vec<(Option<SocketAddr>, Vec<u8>)>>>;
+        let seen: Seen = Arc::default();
+        let errors = Arc::new(AtomicUsize::new(0));
+        let handled = Arc::new(AtomicUsize::new(0));
+        let options = ServerOptions {
+            handler: Some({
+                let handled = handled.clone();
+                Arc::new(move |_| {
+                    handled.fetch_add(1, Ordering::SeqCst);
+                    None
+                })
+            }),
+            on_unparsed: Some({
+                let seen = seen.clone();
+                Arc::new(move |remote, payload, _| {
+                    seen.lock().unwrap().push((remote, payload.to_vec()));
+                })
+            }),
+            on_error: Some({
+                let errors = errors.clone();
+                Arc::new(move |_, _| {
+                    errors.fetch_add(1, Ordering::SeqCst);
+                })
+            }),
+            ..ServerOptions::default()
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let shutdown = Arc::new(Shutdown::new());
+        let thread = {
+            let shutdown = shutdown.clone();
+            std::thread::spawn(move || serve(listener, options, shutdown))
+        };
+        let bad = b"MSH|^~\\&|SND|FAC|RCV|FAC|20260101||ADT^A04|X1|P|2.5.1\rMSH|^~\\&|SND";
+        let answer = exchange(addr, bad);
+        assert!(
+            String::from_utf8_lossy(&answer).contains("MSA|AR|"),
+            "{}",
+            String::from_utf8_lossy(&answer)
+        );
+        let good = b"MSH|^~\\&|SND|FAC|RCV|FAC|20260101||ADT^A04|X2|P|2.5.1\rPID|1";
+        let answer = exchange(addr, good);
+        assert!(String::from_utf8_lossy(&answer).contains("MSA|AA|X2"));
+        shutdown.cancel();
+        let _ = thread.join();
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].1, bad.to_vec());
+        assert_eq!(seen[0].0.map(|a| a.ip()), Some(addr.ip()));
+        assert_eq!(handled.load(Ordering::SeqCst), 1);
+        assert!(errors.load(Ordering::SeqCst) >= 1);
+    }
 }

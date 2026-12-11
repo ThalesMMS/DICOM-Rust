@@ -49,6 +49,7 @@ pub mod index;
 #[cfg(feature = "dicomweb")]
 pub mod jpip;
 pub mod limits;
+pub mod mammo;
 #[cfg(feature = "render")]
 pub mod mesh;
 mod message_error;
@@ -77,6 +78,8 @@ pub mod papyrus;
 #[cfg(feature = "render")]
 pub mod parametricmap;
 pub mod pathtemplate;
+#[cfg(feature = "render")]
+pub mod perfusion;
 pub mod personname;
 pub mod pet;
 pub mod pixel;

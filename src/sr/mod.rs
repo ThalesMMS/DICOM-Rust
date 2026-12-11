@@ -1,10 +1,14 @@
 #![forbid(unsafe_code)]
+pub mod breast_imaging;
 pub mod code_value;
+pub mod coverage;
+pub mod dose_report;
 pub mod error;
 pub mod image_library;
 pub mod image_library_extract;
 pub mod image_library_structured;
 pub mod kos;
+pub mod kos_presentation;
 pub mod kos_rejection;
 pub mod lifecycle;
 pub mod measurement_context;

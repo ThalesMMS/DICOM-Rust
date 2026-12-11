@@ -3,6 +3,8 @@ use crate::deid::trim_space;
 use crate::derivedio::{self as dio, TAG_SOP_CLASS_UID, TAG_SOP_INSTANCE_UID};
 use crate::object::text::{raw_string_values, trim_text_value};
 use crate::object::{DataSet, Element, Object, Tag, Value, Vr};
+pub mod corrected;
+pub mod identity;
 const TAG_CODE_VALUE: Tag = Tag::new(0x0008, 0x0100);
 const TAG_CODING_SCHEME_DESIGNATOR: Tag = Tag::new(0x0008, 0x0102);
 const TAG_CODE_MEANING: Tag = Tag::new(0x0008, 0x0104);

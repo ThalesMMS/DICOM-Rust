@@ -5,6 +5,8 @@ mod batch;
 mod charset;
 mod encode;
 mod error;
+mod orm;
+mod oru;
 mod parse;
 mod query;
 mod stream;
@@ -34,6 +36,16 @@ pub use batch::{Batch, BatchFile, BatchOptions, parse_batch};
 pub use charset::CHARACTER_SETS;
 pub use error::{
     ApplicationError, BatchError, Error, ErrorLocation, ParseError, Sentinel, StreamError,
+};
+pub use orm::{
+    EntityIdentifier, ORDER_CONTROL_CANCEL, ORDER_CONTROL_CANCELLED, ORDER_CONTROL_CHANGE,
+    ORDER_CONTROL_DISCONTINUE, ORDER_CONTROL_NEW, ORDER_CONTROL_STATUS_CHANGED, ORDER_CONTROLS,
+    OrderItem, OrderMessage, parse_order,
+};
+pub use oru::{
+    CodedElement, NumericObservation, OBX_REPLACES_REPORT_VERSION, OBX_REPORT_IDENTIFIER,
+    OBX_REPORT_VERSION, OBX_SR_INSTANCE_UID, OBX_SR_TEXT, OBX_STUDY_INSTANCE_UID,
+    ObservationReport, ResultStatus, new_observation_report, parse_observation_report,
 };
 pub use parse::{ParseOptions, parse, parse_with_options};
 pub use query::{

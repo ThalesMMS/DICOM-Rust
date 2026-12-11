@@ -372,6 +372,8 @@ fn read_segment(item: &Object) -> Result<Segment, Error> {
             algorithm_name: dio::clean_string(item, SEGMENT_ALGORITHM_NAME),
             segmented_property_category: read_code(item, SEGMENTED_PROPERTY_CATEGORY),
             segmented_property_type: read_code(item, SEGMENTED_PROPERTY_TYPE),
+            tracking_id: dio::clean_string(item, crate::seg::TAG_TRACKING_ID),
+            tracking_uid: dio::clean_string(item, crate::seg::TAG_TRACKING_UID),
             ..seg::Segment::default()
         },
         surfaces: Vec::new(),

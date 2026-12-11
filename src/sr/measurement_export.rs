@@ -57,6 +57,8 @@ pub struct ViewerMeasurement {
     pub source_image: ImageReference,
     pub spatial: SpatialReference,
     pub group_measurements: Vec<ViewerMeasurement>,
+    pub finding_sites: Vec<CodedEntry>,
+    pub finding_site_laterality: CodedEntry,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MeasurementExportOptions {
@@ -107,6 +109,12 @@ fn group_from_viewer(
 ) -> Result<MeasurementGroup, SrError> {
     let mut group = MeasurementGroup {
         tracking: tracking_for(report_uid, index, m),
+        finding_sites: m.finding_sites.clone(),
+        finding_site_laterality: if m.finding_sites.is_empty() {
+            CodedEntry::default()
+        } else {
+            m.finding_site_laterality.clone()
+        },
         ..Default::default()
     };
     let parts = std::iter::once(m).chain(m.group_measurements.iter());

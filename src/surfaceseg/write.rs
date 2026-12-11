@@ -121,6 +121,10 @@ fn segment_sequence(segments: &[Segment]) -> Element {
             if s.recommended_display_cielab != [0; 3] {
                 elements.push(dio::us(RECOMMENDED_CIELAB, &s.recommended_display_cielab));
             }
+            if !s.tracking_id.is_empty() && !s.tracking_uid.is_empty() {
+                elements.push(dio::lo(crate::seg::TAG_TRACKING_ID, &s.tracking_id));
+                elements.push(dio::ui(crate::seg::TAG_TRACKING_UID, &s.tracking_uid));
+            }
             let refs = segment
                 .surfaces
                 .iter()

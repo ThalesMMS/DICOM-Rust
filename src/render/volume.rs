@@ -702,6 +702,12 @@ impl Volume {
     pub fn geometry(&self) -> &VolumeGeometry {
         &self.geometry
     }
+    pub(crate) fn slice_count(&self) -> usize {
+        self.slices.len()
+    }
+    pub(crate) fn slice_frame(&self, index: usize) -> Option<&Arc<Frame>> {
+        self.slices.get(index)
+    }
     pub fn components(&self) -> u32 {
         self.slices
             .first()

@@ -11,6 +11,7 @@ use std::fmt;
 use std::sync::LazyLock;
 mod adc;
 mod siemens_embedded;
+mod synthetic;
 pub mod tensor;
 mod tensor_maps;
 pub use adc::{AdcMap, AdcOptions, fit_adc};
@@ -18,6 +19,7 @@ pub use siemens_embedded::{
     SOURCE_SIEMENS_CSA_EMBEDDED, SiemensEmbeddedError, SiemensEmbeddedOptions,
     read_siemens_embedded,
 };
+pub use synthetic::{SyntheticDwi, exponential_adc, isotropic_signal, synthesize_dwi};
 pub use tensor::{
     Tensor3, TensorEncoding, TensorGeometry, TensorOptions, TensorResult, TensorSource,
     TensorVolume, TensorVoxel, fit_tensor, read_tensor_encoding, read_tensor_source,

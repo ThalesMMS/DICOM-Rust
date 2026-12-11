@@ -128,6 +128,16 @@ impl ClientTls {
             server_name: server_name.to_string(),
         })
     }
+    pub fn from_profile(profile: &crate::net::ul::TlsClientConfig, host: &str) -> ClientTls {
+        let name = match profile.server_name.trim() {
+            "" => host.trim(),
+            name => name,
+        };
+        ClientTls {
+            config: profile.config.clone(),
+            server_name: name.to_string(),
+        }
+    }
 }
 #[cfg(feature = "tls")]
 fn connection_state(

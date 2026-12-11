@@ -69,6 +69,7 @@ pub(crate) mod concept {
         tracking_unique_identifier = dcm::TrackingUniqueIdentifier;
         finding = dcm::Finding;
         finding_site = sct::FindingSite;
+        laterality = sct::Laterality;
         referenced_segment = dcm::ReferencedSegment;
         source_series = dcm::SourceSeriesForSegmentation;
         source_of_measurement = dcm::SourceOfMeasurement;
@@ -122,6 +123,7 @@ pub struct MeasurementGroup {
     pub tracking: TrackingIdentifier,
     pub finding: CodedEntry,
     pub finding_sites: Vec<CodedEntry>,
+    pub finding_site_laterality: CodedEntry,
     pub referenced_segment: SegmentReference,
     pub source_series_uid: String,
     pub measurements: Vec<ReportMeasurement>,
@@ -824,12 +826,19 @@ fn measurement_group_data_set(g: &MeasurementGroup) -> DataSet {
             &g.source_series_uid,
         ));
     }
-    for site in &g.finding_sites {
-        children.push(code_item(
-            RELATIONSHIP_HAS_CONCEPT_MOD,
-            &concept::finding_site(),
-            site,
-        ));
+    for (index, site) in g.finding_sites.iter().enumerate() {
+        let mut item = code_item(RELATIONSHIP_HAS_CONCEPT_MOD, &concept::finding_site(), site);
+        if index == 0 && !g.finding_site_laterality.empty() {
+            item.elements.push(derivedio::seq(
+                tg::CONTENT_SEQUENCE,
+                vec![code_item(
+                    RELATIONSHIP_HAS_CONCEPT_MOD,
+                    &concept::laterality(),
+                    &g.finding_site_laterality,
+                )],
+            ));
+        }
+        children.push(item);
     }
     for m in &g.measurements {
         children.push(measurement_item(m));
@@ -934,6 +943,19 @@ fn read_measurement_group(dec: &mut Decoder, obj: &Object) -> Result<Measurement
         } else if matches_concept(&concept, &concept::finding_site()) {
             let (site, ok) = decode_code(dec, c, tg::CONCEPT_CODE_SEQ);
             if ok {
+                if group.finding_sites.is_empty() {
+                    let (modifiers, _) = dec.sequence(c, tg::CONTENT_SEQUENCE);
+                    for modifier in &modifiers {
+                        let m = Some(modifier);
+                        let name = decode_code(dec, m, tg::CONCEPT_NAME_CODE_SEQ).0;
+                        if matches_concept(&name, &concept::laterality()) {
+                            let (side, ok) = decode_code(dec, m, tg::CONCEPT_CODE_SEQ);
+                            if ok {
+                                group.finding_site_laterality = side;
+                            }
+                        }
+                    }
+                }
                 group.finding_sites.push(site);
             }
         } else if matches_concept(&concept, &concept::referenced_segment()) {

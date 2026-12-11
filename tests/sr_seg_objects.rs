@@ -93,6 +93,55 @@ fn a_measurement_report_round_trips() {
     assert_eq!(m[0].concept_name, long_axis_concept());
     assert!(from_measurements(&MeasurementExportOptions::default()).is_err());
 }
+#[test]
+fn a_finding_site_keeps_its_laterality_through_a_file() {
+    use dicom_rust::codes::sct;
+    use sr::measurement_export::{
+        MeasurementExportOptions, ViewerMeasurement, from_measurements, millimeter_unit,
+    };
+    let length = |sites: Vec<sr::CodedEntry>, side: sr::CodedEntry| ViewerMeasurement {
+        kind: "length".into(),
+        value: 7.0,
+        units: millimeter_unit(),
+        source_image: image_ref(1),
+        finding_sites: sites,
+        finding_site_laterality: side,
+        ..Default::default()
+    };
+    let opts = MeasurementExportOptions {
+        sop_instance_uid: "1.2.826.0.1.3680043.10.5.11".into(),
+        study_instance_uid: STUDY.into(),
+        series_instance_uid: "1.2.826.0.1.3680043.10.5.3".into(),
+        measurements: vec![
+            length(
+                vec![sr::from_code(sct::LevelOfL4PerL5IntervertebralDisc)],
+                sr::from_code(sct::Left),
+            ),
+            length(
+                vec![sr::from_code(sct::T12Vertebra)],
+                sr::CodedEntry::default(),
+            ),
+            length(Vec::new(), sr::from_code(sct::Right)),
+        ],
+        ..Default::default()
+    };
+    let mut report = from_measurements(&opts).expect("report");
+    report.common.now = Some(ZonedTime::builder(2024, 1, 2).time(3, 4, 5).build());
+    let f = sr::measurement_report::write_measurement_report(Some(&report)).expect("write report");
+    let back = through_a_file(&f);
+    let read =
+        sr::measurement_report::read_measurement_report(Some(&back.dataset)).expect("read report");
+    let g = &read.groups;
+    assert_eq!(
+        g[0].finding_sites,
+        [sr::from_code(sct::LevelOfL4PerL5IntervertebralDisc)]
+    );
+    assert_eq!(g[0].finding_site_laterality, sr::from_code(sct::Left));
+    assert_eq!(g[1].finding_sites, [sr::from_code(sct::T12Vertebra)]);
+    assert!(g[1].finding_site_laterality.empty());
+    assert!(g[2].finding_sites.is_empty());
+    assert!(g[2].finding_site_laterality.empty());
+}
 fn slice(z: f64) -> SliceGeometry {
     SliceGeometry {
         origin: Vec3 {

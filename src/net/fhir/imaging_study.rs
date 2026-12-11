@@ -117,7 +117,7 @@ impl ImagingStudy {
     }
 }
 impl Identifier {
-    fn to_jval(&self) -> JVal {
+    pub(super) fn to_jval(&self) -> JVal {
         let mut f = Fields::default();
         f.text("system", &self.system);
         f.text("value", &self.value);
@@ -125,7 +125,7 @@ impl Identifier {
     }
 }
 impl Reference {
-    fn to_jval(&self) -> JVal {
+    pub(super) fn to_jval(&self) -> JVal {
         let mut f = Fields::default();
         f.text("reference", &self.reference);
         if let Some(identifier) = &self.identifier {
@@ -136,7 +136,7 @@ impl Reference {
     }
 }
 impl Coding {
-    fn to_jval(&self) -> JVal {
+    pub(super) fn to_jval(&self) -> JVal {
         let mut f = Fields::default();
         f.text("system", &self.system);
         f.text("code", &self.code);
@@ -167,12 +167,12 @@ impl ImagingInstance {
     }
 }
 #[derive(Default)]
-struct Fields(Vec<(String, JVal)>);
+pub(super) struct Fields(pub(super) Vec<(String, JVal)>);
 impl Fields {
-    fn always(&mut self, name: &str, value: JVal) {
+    pub(super) fn always(&mut self, name: &str, value: JVal) {
         self.0.push((name.to_string(), value));
     }
-    fn text(&mut self, name: &str, value: &str) {
+    pub(super) fn text(&mut self, name: &str, value: &str) {
         if !value.is_empty() {
             self.always(name, JVal::Str(value.to_string()));
         }
@@ -182,7 +182,7 @@ impl Fields {
             self.always(name, JVal::I64(n));
         }
     }
-    fn list<T>(&mut self, name: &str, items: &[T], f: fn(&T) -> JVal) {
+    pub(super) fn list<T>(&mut self, name: &str, items: &[T], f: fn(&T) -> JVal) {
         if !items.is_empty() {
             self.always(name, JVal::Arr(items.iter().map(f).collect()));
         }
@@ -226,7 +226,7 @@ fn decode_int(members: &Members, name: &str) -> Result<Option<i64>, ()> {
         _ => Err(()),
     }
 }
-fn decode_struct<T: Default>(
+pub(super) fn decode_struct<T: Default>(
     raw: Option<&[u8]>,
     decode: fn(&Members) -> Result<T, ()>,
 ) -> Result<T, ()> {
@@ -235,7 +235,7 @@ fn decode_struct<T: Default>(
         None => Ok(T::default()),
     }
 }
-fn decode_pointer<T>(
+pub(super) fn decode_pointer<T>(
     raw: Option<&[u8]>,
     decode: fn(&Members) -> Result<T, ()>,
 ) -> Result<Option<T>, ()> {
@@ -261,20 +261,20 @@ pub(super) fn decode_list<T: Default>(
         _ => Err(()),
     }
 }
-fn decode_identifier(m: &Members) -> Result<Identifier, ()> {
+pub(super) fn decode_identifier(m: &Members) -> Result<Identifier, ()> {
     Ok(Identifier {
         system: decode_string(m, "system")?,
         value: decode_string(m, "value")?,
     })
 }
-fn decode_reference(m: &Members) -> Result<Reference, ()> {
+pub(super) fn decode_reference(m: &Members) -> Result<Reference, ()> {
     Ok(Reference {
         reference: decode_string(m, "reference")?,
         identifier: decode_pointer(field(m, "identifier"), decode_identifier)?,
         display: decode_string(m, "display")?,
     })
 }
-fn decode_coding(m: &Members) -> Result<Coding, ()> {
+pub(super) fn decode_coding(m: &Members) -> Result<Coding, ()> {
     Ok(Coding {
         system: decode_string(m, "system")?,
         code: decode_string(m, "code")?,

@@ -1,7 +1,7 @@
-use super::Error;
 use super::imaging_study::ImagingStudy;
 use super::search_page::decode_page;
 use super::smart::check_smart_scopes;
+use super::{Error, valid_resource_id};
 use crate::net::dicomweb::HttpsOptions;
 use crate::net::dicomweb::http::{HttpRequest, round_trip};
 use crate::net::dicomweb::mimeheader::parse_media_type;
@@ -59,6 +59,19 @@ impl fmt::Debug for ClientOptions {
 pub struct ImagingSearch {
     pub parameters: Values,
     pub by_post: bool,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WriteOutcome {
+    pub status: i64,
+    pub etag: String,
+    pub location: String,
+    pub body: Vec<u8>,
+}
+struct Reply {
+    status: i64,
+    etag: String,
+    location: String,
+    data: Vec<u8>,
 }
 #[derive(Clone, Debug)]
 pub struct Client {
@@ -173,23 +186,45 @@ impl Client {
         body: Option<&[u8]>,
         limit: i64,
     ) -> Result<Vec<u8>, Error> {
+        let (method, body) = if by_post {
+            (
+                "POST",
+                body.map(|b| (b, "application/x-www-form-urlencoded")),
+            )
+        } else {
+            ("GET", None)
+        };
+        let reply = self.exchange(ctx, method, target, body, &[], limit, true)?;
+        if reply.status != 200 {
+            return Err(Error::HttpStatus(reply.status));
+        }
+        Ok(reply.data)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn exchange(
+        &self,
+        ctx: &Ctx,
+        method: &str,
+        target: &Url,
+        body: Option<(&[u8], &str)>,
+        extra: &[(&str, &str)],
+        limit: i64,
+        require_json: bool,
+    ) -> Result<Reply, Error> {
         let location = target.string();
         if location.len() > MAX_SEARCH_URL_BYTES {
             return Err(Error::Limit);
         }
-        let method = if by_post { "POST" } else { "GET" };
         let route = target
             .path
             .strip_prefix(self.base.path.as_str())
             .unwrap_or(&target.path);
         let url = urlrules::parse(&location).map_err(|_| Error::Request)?;
         let mut headers = vec![("Accept".to_string(), "application/fhir+json".to_string())];
-        if by_post {
-            headers.push((
-                "Content-Type".into(),
-                "application/x-www-form-urlencoded".into(),
-            ));
+        if let Some((_, content_type)) = body {
+            headers.push(("Content-Type".into(), content_type.into()));
         }
+        headers.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         if let Some(authorize) = &self.options.authorize {
             let grant = authorize(ctx);
             context(ctx)?;
@@ -202,13 +237,20 @@ impl Client {
             if !authorized || !valid_bearer(&grant.access_token) {
                 return Err(Error::Auth);
             }
-            check_smart_scopes(&grant.scopes, &grant.context, method, route)?;
+            let resource = route.trim_start_matches('/');
+            if method == "PUT" && !resource.contains('/') {
+                let instance = format!("{resource}/match");
+                check_smart_scopes(&grant.scopes, &grant.context, "PUT", &instance)?;
+                check_smart_scopes(&grant.scopes, &grant.context, "POST", resource)?;
+            } else {
+                check_smart_scopes(&grant.scopes, &grant.context, method, route)?;
+            }
             headers.push((
                 "Authorization".into(),
                 format!("Bearer {}", grant.access_token),
             ));
         }
-        let mut reader = body.map(SliceReader::new);
+        let mut reader = body.map(|(b, _)| SliceReader::new(b));
         let mut request = HttpRequest {
             method,
             url: &url,
@@ -218,14 +260,23 @@ impl Client {
             identity: None,
         };
         let mut response = round_trip(&mut request, ctx).map_err(|_| context_or_transport(ctx))?;
-        if response.status_code != 200 {
-            return Err(Error::HttpStatus(response.status_code));
+        let status = response.status_code;
+        let etag = response.header.get("ETag").to_string();
+        let location = response.header.get("Location").to_string();
+        if !(200..300).contains(&status) {
+            return Ok(Reply {
+                status,
+                etag,
+                location,
+                data: Vec::new(),
+            });
         }
-        match parse_media_type(response.header.get("Content-Type")) {
-            Ok(m)
-                if m.media_type == "application/fhir+json"
-                    || m.media_type == "application/json" => {}
-            _ => return Err(Error::Response),
+        let json = match parse_media_type(response.header.get("Content-Type")) {
+            Ok(m) => m.media_type == "application/fhir+json" || m.media_type == "application/json",
+            Err(_) => false,
+        };
+        if require_json && !json {
+            return Err(Error::Response);
         }
         if response.content_length > limit {
             return Err(Error::Limit);
@@ -246,7 +297,143 @@ impl Client {
         if data.len() as i64 > limit {
             return Err(Error::Limit);
         }
-        Ok(data)
+        if !data.is_empty() && !json {
+            return Err(Error::Response);
+        }
+        Ok(Reply {
+            status,
+            etag,
+            location,
+            data,
+        })
+    }
+    fn instance_url(&self, resource_type: &str, id: &str) -> Result<Url, Error> {
+        let type_ok = resource_type.len() <= 64
+            && resource_type
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_uppercase)
+            && resource_type.bytes().all(|b| b.is_ascii_alphanumeric());
+        if !type_ok || !valid_resource_id(id) {
+            return Err(Error::Request);
+        }
+        let mut target = self.base.clone();
+        target.path = format!("{}/{resource_type}/{id}", self.base.path);
+        target.raw_query.clear();
+        Ok(target)
+    }
+    pub fn read_resource(
+        &self,
+        ctx: &Ctx,
+        resource_type: &str,
+        id: &str,
+    ) -> Result<Vec<u8>, Error> {
+        let ctx = ctx.with_timeout(self.options.timeout);
+        context(&ctx)?;
+        let target = self.instance_url(resource_type, id)?;
+        let reply = self.exchange(
+            &ctx,
+            "GET",
+            &target,
+            None,
+            &[],
+            self.options.max_page_bytes,
+            true,
+        )?;
+        if reply.status != 200 {
+            return Err(Error::HttpStatus(reply.status));
+        }
+        Ok(reply.data)
+    }
+    pub fn update_resource(
+        &self,
+        ctx: &Ctx,
+        resource_type: &str,
+        id: &str,
+        resource: &[u8],
+    ) -> Result<WriteOutcome, Error> {
+        let ctx = ctx.with_timeout(self.options.timeout);
+        context(&ctx)?;
+        if resource.len() as i64 > self.options.max_total_bytes {
+            return Err(Error::Limit);
+        }
+        let target = self.instance_url(resource_type, id)?;
+        let reply = self.exchange(
+            &ctx,
+            "PUT",
+            &target,
+            Some((resource, "application/fhir+json; charset=utf-8")),
+            &[("Prefer", "return=representation")],
+            self.options.max_page_bytes,
+            false,
+        )?;
+        if reply.status != 200 && reply.status != 201 {
+            return Err(Error::HttpStatus(reply.status));
+        }
+        Ok(WriteOutcome {
+            status: reply.status,
+            etag: reply.etag,
+            location: reply.location,
+            body: reply.data,
+        })
+    }
+    pub fn conditional_update_resource(
+        &self,
+        ctx: &Ctx,
+        resource_type: &str,
+        system: &str,
+        value: &str,
+        resource: &[u8],
+    ) -> Result<WriteOutcome, Error> {
+        let ctx = ctx.with_timeout(self.options.timeout);
+        context(&ctx)?;
+        if resource.len() as i64 > self.options.max_total_bytes {
+            return Err(Error::Limit);
+        }
+        let token = if system.is_empty() {
+            value.to_string()
+        } else {
+            format!("{system}|{value}")
+        };
+        if value.is_empty() || system.contains('|') || token.len() > MAX_SEARCH_FORM_BYTES {
+            return Err(Error::Request);
+        }
+        let mut target = self.type_url(resource_type)?;
+        let query = Values(vec![("identifier".into(), vec![token])]);
+        target.raw_query = encode_search(&query)?;
+        let reply = self.exchange(
+            &ctx,
+            "PUT",
+            &target,
+            Some((resource, "application/fhir+json; charset=utf-8")),
+            &[("Prefer", "return=representation")],
+            self.options.max_page_bytes,
+            false,
+        )?;
+        if reply.status != 200 && reply.status != 201 {
+            return Err(Error::HttpStatus(reply.status));
+        }
+        Ok(WriteOutcome {
+            status: reply.status,
+            etag: reply.etag,
+            location: reply.location,
+            body: reply.data,
+        })
+    }
+    fn type_url(&self, resource_type: &str) -> Result<Url, Error> {
+        let type_ok = resource_type.len() <= 64
+            && resource_type
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_uppercase)
+            && resource_type.bytes().all(|b| b.is_ascii_alphanumeric());
+        if !type_ok {
+            return Err(Error::Request);
+        }
+        let mut target = self.base.clone();
+        target.path = format!("{}/{resource_type}", self.base.path);
+        target.raw_query.clear();
+        Ok(target)
     }
     fn resolve_next(&self, previous: &Url, raw: &str) -> Result<Url, Error> {
         let reference = parse_safe_url(raw)?;

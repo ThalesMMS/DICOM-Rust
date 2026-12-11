@@ -23,8 +23,8 @@ use super::{
     TAG_SEGMENT_IDENTIFICATION_SEQUENCE, TAG_SEGMENT_LABEL, TAG_SEGMENT_NUMBER,
     TAG_SEGMENT_SEQUENCE, TAG_SEGMENTATION_TYPE, TAG_SEGMENTED_PROPERTY_CATEGORY_SEQ,
     TAG_SEGMENTED_PROPERTY_TYPE_SEQ, TAG_SEGMENTS_OVERLAP, TAG_SLICE_THICKNESS,
-    TAG_SOURCE_IMAGE_SEQUENCE, TAG_SPACING_BETWEEN_SLICES, invalid, low_bit_mask, positive_finite,
-    validate_representable_segmentation_type,
+    TAG_SOURCE_IMAGE_SEQUENCE, TAG_SPACING_BETWEEN_SLICES, TAG_TRACKING_ID, TAG_TRACKING_UID,
+    invalid, low_bit_mask, positive_finite, validate_representable_segmentation_type,
 };
 use crate::derivedio as dio;
 use crate::fmath;
@@ -362,6 +362,8 @@ fn read_segments(obj: &Object) -> Result<Vec<Segment>, Error> {
                 TAG_SEGMENTED_PROPERTY_CATEGORY_SEQ,
             ),
             segmented_property_type: read_code_sequence(item, TAG_SEGMENTED_PROPERTY_TYPE_SEQ),
+            tracking_id: dio::clean_string(item, TAG_TRACKING_ID),
+            tracking_uid: dio::clean_string(item, TAG_TRACKING_UID),
         };
         if let Some(values) = dio::ints(Some(item), TAG_RECOMMENDED_DISPLAY_CIELAB_VALUE)
             && values.len() >= 3

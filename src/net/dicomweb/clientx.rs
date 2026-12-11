@@ -313,6 +313,17 @@ impl Client {
         self.search_at_response(ctx, &url)
             .map(|(datasets, _)| datasets)
     }
+    pub fn search_page_at(&self, ctx: &Ctx, url: &Url) -> Result<SearchPage, ClientError> {
+        self.validate_metadata_response_options()?;
+        let (datasets, resp) = self.search_at_response(ctx, url)?;
+        let warnings = resp.header.values("Warning").to_vec();
+        Ok(SearchPage {
+            datasets: datasets.unwrap_or_default(),
+            offset: 0,
+            more_results: search_warns_more_results(&warnings),
+            warnings,
+        })
+    }
     pub fn search_all_series(
         &self,
         ctx: &Ctx,
@@ -1271,6 +1282,21 @@ fn store_payload_index(err: &ClientError) -> Option<usize> {
         _ => None,
     }
 }
+impl Client {
+    fn bearer_challenged(&self, err: &Option<ClientError>) -> bool {
+        let challenged = matches!(
+            err,
+            Some(ClientError::Web(web))
+                if web.kind == ErrorKind::AuthStatus && web.status_code == 401
+        );
+        challenged
+            && self
+                .options
+                .bearer_token_source
+                .as_ref()
+                .is_some_and(|source| source.can_invalidate())
+    }
+}
 struct StoreBatchUpload<'c, 'h> {
     client: &'c Client,
     limits: StoreBatchLimits,
@@ -1304,7 +1330,14 @@ impl StoreBatchUpload<'_, '_> {
             if let Some(e) = context_error(ctx) {
                 return Err(e);
             }
-            let (result, err) = self.client.store_instances(ctx, &mut instances[start..end]);
+            let (mut result, mut err) =
+                self.client.store_instances(ctx, &mut instances[start..end]);
+            if ctx.err().is_none()
+                && self.client.bearer_challenged(&err)
+                && store_instances_replayable(&instances[start..end])
+            {
+                (result, err) = self.client.store_instances(ctx, &mut instances[start..end]);
+            }
             let requested = &instances[start..end];
             if ctx.err().is_none()
                 && let Some(index) = err.as_ref().and_then(store_payload_index)

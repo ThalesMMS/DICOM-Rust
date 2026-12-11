@@ -190,7 +190,7 @@ fn precise_date_time(b: &[u8]) -> bool {
         _ => false,
     }
 }
-fn check_json(ctx: &Ctx, raw: &[u8]) -> Result<(), Error> {
+pub(super) fn check_json(ctx: &Ctx, raw: &[u8]) -> Result<(), Error> {
     if std::str::from_utf8(raw).is_err() {
         return Err(Error::Response);
     }

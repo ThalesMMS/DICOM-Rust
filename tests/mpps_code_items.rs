@@ -1,3 +1,4 @@
+#![cfg(feature = "net")]
 use dicom_rust::mpps::{
     self, Code, CreateAttributes, DIMSE_STATUS_INVALID_ATTRIBUTE_VALUE,
     DIMSE_STATUS_MISSING_ATTRIBUTE, DIMSE_STATUS_MISSING_ATTRIBUTE_VALUE, ScheduledStep,

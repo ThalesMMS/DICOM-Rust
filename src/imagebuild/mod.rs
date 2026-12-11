@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 mod capture;
+#[cfg(feature = "render")]
+mod overlay;
 mod stream;
 use crate::dcmtime::ZonedTime;
 use crate::deid::trim_space;
@@ -13,6 +15,11 @@ pub use capture::{
     CaptureImage, CaptureKind, FrameProducer, MULTI_FRAME_TRUE_COLOR_SECONDARY_CAPTURE_STORAGE,
     RgbCineSource, SecondaryCaptureRgbCineOptions, SecondaryCaptureRgbOptions,
     build_secondary_capture_rgb, build_secondary_capture_rgb_cine,
+};
+#[cfg(feature = "render")]
+pub use overlay::{
+    MAX_OVERLAY_SLICES, OverlayBase, OverlayBuilder, OverlayOptions, OverlaySource, PALETTE,
+    build_overlay_series, segment_colour,
 };
 pub use stream::{Emit, SeriesWriteResult, SliceSource, StreamOptions, write_series};
 pub const ERR_INVALID: &str = "dicom/imagebuild: invalid image";

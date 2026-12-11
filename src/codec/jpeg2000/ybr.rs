@@ -54,10 +54,20 @@ impl Ybr {
                 ));
             }
         }
-        for tile in 0..stream.num_tiles() {
-            if stream.coding_for_tile(tile, 0).mct {
+        let tiles = stream.num_tiles();
+        let mut own = 0i64;
+        for (_, cod) in stream
+            .tile_coding
+            .iter()
+            .filter(|(tile, _)| (0..tiles).contains(*tile))
+        {
+            if cod.mct {
                 return refuse("YCbCr with a multi-component transform".to_string());
             }
+            own = own.saturating_add(1);
+        }
+        if own < tiles && stream.coding.mct {
+            return refuse("YCbCr with a multi-component transform".to_string());
         }
         Ok(())
     }
