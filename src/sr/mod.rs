@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 pub mod breast_imaging;
 pub mod code_value;
+pub mod content;
 pub mod coverage;
 pub mod dose_report;
 pub mod error;

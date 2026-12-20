@@ -23,15 +23,16 @@ Contents
   11. HTJ2K CxtVLC codebook (ISO/IEC 15444-15) [Apache-2.0 AND BSD-2-Clause; notice required]
   12. Brotli static dictionary and word transforms (RFC 7932) [MIT; notice required]
   13. 3D Slicer volume rendering presets CT-Chest-Contrast-Enhanced, CT-Coronary-Arteries-3 and CT-Muscle [LicenseRef-3D-Slicer-1.0; notice required]
-  14. DICOM Standard content (PS3.3, PS3.4, PS3.6, PS3.14, PS3.15, PS3.16) [NEMA copyright; implementation needs no licence; notice courtesy]
-  15. SNOMED CT concepts published in DICOM PS3.16 (SNOMED CT - DICOM subset) [SNOMED CT - DICOM agreement (use in DICOM-conformant applications without further licence or fee); notice required]
-  16. LOINC codes published in DICOM PS3.16 [LOINC Copyright Notice and License (no fee); notice required]
-  17. UCUM unit codes published in DICOM PS3.16 [UCUM License 1.1 (no fee); notice required]
-  18. UMLS concept identifiers published in DICOM PS3.16 [UMLS Metathesaurus License (as published in DICOM PS3.16); notice courtesy]
-  19. Other coding schemes referenced by DICOM PS3.16 [various, as published in DICOM PS3.16; notice courtesy]
-  20. Published test vectors [facts / public domain (FIPS); notice none]
-  21. Normative tables of image and compression standards [standards (facts needed for interoperability); notice none]
-  22. Synthetic test data of the integration tests [same as the package; notice none]
+  14. X11 misc-fixed bitmap font [Public domain; notice courtesy]
+  15. DICOM Standard content (PS3.3, PS3.4, PS3.6, PS3.14, PS3.15, PS3.16) [NEMA copyright; implementation needs no licence; notice courtesy]
+  16. SNOMED CT concepts published in DICOM PS3.16 (SNOMED CT - DICOM subset) [SNOMED CT - DICOM agreement (use in DICOM-conformant applications without further licence or fee); notice required]
+  17. LOINC codes published in DICOM PS3.16 [LOINC Copyright Notice and License (no fee); notice required]
+  18. UCUM unit codes published in DICOM PS3.16 [UCUM License 1.1 (no fee); notice required]
+  19. UMLS concept identifiers published in DICOM PS3.16 [UMLS Metathesaurus License (as published in DICOM PS3.16); notice courtesy]
+  20. Other coding schemes referenced by DICOM PS3.16 [various, as published in DICOM PS3.16; notice courtesy]
+  21. Published test vectors [facts / public domain (FIPS); notice none]
+  22. Normative tables of image and compression standards [standards (facts needed for interoperability); notice none]
+  23. Synthetic test data of the integration tests [same as the package; notice none]
 
 ==============================================================================
 1. Go standard library and Go sub-repositories (translated algorithms)
@@ -393,7 +394,21 @@ agency, and that clinical applications are neither recommended nor advised.
 Licence and notice texts: [Slicer-License-1.0.txt]
 
 ==============================================================================
-14. DICOM Standard content (PS3.3, PS3.4, PS3.6, PS3.14, PS3.15, PS3.16)
+14. X11 misc-fixed bitmap font
+==============================================================================
+
+Source: X11 misc-fixed
+Location: https://www.cl.cam.ac.uk/~mgk25/ucs-fonts.html
+Revision: 7x13
+Licence: Public domain
+Notice: courtesy
+Files in this package:
+  src/fixed_font.rs
+
+Print annotations use the 7x13 glyphs from the X11 misc-fixed bitmap font.
+
+==============================================================================
+15. DICOM Standard content (PS3.3, PS3.4, PS3.6, PS3.14, PS3.15, PS3.16)
 ==============================================================================
 
 Source: DICOM Standard, NEMA (DocBook part03, part04, part06, part15, part16)
@@ -410,6 +425,7 @@ Files in this package:
   src/object/transfer_tables.rs
   src/multiframe/bodyparts.rs
   src/display/gsdf.rs
+  src/display/standard_palette.rs
 
 Copyright NEMA. DICOM is the registered trademark of the National Electrical
 Manufacturers Association for its Standards publications relating to digital
@@ -417,12 +433,13 @@ communications of medical information.
 
 UID registry, IOD module tables, SR templates, Context Groups and the DICOM
 Controlled Terminology, de-identification profiles, transfer syntaxes,
-body-part mappings and the Grayscale Standard Display Function constants are
-taken from the DICOM Standard. No licence or fee is required to implement the
-Standard; attribution and the trademark statement are recommended.
+body-part mappings, standard color palettes and the Grayscale Standard Display
+Function constants are taken from the DICOM Standard. No licence or fee is
+required to implement the Standard; attribution and the trademark statement
+are recommended.
 
 ==============================================================================
-15. SNOMED CT concepts published in DICOM PS3.16 (SNOMED CT - DICOM subset)
+16. SNOMED CT concepts published in DICOM PS3.16 (SNOMED CT - DICOM subset)
 ==============================================================================
 
 Source: SNOMED CT International Edition as incorporated in DICOM PS3.16 2026d
@@ -456,7 +473,7 @@ CT licensing. Veterinary concepts from the VetSCT extension are included in
 PS3.16 by permission of the Veterinary Terminology Services Laboratory.
 
 ==============================================================================
-16. LOINC codes published in DICOM PS3.16
+17. LOINC codes published in DICOM PS3.16
 ==============================================================================
 
 Source: LOINC (Logical Observation Identifiers Names and Codes) as referenced
@@ -485,7 +502,7 @@ with one of LOINC's display names.
 Licence and notice texts: [LOINC-notice.txt]
 
 ==============================================================================
-17. UCUM unit codes published in DICOM PS3.16
+18. UCUM unit codes published in DICOM PS3.16
 ==============================================================================
 
 Source: Unified Code for Units of Measure
@@ -505,7 +522,7 @@ copyright notice, a reference to the licence and to its warranty disclaimer.
 Licence and notice texts: [UCUM-notice.txt]
 
 ==============================================================================
-18. UMLS concept identifiers published in DICOM PS3.16
+19. UMLS concept identifiers published in DICOM PS3.16
 ==============================================================================
 
 Source: UMLS Metathesaurus concept unique identifiers (CUIs), National Library
@@ -529,7 +546,7 @@ UMLS is a registered trademark of the National Library of Medicine.
 Standard, not from a Metathesaurus release.
 
 ==============================================================================
-19. Other coding schemes referenced by DICOM PS3.16
+20. Other coding schemes referenced by DICOM PS3.16
 ==============================================================================
 
 Source: ISO/IEEE 11073-10101 (MDC, 1330 codes), IBSI (147), RadLex (83), FMA
@@ -553,7 +570,7 @@ Codes and Code Meanings of these schemes appear only as DICOM PS3.16 publishes
 them in its Context Groups and templates.
 
 ==============================================================================
-20. Published test vectors
+21. Published test vectors
 ==============================================================================
 
 Source: FIPS 180 (SHA-1), the RIPEMD-160 authors' test values, RFC 4231 test
@@ -570,7 +587,7 @@ Files in this package:
 Short known-answer values in unit tests; no notice is required.
 
 ==============================================================================
-21. Normative tables of image and compression standards
+22. Normative tables of image and compression standards
 ==============================================================================
 
 Source: ITU-T T.81 (JPEG), T.87 (JPEG-LS), ISO/IEC 15444-1/-2/-15 (JPEG 2000,
@@ -590,7 +607,7 @@ standards, written from the standards. 'Adobe RGB (1998)' is a trademark of
 Adobe; the profile written by icc::build is described as compatible with it.
 
 ==============================================================================
-22. Synthetic test data of the integration tests
+23. Synthetic test data of the integration tests
 ==============================================================================
 
 Source: Made for this package: reference cases (synthetic data sets, frames,

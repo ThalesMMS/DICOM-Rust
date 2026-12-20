@@ -63,7 +63,7 @@ impl PartialEq<str> for RecordType {
         self.0 == other
     }
 }
-pub(crate) fn record_type_for_sop_class(sop_class_uid: &str) -> Option<RecordType> {
+pub fn record_type_for_sop_class(sop_class_uid: &str) -> Option<RecordType> {
     let entry = uid::by_uid(sop_class_uid)?;
     if entry.typ != Type::SOP_CLASS {
         return None;

@@ -88,18 +88,36 @@ impl StoredSampleReader {
     pub fn signed(&self) -> bool {
         self.sign_bit != 0
     }
-    pub(crate) fn values16(&self, data: &[[u8; 2]], out: &mut [i32]) {
-        debug_assert_eq!(self.width, 2);
+    #[inline]
+    pub(super) fn map_small<T>(&self, data: &[u8], out: &mut [T], map: impl Fn(i32) -> T) {
+        debug_assert!(matches!(self.width, 1 | 2));
         let (shift, mask, sign) = (self.shift, self.mask as u32, self.sign_bit as u32);
-        let field =
-            |word: u16| ((((u32::from(word)) >> shift) & mask) ^ sign).wrapping_sub(sign) as i32;
-        if self.big_endian {
-            for (o, b) in out.iter_mut().zip(data) {
-                *o = field(u16::from_be_bytes(*b));
+        let field = |word: u32| (((word >> shift) & mask) ^ sign).wrapping_sub(sign) as i32;
+        if self.width == 1 {
+            for (o, &byte) in out.iter_mut().zip(data) {
+                *o = map(field(u32::from(byte)));
+            }
+            return;
+        }
+        let words = data.as_chunks::<2>().0;
+        let read = |bytes| {
+            if self.big_endian {
+                u16::from_be_bytes(bytes)
+            } else {
+                u16::from_le_bytes(bytes)
+            }
+        };
+        if mask == 0xffff && sign != 0 {
+            for (o, &bytes) in out.iter_mut().zip(words) {
+                *o = map(i32::from(read(bytes) as i16));
+            }
+        } else if mask == 0xffff {
+            for (o, &bytes) in out.iter_mut().zip(words) {
+                *o = map(i32::from(read(bytes)));
             }
         } else {
-            for (o, b) in out.iter_mut().zip(data) {
-                *o = field(u16::from_le_bytes(*b));
+            for (o, &bytes) in out.iter_mut().zip(words) {
+                *o = map(field(u32::from(read(bytes))));
             }
         }
     }

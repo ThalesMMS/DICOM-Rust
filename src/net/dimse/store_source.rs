@@ -217,13 +217,13 @@ fn descriptor_from_file(
     let Some(file) = file else {
         return Err(invalid_source());
     };
-    let class = match file.dataset.get_uid(TAG_SOP_CLASS_UID) {
+    let class = match file.dataset.bounded_uid(TAG_SOP_CLASS_UID) {
         Some(u) if !trim_unicode_space(&u).is_empty() => u,
         _ => {
             return Err(object_sentinel(object::Kind::MissingSopClassUid));
         }
     };
-    let instance = match file.dataset.get_uid(TAG_SOP_INSTANCE_UID) {
+    let instance = match file.dataset.bounded_uid(TAG_SOP_INSTANCE_UID) {
         Some(u) if !trim_unicode_space(&u).is_empty() => u,
         _ => {
             return Err(object_sentinel(object::Kind::MissingSopInstanceUid));

@@ -256,6 +256,31 @@ pub fn read(root: Option<&Object>) -> Result<Calibration, Error> {
     }
     Ok(out)
 }
+pub fn preview_regions(root: &Object, frame: Option<usize>) -> Vec<Region> {
+    let mut items = vec![];
+    if let Some(i) = frame {
+        if let Some(group) = derivedio::sequence(root, TAG_PER_FRAME_FUNCTIONAL_GROUPS).get(i) {
+            items = recursive_region_items(group, 0);
+        }
+        if items.is_empty()
+            && let Some(group) = derivedio::sequence(root, TAG_SHARED_FUNCTIONAL_GROUPS).first()
+        {
+            items = recursive_region_items(group, 0);
+        }
+    }
+    if items.is_empty() {
+        items = derivedio::sequence(root, TAG_US_REGIONS);
+    }
+    items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            let mut region = read_region_items(std::slice::from_ref(item)).ok()?.pop()?;
+            region.index = index as i64;
+            Some(region)
+        })
+        .collect()
+}
 fn recursive_region_items(obj: &Object, depth: i64) -> Vec<Object> {
     if depth > 4 {
         return Vec::new();
@@ -319,7 +344,10 @@ fn read_region_items(items: &[Object]) -> Result<Vec<Region>, String> {
                 "region {index} has invalid bounds ({min_x},{min_y})-({max_x},{max_y})"
             ));
         }
-        if delta_x == 0.0 || delta_y == 0.0 {
+        let time_only = spatial == i64::from(SPATIAL_WAVEFORM)
+            && units_x == i64::from(PhysicalUnit::SECOND.0)
+            && units_y == i64::from(PhysicalUnit::NONE.0);
+        if delta_x == 0.0 || (delta_y == 0.0 && !time_only) {
             return Err(format!("region {index} has invalid physical deltas"));
         }
         let reference_x = required_int(item, TAG_REFERENCE_X).unwrap_or(0);

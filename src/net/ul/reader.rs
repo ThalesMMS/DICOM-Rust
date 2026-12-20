@@ -66,17 +66,66 @@ pub fn read_pdu_with_association_limit<R: ByteRead + ?Sized>(
     }
     let mut header = [0u8; PDU_HEADER_SIZE as usize];
     read_full(r, &mut header).map_err(|e| e.prefixed("dicom ul: read PDU header"))?;
-    let [pdu_type, _, l0, l1, l2, l3] = header;
-    let length = u32::from_be_bytes([l0, l1, l2, l3]);
+    let pdu_type = header[0];
+    let length = validated_body_length(header, max_pdu_length, max_association_pdu)?;
+    let data =
+        read_pdu_body(r, length as usize).map_err(|e| e.prefixed("dicom ul: read PDU body"))?;
+    parse_pdu_body(pdu_type, &data)
+}
+pub fn validated_body_length(
+    header: [u8; 6],
+    max_pdu_length: u32,
+    max_association_pdu: u32,
+) -> Result<u32> {
+    let [kind, _, a, b, c, d] = header;
+    let length = u32::from_be_bytes([a, b, c, d]);
     validate_read_pdu_length(
-        pdu_type,
+        kind,
         length,
         max_pdu_length,
         resolve_max_association_pdu(max_association_pdu),
     )?;
-    let data =
-        read_pdu_body(r, length as usize).map_err(|e| e.prefixed("dicom ul: read PDU body"))?;
-    parse_pdu_body(pdu_type, &data)
+    Ok(length)
+}
+pub fn receive_exact(
+    mut remaining: usize,
+    mut receive: impl FnMut(usize) -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while remaining > 0 {
+        let chunk = receive(remaining)?;
+        if chunk.is_empty() {
+            return Err(Error::unexpected_eof());
+        }
+        remaining = remaining
+            .checked_sub(chunk.len())
+            .ok_or_else(|| Error::wrap(Kind::InvalidPduSize, "transport returned excess data"))?;
+        if bytes.is_empty() {
+            bytes = chunk;
+        } else {
+            bytes.extend_from_slice(&chunk);
+        }
+    }
+    Ok(bytes)
+}
+pub fn receive_message_pdu(
+    max_pdu: u32,
+    mut receive: impl FnMut(usize) -> Result<Vec<u8>>,
+) -> Result<Pdu> {
+    for _ in 0..64 {
+        let header: [u8; 6] = receive_exact(6, &mut receive)?
+            .try_into()
+            .map_err(|_| Error::unexpected_eof())?;
+        let length = validated_body_length(header, max_pdu, DEFAULT_MAX_ASSOCIATION_PDU)?;
+        if header[0] == PDU_DATA_TF && length == 0 {
+            continue;
+        }
+        return parse_pdu_body(header[0], &receive_exact(length as usize, &mut receive)?);
+    }
+    Err(Error::wrap(
+        Kind::InvalidPduField,
+        "too many empty transport envelopes",
+    ))
 }
 fn read_pdu_body<R: ByteRead + ?Sized>(r: &mut R, length: usize) -> Result<Vec<u8>> {
     let mut data: Vec<u8> = Vec::with_capacity(length.min(PDU_READ_GROWTH));
@@ -306,7 +355,8 @@ fn read_item<'a>(r: &mut Cursor<'a>) -> Result<(u8, &'a [u8])> {
                 "item type 0x{item_type:02x} length {length} exceeds remaining {}",
                 r.len()
             ),
-        ));
+        )
+        .also(Kind::InvalidPduField));
     }
     Ok((item_type, r.take(length)))
 }
@@ -493,7 +543,8 @@ fn read_user_information(data: &[u8]) -> Result<Vec<UserItem>> {
                 return Err(Error::wrap(
                     Kind::InvalidUserItem,
                     format!("duplicate user information sub-item 0x{item_type:02X}"),
-                ));
+                )
+                .also(Kind::DuplicateUserItem));
             }
             *seen = true;
         }
@@ -659,6 +710,21 @@ fn read_user_identity(data: &[u8]) -> Result<UserIdentityItem> {
     })
 }
 fn read_pdata_tf(data: &[u8]) -> Result<PDataTf> {
+    let mut values = Vec::new();
+    visit_pdata(data, |pc, command, last, bytes| {
+        values.push(PDataValue {
+            presentation_context_id: pc,
+            is_command: command,
+            is_last: last,
+            data: bytes.to_vec(),
+        });
+    })?;
+    Ok(PDataTf { values })
+}
+pub fn visit_pdata<'a>(
+    data: &'a [u8],
+    mut visit: impl FnMut(u8, bool, bool, &'a [u8]),
+) -> Result<()> {
     if data.is_empty() {
         return Err(Error::wrap(
             Kind::InvalidPduField,
@@ -666,7 +732,6 @@ fn read_pdata_tf(data: &[u8]) -> Result<PDataTf> {
         ));
     }
     let mut r = Cursor::new(data);
-    let mut values = Vec::new();
     while r.len() > 0 {
         let available = r.len();
         let short = || {
@@ -703,14 +768,14 @@ fn read_pdata_tf(data: &[u8]) -> Result<PDataTf> {
         if !valid_peer_presentation_context_id(pc_id) {
             return Err(Error::wrap(Kind::InvalidPcid, pc_id));
         }
-        values.push(PDataValue {
-            presentation_context_id: pc_id,
-            is_command: flags & 0x01 != 0,
-            is_last: flags & 0x02 != 0,
-            data: r.take((item_length as usize).saturating_sub(2)).to_vec(),
-        });
+        visit(
+            pc_id,
+            flags & 1 != 0,
+            flags & 2 != 0,
+            r.take((item_length as usize).saturating_sub(2)),
+        );
     }
-    Ok(PDataTf { values })
+    Ok(())
 }
 fn read_abort_rq(data: &[u8]) -> Result<AbortRq> {
     let &[_, _, source, reason] = data else {

@@ -15,7 +15,7 @@ use super::urlrules::{self, Url, Values};
 use crate::dicomjson::Dataset;
 use crate::dicomjson::jsonwire::JAny;
 use crate::net::ul::{Ctx, Nanos};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 pub type PartHandler<'h> = &'h mut dyn FnMut(PartStream) -> Result<(), ClientError>;
@@ -69,10 +69,13 @@ pub struct SearchPager {
 pub(crate) fn search_warns_more_results(warnings: &[String]) -> bool {
     warnings.iter().any(|warning| {
         let warning = trim_space(warning);
-        if !warning.starts_with("299") {
+        if !warning.starts_with("299 ") && !warning.starts_with("299\t") {
             return false;
         }
-        let text = to_lower(warning);
+        let Some((_, message)) = warning[3..].trim_start().split_once([' ', '\t']) else {
+            return false;
+        };
+        let text = to_lower(message);
         text.contains("additional result") || text.contains("exceed") || text.contains("truncat")
     })
 }
@@ -356,6 +359,7 @@ const WADO_URI_POLICY: MediaPolicy = MediaPolicy {
     single: &["application/dicom"],
     parts: &[],
 };
+static LEGACY_ORIGINAL: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 pub fn normalize_wado_uri_path(value: &str) -> Result<String, crate::MessageError> {
     if value.contains(['\\', '?', '#', ':', '%']) || value.chars().any(char::is_control) {
         return Err("WADO-URI path must be a relative HTTP service path".into());
@@ -406,21 +410,74 @@ impl Client {
         instance: &InstanceRef,
         handle: Option<PartHandler>,
     ) -> Result<(), ClientError> {
+        self.retrieve_wado_uri_instance_stream_with_syntax(ctx, instance, "", handle)
+    }
+    pub fn retrieve_wado_uri_instance_stream_with_syntax(
+        &self,
+        ctx: &Ctx,
+        instance: &InstanceRef,
+        syntax: &str,
+        handle: Option<PartHandler>,
+    ) -> Result<(), ClientError> {
+        self.retrieve_wado_uri_observed(ctx, instance, syntax, false, &mut |_| {}, handle)
+    }
+    pub fn retrieve_wado_uri_observed(
+        &self,
+        ctx: &Ctx,
+        instance: &InstanceRef,
+        syntax: &str,
+        legacy_for_batch: bool,
+        fallback_status: &mut dyn FnMut(i64),
+        handle: Option<PartHandler>,
+    ) -> Result<(), ClientError> {
         let Some(handle) = handle else {
             return Err(ClientError::Other(
                 "WADO-URI stream handler is required".into(),
             ));
         };
-        let url = self.endpoint.wado_uri_instance_url(instance)?;
+        let mut url = self.endpoint.wado_uri_instance_url(instance)?;
+        let original = syntax == "*";
+        let mut fallback = None;
+        if original {
+            let service = format!("{}://{}{}", url.scheme, url.host, url.escaped_path());
+            let legacy = LEGACY_ORIGINAL
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(&service);
+            if !legacy && !legacy_for_batch {
+                let mut plain = url.clone();
+                plain.raw_query.push_str("&useOrig=true");
+                fallback = Some((service, plain));
+                url.raw_query.push_str("&transferSyntax=*");
+            }
+            url.raw_query.push_str("&useOrig=true");
+        } else if !syntax.is_empty() {
+            if !crate::object::is_valid_uid(syntax.as_bytes()) {
+                return Err(request_failure("invalid WADO-URI transfer syntax UID"));
+            }
+            url.raw_query.push_str("&transferSyntax=");
+            url.raw_query.push_str(syntax);
+        }
         self.limits()?;
         let options = RequestOptions {
             headers: Vec::new(),
             same_origin_redirect: true,
             ..RequestOptions::default()
         };
-        let mut http =
-            self.do_http_opts(ctx, "GET", &url, None, "", "application/dicom", &options)?;
-        let resp = response_from_http(&url.string(), &http);
+        let get =
+            |url: &Url| self.do_http_opts(ctx, "GET", url, None, "", "application/dicom", &options);
+        let mut http = get(&url)?;
+        let mut resp = response_from_http(&url.string(), &http);
+        let mut learned = None;
+        if matches!(resp.status_code, 400 | 404)
+            && let Some((service, plain)) = fallback
+        {
+            fallback_status(resp.status_code);
+            drop(http);
+            http = get(&plain)?;
+            resp = response_from_http(&plain.string(), &http);
+            learned = Some(service);
+        }
         if resp.status_code != 200 {
             return Err(status_error(&resp));
         }
@@ -433,7 +490,17 @@ impl Client {
         self.stream_object_parts(&resp, &mut http.body, &WADO_URI_POLICY, &mut |mut part| {
             part.content_location = String::new();
             handle(part)
-        })
+        })?;
+        if let Some(service) = learned {
+            let mut legacy = LEGACY_ORIGINAL.lock().unwrap_or_else(|e| e.into_inner());
+            if !legacy.contains(&service) {
+                if legacy.len() >= 128 {
+                    legacy.pop_front();
+                }
+                legacy.push_back(service);
+            }
+        }
+        Ok(())
     }
 }
 pub(super) const ACCEPT_BULK_DATA: &str = "multipart/related; type=\"application/octet-stream\"";

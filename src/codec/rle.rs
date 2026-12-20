@@ -342,7 +342,7 @@ fn group_frames(
     }
     Ok(split_at(fragments, &starts))
 }
-fn parse_header(fragment: &[u8]) -> Result<Vec<u32>, Error> {
+pub fn parse_header(fragment: &[u8]) -> Result<Vec<u32>, Error> {
     if fragment.len() < HEADER_LENGTH {
         return Err(Error::new(
             ErrorKind::InvalidHeader,

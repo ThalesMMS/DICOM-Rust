@@ -441,6 +441,42 @@ impl<'a> FrameReader<'a> {
             }
         };
         let frames = self.metadata.number_of_frames;
+        #[cfg(feature = "jpeg-xl")]
+        if transfer::is_jpeg_xl_transfer_syntax(&self.syntax.uid)
+            && fragments.len() as i64 != frames
+        {
+            if self.file.dataset.has(TAG_EXTENDED_OFFSET_TABLE)
+                || self.file.dataset.has(TAG_EXTENDED_OFFSET_TABLE_LENGTHS)
+            {
+                return Err(layout(
+                    "split JPEG XL frames cannot use an extended offset table",
+                ));
+            }
+            let ranges = crate::codec::jpegxl::dicom::frame_ranges(basic, &fragments, frames)
+                .map_err(|err| layout(err.to_string()))?;
+            let frames = ranges
+                .into_iter()
+                .map(|range| {
+                    let length = fragments
+                        .get(range.clone())?
+                        .iter()
+                        .try_fold(0usize, |n, part| n.checked_add(part.len()))?;
+                    Some(PlannedFrame {
+                        start: range.start,
+                        end: range.end,
+                        length,
+                    })
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(layout_bare)?;
+            return Ok((
+                Encoded::Planned {
+                    items: fragments,
+                    frames,
+                },
+                deferred,
+            ));
+        }
         if matches!(
             transfer::normalize_uid(&self.syntax.uid),
             "1.2.840.10008.1.2.4.92" | "1.2.840.10008.1.2.4.93"
@@ -1034,6 +1070,7 @@ fn decode_file_frames(
             &file.dataset,
             file.dataset.value_big_endian(),
             &p.metadata,
+            None,
         )?;
         return Ok((p.metadata.clone(), frames));
     }
@@ -1104,7 +1141,7 @@ pub fn decode_file_frame(
             }
         }
     }
-    let (metadata, frames, index) = if p.special {
+    let (metadata, frames, selected) = if p.special {
         let (metadata, frames) = decode_file_frames(file, &p, registry)?;
         (metadata, frames, index)
     } else {
@@ -1113,17 +1150,16 @@ pub fn decode_file_frame(
             &file.dataset,
             file.dataset.value_big_endian(),
             &p.metadata,
+            Some(index as usize),
         )?;
-        let frame = frames.into_iter().nth(index as usize);
-        (p.metadata.clone(), frame.into_iter().collect(), 0)
+        (p.metadata, frames, 0)
     };
-    if index < 0 || index as usize >= frames.len() {
-        return Err(file_frame_index_error(index, frames.len() as i64));
-    }
+    let len = frames.len() as i64;
     let frame = frames
-        .get(index as usize)
-        .ok_or_else(|| file_frame_index_error(index, frames.len() as i64))?;
-    Ok((metadata, frame.clone(), p.special))
+        .into_iter()
+        .nth(selected as usize)
+        .ok_or_else(|| file_frame_index_error(index, len))?;
+    Ok((metadata, frame, p.special))
 }
 pub struct FrameSource {
     file: File,

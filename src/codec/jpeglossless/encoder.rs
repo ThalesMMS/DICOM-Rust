@@ -31,7 +31,58 @@ impl Encoder {
         self.uid
     }
     pub fn encode_frame(&self, frame: &[u8], metadata: &Metadata) -> Result<Vec<u8>, Error> {
+        self.encode_with_parameters(frame, metadata, 0, 0)
+    }
+    pub fn encode_samples(
+        &self,
+        samples: &[u16],
+        metadata: &Metadata,
+        point_transform: i64,
+        restart_rows: i64,
+    ) -> Result<Vec<u8>, Error> {
         validate_encoder_metadata(metadata)?;
+        let expected = u64::from(metadata.rows)
+            * u64::from(metadata.columns)
+            * u64::from(metadata.samples_per_pixel);
+        if samples.len() as u64 != expected {
+            return Err(Error::new(ErrorKind::PixelDataSizeMismatch, "sample count"));
+        }
+        if metadata.pixel_representation != 0 {
+            return Err(Error::encoder_metadata("PixelRepresentation"));
+        }
+        if samples
+            .iter()
+            .any(|&v| u32::from(v) >= 1u32 << metadata.bits_stored)
+        {
+            return Err(Error::new(
+                ErrorKind::PixelDataSizeMismatch,
+                format_args!("sample exceeds the {}-bit range", metadata.bits_stored),
+            ));
+        }
+        let bytes: Vec<u8> = if metadata.bits_allocated == 8 {
+            samples.iter().map(|&v| v as u8).collect()
+        } else {
+            samples.iter().flat_map(|v| v.to_le_bytes()).collect()
+        };
+        self.encode_with_parameters(&bytes, metadata, point_transform, restart_rows)
+    }
+    pub fn encode_with_parameters(
+        &self,
+        frame: &[u8],
+        metadata: &Metadata,
+        point_transform: i64,
+        restart_rows: i64,
+    ) -> Result<Vec<u8>, Error> {
+        validate_encoder_metadata(metadata)?;
+        if !(0..i64::from(metadata.bits_stored)).contains(&point_transform) {
+            return Err(Error::encoder_metadata("point transform"));
+        }
+        let interval = u16::try_from(restart_rows)
+            .ok()
+            .and_then(|n| n.checked_mul(metadata.columns))
+            .ok_or_else(|| Error::encoder_metadata("DRI restart interval"))?;
+        let restart_rows = restart_rows as usize;
+        let shift = point_transform as u32;
         let width = metadata.columns as usize;
         let height = metadata.rows as usize;
         let components = metadata.samples_per_pixel as usize;
@@ -47,7 +98,7 @@ impl Encoder {
         let precision = metadata.bits_stored as u32;
         let mask = (1i32 << precision) - 1;
         let predictor = self.selection_value as usize;
-        let default_prediction = 1i32 << (precision - 1);
+        let default_prediction = 1i32 << (precision - shift - 1);
         let mut differences: Vec<Vec<u32>> = Vec::with_capacity(components);
         let mut frequencies = vec![[0usize; 17]; components];
         for (c, frequency) in frequencies.iter_mut().enumerate() {
@@ -59,9 +110,10 @@ impl Encoder {
             };
             let mut above_first = 0i32;
             for y in 0..height {
+                let first_row = y == 0 || (restart_rows != 0 && y.is_multiple_of(restart_rows));
                 let (mut left, mut above_left) = (0i32, 0i32);
                 if predictor == 1 {
-                    left = if y != 0 {
+                    left = if !first_row {
                         above_first
                     } else {
                         default_prediction
@@ -74,7 +126,7 @@ impl Encoder {
                     } else {
                         frame[offset] as i32
                     };
-                    value &= mask;
+                    value = (value & mask) >> shift;
                     let above = if predictor != 1 {
                         above_row[x]
                     } else {
@@ -82,9 +134,9 @@ impl Encoder {
                     };
                     let mut prediction = left;
                     if predictor != 1 {
-                        prediction = if y == 0 && x == 0 {
+                        prediction = if first_row && x == 0 {
                             default_prediction
-                        } else if y == 0 {
+                        } else if first_row {
                             left
                         } else if x == 0 {
                             above
@@ -131,11 +183,14 @@ impl Encoder {
             dht.extend_from_slice(&table.symbols);
         }
         append_segment(&mut out, 0xc4, &dht);
+        if interval != 0 {
+            append_segment(&mut out, 0xdd, &interval.to_be_bytes());
+        }
         let mut sos = vec![components as u8];
         for c in 0..components {
             sos.extend_from_slice(&[(c + 1) as u8, (c << 4) as u8]);
         }
-        sos.extend_from_slice(&[predictor as u8, 0, 0]);
+        sos.extend_from_slice(&[predictor as u8, 0, shift as u8]);
         append_segment(&mut out, 0xda, &sos);
         let codes: Vec<HuffmanCodes> = tables.iter().map(HuffmanSpec::codes).collect();
         let mut writer = EntropyWriter {
@@ -144,6 +199,11 @@ impl Encoder {
             count: 0,
         };
         for i in 0..width * height {
+            if interval != 0 && i > 0 && i.is_multiple_of(usize::from(interval)) {
+                writer.align();
+                let rst = ((i / usize::from(interval) - 1) % 8) as u8;
+                writer.out.extend_from_slice(&[0xff, 0xd0 + rst]);
+            }
             for (diffs, codes) in differences.iter().zip(&codes) {
                 let packed = diffs[i];
                 let difference = packed as u16 as i16 as i32;
@@ -360,11 +420,62 @@ impl EntropyWriter {
             self.count -= 8;
         }
     }
-    fn flush(mut self) -> Vec<u8> {
+    fn align(&mut self) {
         if self.count > 0 {
             let fill = 8 - self.count;
             self.write((1 << fill) - 1, fill);
         }
+    }
+    fn flush(mut self) -> Vec<u8> {
+        self.align();
         self.out
+    }
+}
+#[cfg(test)]
+mod reference {
+    use super::*;
+    #[test]
+    fn skewed_frequencies_preserve_the_unused_all_ones_code() {
+        let frequencies = std::array::from_fn(|i| 1usize << i);
+        let spec = optimal_huffman_spec(&frequencies);
+        let mut values = spec.symbols.clone();
+        values.sort();
+        assert_eq!(values, (0..=16).collect::<Vec<_>>());
+        let h = spec.codes();
+        let mut space = 65536u32;
+        for i in 0..=16 {
+            let n = h.length[i];
+            assert!((1..=16).contains(&n));
+            assert_ne!(h.code[i], (1 << n) - 1);
+            space -= 1 << (16 - n);
+        }
+        assert!(space > 0);
+        assert_eq!(difference_category(-32768), 16);
+        assert_eq!(difference_category(3), 2);
+        let m = Metadata {
+            rows: 64,
+            columns: 64,
+            samples_per_pixel: 1,
+            bits_stored: 16,
+            bits_allocated: 16,
+            high_bit: 15,
+            number_of_frames: 1,
+            photometric_interpretation: "MONOCHROME2".into(),
+            ..Default::default()
+        };
+        let noise = (0..4096u32)
+            .map(|i| i.wrapping_mul(0x257a4d23) as u16)
+            .collect::<Vec<_>>();
+        for samples in [vec![32767; 4096], noise] {
+            let data = Encoder::sv1().encode_samples(&samples, &m, 0, 0).unwrap();
+            let decoded = super::super::decode_frames(&[&data], &m, Default::default()).unwrap();
+            assert_eq!(
+                decoded.data[0],
+                samples
+                    .iter()
+                    .flat_map(|p| p.to_le_bytes())
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 }

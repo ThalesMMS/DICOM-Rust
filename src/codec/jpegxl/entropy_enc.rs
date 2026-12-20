@@ -210,10 +210,10 @@ impl EntropyEncoder {
             self.reverse.push(rev);
         }
     }
-    pub(crate) fn write_header(&self, w: &mut BitWriter) {
+    pub(crate) fn write_header(&self, w: &mut BitWriter) -> Result<(), super::Error> {
         w.bool(false);
         if self.context_map.len() > 1 {
-            write_context_map(w, &self.context_map, self.clusters);
+            write_context_map(w, &self.context_map, self.clusters)?;
         }
         w.bool(false);
         w.write(2, u64::from(self.log_alpha - 5));
@@ -232,17 +232,41 @@ impl EntropyEncoder {
         for p in &self.plans {
             write_ans_distribution(w, p);
         }
+        Ok(())
     }
-    pub(crate) fn write_stream(&self, w: &mut BitWriter, tokens: &[TokenRef]) {
+    pub(crate) fn write_stream(
+        &self,
+        w: &mut BitWriter,
+        tokens: &[TokenRef],
+    ) -> Result<(), super::Error> {
         if tokens.is_empty() {
-            return;
+            return Ok(());
         }
+        self.write_ans(w, tokens)
+    }
+    pub(crate) fn write_ans(
+        &self,
+        w: &mut BitWriter,
+        tokens: &[TokenRef],
+    ) -> Result<(), super::Error> {
         let mut words = vec![-1i32; tokens.len()];
         let mut state: u32 = ANS_SIGNATURE;
         for (i, t) in tokens.iter().enumerate().rev() {
             let (tok, _, _) = ENC_CONFIG.encode(t.value);
-            let c = self.context_map[t.ctx] as usize;
-            let f = self.dists[c][tok as usize] as u32;
+            let c = usize::from(
+                *self
+                    .context_map
+                    .get(t.ctx)
+                    .ok_or_else(|| super::corrupt("ANS context"))?,
+            );
+            let f = self
+                .dists
+                .get(c)
+                .and_then(|dist| dist.get(tok as usize))
+                .copied()
+                .filter(|&n| n > 0)
+                .ok_or_else(|| super::corrupt("ANS symbol has zero frequency"))?
+                as u32;
             if u64::from(state) >= u64::from(f) << 20 {
                 words[i] = (state & 0xFFFF) as i32;
                 state >>= 16;
@@ -258,6 +282,7 @@ impl EntropyEncoder {
             let (_, nbits, extra) = ENC_CONFIG.encode(t.value);
             w.write(nbits, u64::from(extra));
         }
+        Ok(())
     }
 }
 fn reverse_slots(d: &[i32], log_alpha: u32) -> Vec<Vec<u16>> {
@@ -489,7 +514,11 @@ fn write_ans_distribution(w: &mut BitWriter, p: &AnsPlan) {
         );
     }
 }
-pub(crate) fn write_context_map(w: &mut BitWriter, m: &[u8], clusters: usize) {
+pub(crate) fn write_context_map(
+    w: &mut BitWriter,
+    m: &[u8],
+    clusters: usize,
+) -> Result<(), super::Error> {
     let mut best: Option<BitWriter> = None;
     if clusters <= 8 {
         let mut simple = BitWriter::default();
@@ -510,8 +539,8 @@ pub(crate) fn write_context_map(w: &mut BitWriter, m: &[u8], clusters: usize) {
             ts.add(0, u32::from(v));
         }
         let inner = EntropyEncoder::build(1, &[&ts]);
-        inner.write_header(&mut coded);
-        inner.write_stream(&mut coded, &ts.tokens);
+        inner.write_header(&mut coded)?;
+        inner.write_stream(&mut coded, &ts.tokens)?;
         if best.as_ref().is_none_or(|b| coded.bit_len() < b.bit_len()) {
             best = Some(coded);
         }
@@ -519,4 +548,5 @@ pub(crate) fn write_context_map(w: &mut BitWriter, m: &[u8], clusters: usize) {
     if let Some(b) = best {
         w.append_writer(&b);
     }
+    Ok(())
 }

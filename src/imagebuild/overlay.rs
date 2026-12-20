@@ -85,9 +85,14 @@ pub struct OverlayBuilder<'a> {
     series_uid: String,
     slices: usize,
     alpha: u32,
+    outline: bool,
     now: ZonedTime,
 }
 impl<'a> OverlayBuilder<'a> {
+    pub fn with_outline(mut self, outline: bool) -> Self {
+        self.outline = outline;
+        self
+    }
     pub fn new(
         doc: &'a Document,
         opts: &'a OverlayOptions,
@@ -164,6 +169,7 @@ impl<'a> OverlayBuilder<'a> {
             by_uid,
             series_uid,
             slices,
+            outline: false,
             alpha: (opacity * 256.0).round() as u32,
             now: opts.content_time.unwrap_or_else(super::local_now),
         })
@@ -178,8 +184,18 @@ impl<'a> OverlayBuilder<'a> {
                 .iter()
                 .copied()
                 .filter(|&i| {
-                    let referenced = self.doc.frames[i].referenced_frame_number;
-                    frame <= 0 || referenced == frame || (referenced <= 0 && frame == 1)
+                    let mask = &self.doc.frames[i];
+                    let referenced = mask.referenced_frame_number;
+                    if frame <= 0 || referenced > 0 {
+                        return frame <= 0 || referenced == frame;
+                    }
+                    let g = &mask.geometry;
+                    g.rows == self.opts.rows
+                        && g.columns == self.opts.columns
+                        && [g.origin.x, g.origin.y, g.origin.z]
+                            .into_iter()
+                            .zip(source.position)
+                            .all(|(a, b)| (a - b).abs() < 0.01)
                 })
                 .collect();
         }
@@ -242,6 +258,14 @@ impl<'a> OverlayBuilder<'a> {
                 .copied()
                 .unwrap_or(PALETTE[((m.segment_number.max(1) - 1) as usize) % PALETTE.len()]);
             m.mask.for_each_pixel(|x, y| {
+                if self.outline
+                    && m.mask.get(x - 1, y)
+                    && m.mask.get(x + 1, y)
+                    && m.mask.get(x, y - 1)
+                    && m.mask.get(x, y + 1)
+                {
+                    return;
+                }
                 let at = ((y * columns + x) * 4) as usize;
                 for k in 0..3 {
                     let base = u32::from(rgba[at + k]);
@@ -476,6 +500,28 @@ mod tests {
         };
         let at = ((y * n + x) * 3) as usize;
         [data[at], data[at + 1], data[at + 2]]
+    }
+    #[test]
+    fn enhanced_masks_without_frame_numbers_follow_their_plane() {
+        let mut seg = doc(1, 4);
+        for f in &mut seg.frames {
+            f.geometry.rows = 4;
+            f.geometry.columns = 4;
+            f.geometry.origin.z = 2.5;
+        }
+        seg.frames[1].referenced_frame_number = 3;
+        let options = opts(4);
+        let builder = OverlayBuilder::new(&seg, &options, 3).unwrap();
+        let source = |frame: i64| OverlaySource {
+            sop_class_uid: CT.into(),
+            sop_instance_uid: "1.2.3.4.1".into(),
+            frame_number: frame,
+            position: [0., 0., (frame - 1) as f64 * 2.5],
+            base: OverlayBase::Gray(&[100; 16]),
+        };
+        assert!(builder.frames_of(&source(1)).is_empty());
+        assert_eq!(builder.frames_of(&source(2)), [0]);
+        assert_eq!(builder.frames_of(&source(3)), [1]);
     }
     #[test]
     fn every_slice_keeps_its_place_and_references_the_slice_the_series_and_the_seg() {

@@ -274,7 +274,42 @@ impl Clone for TlsCertificate {
         }
     }
 }
+#[derive(Debug)]
+pub struct ServerIdentity<'a> {
+    pub common_name: Option<String>,
+    pub self_issued: bool,
+    pub allows_signing: bool,
+    pub chain: Vec<&'a [u8]>,
+}
+impl<'a> ServerIdentity<'a> {
+    pub fn from_der(der: &'a [u8]) -> Option<Self> {
+        let (rest, certificate) = X509Certificate::from_der(der).ok()?;
+        if !rest.is_empty() {
+            return None;
+        }
+        let common_name = certificate
+            .subject()
+            .iter_common_name()
+            .next()
+            .and_then(|name| name.as_str().ok())
+            .map(str::to_owned);
+        let usage = certificate.key_usage().ok()?;
+        Some(Self {
+            common_name,
+            self_issued: certificate.subject() == certificate.issuer(),
+            allows_signing: usage.is_none_or(|entry| entry.value.digital_signature()),
+            chain: vec![der],
+        })
+    }
+}
 impl TlsCertificate {
+    pub fn server_identity(&self) -> Option<ServerIdentity<'_>> {
+        let mut identity = ServerIdentity::from_der(self.chain.first()?.as_ref())?;
+        identity
+            .chain
+            .extend(self.chain.iter().skip(1).map(|der| der.as_ref()));
+        Some(identity)
+    }
     pub fn from_pem(certificates: &[u8], key: &[u8]) -> Result<TlsCertificate> {
         let chain = certificates_from_pem(certificates)?;
         if chain.is_empty() {
@@ -559,6 +594,7 @@ enum NameCheck {
     Name(ServerName<'static>),
     Invalid,
 }
+#[derive(Clone)]
 pub(crate) struct PeerPolicy {
     verifying_server: bool,
     verify_chain: bool,
@@ -1057,6 +1093,23 @@ macro_rules! describe {
 describe!(TlsClientConfig);
 describe!(TlsServerConfig);
 impl TlsClientConfig {
+    pub(crate) fn mllp_config(&self, host: &str) -> Arc<rustls::ClientConfig> {
+        let Some(policy) = self.policy.as_deref() else {
+            return self.config.clone();
+        };
+        if !policy.verify_chain || !matches!(policy.name, NameCheck::None) {
+            return self.config.clone();
+        }
+        let mut bound = policy.clone();
+        bound.name = ServerName::try_from(host.to_owned())
+            .map(NameCheck::Name)
+            .unwrap_or(NameCheck::Invalid);
+        let mut config = (*self.config).clone();
+        config
+            .dangerous()
+            .set_certificate_verifier(Arc::new(ProfileServerVerifier(Arc::new(bound))));
+        Arc::new(config)
+    }
     pub fn from_rustls(config: Arc<rustls::ClientConfig>, server_name: &str) -> TlsClientConfig {
         TlsClientConfig {
             config,

@@ -13,6 +13,7 @@ use super::window::{
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
+pub mod rgb;
 pub const MAX_OBLIQUE_OUTPUT_DIMENSION: i64 = 2048;
 pub const DEFAULT_OBLIQUE_WORKING_SET_BYTES: i64 = 64 << 20;
 pub const MAX_OBLIQUE_SLAB_SAMPLES: i64 = 4096;

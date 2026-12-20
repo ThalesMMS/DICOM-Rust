@@ -212,6 +212,14 @@ pub struct CsaScrubReport {
     pub byte_swapped: bool,
     pub cleared: usize,
 }
+pub fn scrub_structured_csa(data: &[u8], limits: CsaLimits) -> Option<Vec<u8>> {
+    let (bytes, report, error) = scrub_csa(data, limits);
+    if error.is_none() && matches!(report.format, Some(CsaFormat::Sv10 | CsaFormat::Nosv)) {
+        bytes
+    } else {
+        None
+    }
+}
 pub fn scrub_csa(
     data: &[u8],
     limits: CsaLimits,

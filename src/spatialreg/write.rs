@@ -134,6 +134,7 @@ fn build_file(
         dio::ui(dio::TAG_SERIES_INSTANCE_UID, &series_instance_uid),
         series_number,
         dio::is(dio::TAG_INSTANCE_NUMBER, &[h.instance_number]),
+        dio::cs(crate::object::Tag::new(0x0020, 0x0060), ""),
         dio::ui(dio::TAG_FRAME_OF_REFERENCE_UID, h.registered),
         dio::str_elem(
             dio::TAG_CONTENT_DATE,

@@ -161,7 +161,7 @@ pub(crate) fn extend_difference(mut value: i32, size: u32) -> i32 {
     }
     value
 }
-pub(crate) struct BitReader<'a> {
+pub struct BitReader<'a> {
     pub(crate) data: &'a [u8],
     pub(crate) pos: usize,
     bits: u64,
@@ -170,6 +170,17 @@ pub(crate) struct BitReader<'a> {
     pub(crate) fill_quirk: bool,
 }
 impl<'a> BitReader<'a> {
+    pub fn from_segment(segment: &'a [u8]) -> Self {
+        Self::new(segment, 0, false)
+    }
+    pub fn take(&mut self, count: i32) -> Result<u32, Error> {
+        match count {
+            0 => Ok(0),
+            1 => self.read_bit(),
+            2..=16 => self.read_bits(count as u32),
+            _ => Err(Error::invalid("bit count outside 0..=16")),
+        }
+    }
     pub(crate) fn new(data: &'a [u8], pos: usize, lenient_fill: bool) -> Self {
         BitReader {
             data,
@@ -206,8 +217,10 @@ impl<'a> BitReader<'a> {
     fn refill(&mut self) {
         while self.nbits <= 56 && self.pos < self.data.len() {
             let b = self.data[self.pos];
-            if b == 0xff {
-                if self.pos + 1 >= self.data.len() || self.data[self.pos + 1] != 0 {
+            if b == super::marker::PREFIX {
+                if self.pos + 1 >= self.data.len()
+                    || self.data[self.pos + 1] != super::marker::STUFFING
+                {
                     return;
                 }
                 self.pos += 1;
@@ -232,7 +245,8 @@ impl<'a> BitReader<'a> {
     }
     #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
     pub(crate) fn align_to_restart(&mut self, want: u8) -> Result<(), Error> {
-        self.validate_fill_bits()?;
+        self.validate_fill_bits()
+            .map_err(|e| Error::invalid(format_args!("before restart marker: {e}")))?;
         self.nbits = 0;
         if self.pos >= self.data.len() || self.data[self.pos] != 0xff {
             return Err(Error::invalid(format!(
@@ -240,9 +254,14 @@ impl<'a> BitReader<'a> {
             )));
         }
         let marker = skip_marker_fill(self.data, self.pos);
-        if marker >= self.data.len() || self.data[marker] != want {
-            return Err(Error::invalid(format!(
-                "invalid restart marker, want 0xFF{want:02X}"
+        let Some(&found) = self.data.get(marker) else {
+            return Err(Error::invalid(format_args!(
+                "expected restart marker 0xFF{want:02X}, found end of stream"
+            )));
+        };
+        if found != want {
+            return Err(Error::invalid(format_args!(
+                "expected restart marker 0xFF{want:02X}, found marker 0xFF{found:02X}"
             )));
         }
         self.pos = marker + 1;

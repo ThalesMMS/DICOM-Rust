@@ -193,6 +193,49 @@ pub fn parse_header(data: &[u8]) -> Result<Header, Error> {
     normalize_header_dimensions(&mut header)?;
     Ok(header)
 }
+pub fn parse_analyze_header(data: &[u8]) -> Result<Header, Error> {
+    if data.len() < NIFTI1_HEADER_SIZE {
+        return Err(read_error(
+            ReadCode::Truncated,
+            "header",
+            Sentinel::TruncatedData,
+            None,
+        ));
+    }
+    let size = NIFTI1_HEADER_SIZE as u32;
+    let big = data[..4] == size.to_be_bytes();
+    if (!big && data[..4] != size.to_le_bytes())
+        || data[38] != b'r'
+        || matches!(&data[344..347], b"ni1" | b"n+1")
+    {
+        return Err(read_error(
+            ReadCode::Format,
+            "analyze",
+            Sentinel::MalformedHeader,
+            None,
+        ));
+    }
+    let f = Fields { data, big };
+    let mut h = Header {
+        big_endian: big,
+        paired: true,
+        datatype: f.i16(70),
+        bit_pix: f.i16(72),
+        voxel_offset: f.f32(108),
+        xyzt_units: if &data[56..58] == b"mm" {
+            SPATIAL_UNIT_MILLIMETER
+        } else {
+            SPATIAL_UNIT_UNKNOWN
+        },
+        ..Header::default()
+    };
+    for i in 0..8 {
+        h.dim[i] = f.i16(40 + 2 * i) as i64;
+        h.pix_dim[i] = f.f32(76 + 4 * i);
+    }
+    normalize_header_dimensions(&mut h)?;
+    Ok(h)
+}
 fn parse_nifti1(f: &Fields) -> Result<Header, Error> {
     let mut header = Header {
         version: 1,

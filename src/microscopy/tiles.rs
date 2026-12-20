@@ -257,7 +257,7 @@ fn read_sparse_tiles(
     level.focal_plane_offsets = offsets;
     Ok(())
 }
-fn slide_tile_position(
+pub(super) fn slide_tile_position(
     position: &Object,
     fallback_z: f64,
     level: &Level,
@@ -364,7 +364,7 @@ pub(super) fn slide_count(root: &Object, tag: Tag, maximum: i64) -> Result<i64, 
     }
     Ok(value)
 }
-fn is_single_frame_slide_flavor(root: &Object) -> bool {
+pub(super) fn is_single_frame_slide_flavor(root: &Object) -> bool {
     let values = root.get_strings(TAG_IMAGE_TYPE).unwrap_or_default();
     matches!(
         values.get(2).map(|v| v.trim()),

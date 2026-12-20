@@ -55,10 +55,17 @@ fn check_dicomdir_path(path: &str) -> Result<String, Error> {
     Ok(absolute)
 }
 pub fn parse_file_set_with_options(path: &str, options: Options) -> Result<FileSet, Error> {
+    parse_file_set_with_diagnostics(path, options, |_, _| false)
+}
+pub fn parse_file_set_with_diagnostics(
+    path: &str,
+    options: Options,
+    mut on_rejection: impl FnMut(&FileId, &Error) -> bool,
+) -> Result<FileSet, Error> {
     let absolute = check_dicomdir_path(path)?;
     let snapshot = read_directory_snapshot(&absolute, &options, options.legacy_mrdr, 64 << 20)?;
     let legacy = options.legacy_mrdr;
-    prepare_imported_file_set(
+    prepare_imported_file_set_reporting(
         snapshot,
         &[],
         &FileSetUpdateOptions {
@@ -67,6 +74,7 @@ pub fn parse_file_set_with_options(path: &str, options: Options) -> Result<FileS
             legacy_mrdr: legacy,
             max_bytes: 0,
         },
+        &mut on_rejection,
     )
     .map(|(set, _)| set)
 }
@@ -99,6 +107,14 @@ pub(crate) fn prepare_imported_file_set(
     snapshot: DirectorySnapshot,
     ids: &[FileId],
     options: &FileSetUpdateOptions,
+) -> Result<(FileSet, FileSetUpdateReport), Error> {
+    prepare_imported_file_set_reporting(snapshot, ids, options, &mut |_, _| false)
+}
+fn prepare_imported_file_set_reporting(
+    snapshot: DirectorySnapshot,
+    ids: &[FileId],
+    options: &FileSetUpdateOptions,
+    on_rejection: &mut dyn FnMut(&FileId, &Error) -> bool,
 ) -> Result<(FileSet, FileSetUpdateReport), Error> {
     let mut source = options.source_options.clone();
     if !source.file_set_uid.is_empty() && source.file_set_uid != snapshot.uid
@@ -143,13 +159,30 @@ pub(crate) fn prepare_imported_file_set(
     };
     let refresh = options.mode == FileSetUpdateMode::Refresh;
     let mut physical: HashMap<String, FileRecord> = HashMap::new();
+    let mut failed = HashSet::new();
+    let mut first_rejection = None;
     for reference in &snapshot.references {
         let key = reference.file_id.to_string();
+        if failed.contains(&key) {
+            continue;
+        }
         let chosen = selected.contains(&key);
         let added = match physical.get(&key) {
             Some(a) => a.clone(),
             None => {
-                set.add_inner(&reference.file_id, true, Some(&reference.selection))?;
+                if let Err(error) =
+                    set.add_inner(&reference.file_id, true, Some(&reference.selection))
+                {
+                    if error.is(ErrorKind::ResourceLimit)
+                        || error.is(ErrorKind::SourceChanged)
+                        || !on_rejection(&reference.file_id, &error)
+                    {
+                        return Err(error);
+                    }
+                    first_rejection.get_or_insert(error);
+                    failed.insert(key);
+                    continue;
+                }
                 let Some(last) = set.records.last() else {
                     return Err(ErrorKind::InvalidRecord.into());
                 };
@@ -177,6 +210,9 @@ pub(crate) fn prepare_imported_file_set(
         {
             return Err(ErrorKind::SourceChanged.into());
         }
+    }
+    if let Some(error) = first_rejection {
+        return Err(error);
     }
     for id in ids {
         if physical.contains_key(&id.to_string()) {

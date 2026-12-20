@@ -86,6 +86,21 @@ pub fn serve_association(
     assoc: &Association,
     opts: &AssociationScpOptions,
 ) -> Result<()> {
+    serve_association_observed(ctx, assoc, opts, |_| {})
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssociationPhase {
+    Waiting,
+    ReadingCommand,
+    Serving(u16),
+    Releasing,
+}
+pub fn serve_association_observed(
+    ctx: Option<&Ctx>,
+    assoc: &Association,
+    opts: &AssociationScpOptions,
+    mut observe: impl FnMut(AssociationPhase),
+) -> Result<()> {
     let ctx = ctx.cloned().unwrap_or_default();
     let _guard = begin_association_operation(Some(assoc))?;
     opts.controls.validate()?;
@@ -98,11 +113,13 @@ pub fn serve_association(
     }
     loop {
         let read = command_read_context(Some(&ctx));
-        let Some((pc_id, command)) = receive_storage_command_or_release(read.as_ref(), assoc)?
+        observe(AssociationPhase::Waiting);
+        let Some((pc_id, command)) = receive_observed_command(read.as_ref(), assoc, &mut observe)?
         else {
             return Ok(());
         };
         let field = command_uint16(Some(&command), COMMAND_FIELD)?;
+        observe(AssociationPhase::Serving(field));
         let timer = assoc.observed().then(std::time::Instant::now);
         if timer.is_some() {
             assoc.record_operation_observation(crate::net::telemetry::OperationObservation {

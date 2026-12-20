@@ -6,9 +6,20 @@ mod decoder;
 mod encoder;
 mod huffman;
 pub use super::common::{DecodedFrames, Metadata};
-use crate::textfmt;
 pub use encoder::Encoder;
+pub use huffman::BitReader;
 use std::fmt;
+pub mod marker {
+    pub const PREFIX: u8 = 0xff;
+    pub const STUFFING: u8 = 0;
+    pub const SOI: u8 = 0xd8;
+    pub const EOI: u8 = 0xd9;
+    pub const SOF3: u8 = 0xc3;
+    pub const DHT: u8 = 0xc4;
+    pub const SOS: u8 = 0xda;
+    pub const DRI: u8 = 0xdd;
+}
+use crate::textfmt;
 pub const UID_PROCESS14: &str = "1.2.840.10008.1.2.4.57";
 pub const UID_PROCESS14_SV1: &str = "1.2.840.10008.1.2.4.70";
 const MAX_REQUEST_BYTES: u64 = 512 << 20;

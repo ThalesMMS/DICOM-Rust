@@ -155,6 +155,33 @@ pub fn build_secondary_capture_rgb(
     file.dataset.put(dio::raw(Tag::PIXEL_DATA, Vr::OB, pixels));
     Ok(file)
 }
+pub fn build_secondary_capture_gray(
+    width: i64,
+    height: i64,
+    bits: u16,
+    bytes: &[u8],
+    opts: &SecondaryCaptureRgbOptions,
+) -> Result<File, Error> {
+    rgb_capture_length(width, height, opts.max_pixels)?;
+    if !matches!(bits, 8 | 16) || bytes.len() as i64 != width * height * i64::from(bits / 8) {
+        return Err(invalid("monochrome capture bit depth or buffer"));
+    }
+    let mut file = build_rgb_capture_file(width, height, SECONDARY_CAPTURE_IMAGE_STORAGE, opts)?;
+    let ds = &mut file.dataset;
+    ds.remove(Tag::new(0x0028, 0x0006));
+    ds.put(dio::us(dio::TAG_SAMPLES_PER_PIXEL, &[1]));
+    ds.put(dio::cs(dio::TAG_PHOTOMETRIC_INTERPRETATION, "MONOCHROME2"));
+    ds.put(dio::us(dio::TAG_BITS_ALLOCATED, &[bits]));
+    ds.put(dio::us(dio::TAG_BITS_STORED, &[bits]));
+    ds.put(dio::us(dio::TAG_HIGH_BIT, &[bits - 1]));
+    let mut pixels = bytes.to_vec();
+    if !pixels.len().is_multiple_of(2) {
+        pixels.push(0);
+    }
+    let vr = if bits == 8 { Vr::OB } else { Vr::OW };
+    ds.put(dio::raw(Tag::PIXEL_DATA, vr, pixels));
+    Ok(file)
+}
 fn lo_ok(value: &str) -> bool {
     value.chars().count() <= 64 && !value.contains(['\\', '\0'])
 }
@@ -244,6 +271,7 @@ fn build_rgb_capture_file(
         dio::is(TAG_INSTANCE_NUMBER, &[opts.instance_number]),
         dio::lo(TAG_SERIES_DESCRIPTION, &opts.series_description),
         empty(TAG_PATIENT_ORIENTATION, Vr::CS),
+        dio::cs(crate::object::Tag::new(0x0020, 0x0060), ""),
         date_element(TAG_CONTENT_DATE, now),
         time_element(TAG_CONTENT_TIME, now),
         dio::us(dio::TAG_ROWS, &[height as u16]),

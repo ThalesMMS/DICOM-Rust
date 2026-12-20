@@ -7,10 +7,13 @@ mod packet;
 mod par;
 mod tier1;
 pub use codestream::{
-    Codestream, CodingStyle, Component, ProgressionChange, Quantization, TilePart, parse_codestream,
+    Codestream, CodingStyle, Component, ProgressionChange, Quantization, TilePart,
+    parse_codestream, parse_quantization,
 };
 pub use decode::{DecodeOptions, Image, decode, with_decode_threads};
+pub use dwt::{Boundary, inverse_53};
 pub use geometry::Limits;
+pub use packet::empty_packet_length;
 use std::fmt;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CoreError {

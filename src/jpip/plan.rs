@@ -290,8 +290,8 @@ impl<'a> ResponsePlan<'a> {
         max_bytes: usize,
     ) -> ResponseBody {
         let (mut limit, mut reason) = (max_bytes as i64 - 3, EOR_RESPONSE_LIMIT_REACHED);
-        if length >= 0 && length < limit {
-            limit = length;
+        if length >= 0 && length < max_bytes as i64 {
+            limit = (length - 3).max(0);
             reason = EOR_BYTE_LIMIT_REACHED;
         }
         let mut body = ResponseBody {

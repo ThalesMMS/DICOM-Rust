@@ -579,6 +579,7 @@ pub(crate) fn walk_channel(
     let (w, h) = (ch.w, ch.h);
     let nodes = &tree.nodes;
     if nodes.is_empty()
+        || tree.max_prop > 255
         || ch.data.len() != w.saturating_mul(h)
         || nodes.iter().any(|n| {
             n.property >= 0

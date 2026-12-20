@@ -126,6 +126,10 @@ fn read_timeline(file: &File, validate_declared_positions: bool) -> Result<Timel
         if let Some(ms) = first_frame_float(&containers, obj, TAG_FRAME_REFERENCE_TIME) {
             (frame.offset, frame.has_offset) = milliseconds_duration(ms);
         }
+        let positive = |tag| first_frame_float(&containers, obj, tag).filter(|v| *v > 0.0);
+        frame.nominal_rr_ms =
+            positive(Tag::new(0x0020, 0x9251)).or_else(|| positive(Tag::new(0x0018, 0x1062)));
+        frame.heart_rate = positive(Tag::new(0x0018, 0x1088));
         if let Some(ms) = first_frame_float(&containers, obj, TAG_TRIGGER_TIME) {
             (frame.trigger, frame.has_trigger) = milliseconds_duration(ms);
         } else if let Some(ms) =

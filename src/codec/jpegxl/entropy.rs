@@ -1013,3 +1013,22 @@ fn decode_lehmer(lehmer: &[usize]) -> Vec<usize> {
 pub(crate) fn coeff_order_context(x: u32) -> usize {
     ceil_log2(u64::from(x).saturating_add(1)).min(7) as usize
 }
+#[cfg(test)]
+mod reference {
+    use super::*;
+    #[test]
+    fn permutation_extremes_and_single_symbol_prefixes() {
+        let mut table = PrefixDecoder::default();
+        table.build(&[0, 1]).unwrap();
+        let mut bits = BitReader::new(&[83]);
+        for _ in 0..20 {
+            assert_eq!(table.decode(&mut bits), 1);
+        }
+        assert_eq!(bits.u(7), 83);
+        assert_eq!(decode_lehmer(&[2, 0, 1, 0]), [2, 0, 3, 1]);
+        let n = 65_536;
+        let reverse: Vec<_> = (0..n).rev().collect();
+        assert_eq!(decode_lehmer(&vec![0; n]), (0..n).collect::<Vec<_>>());
+        assert_eq!(decode_lehmer(&reverse), reverse);
+    }
+}

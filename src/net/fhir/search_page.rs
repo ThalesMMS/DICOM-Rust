@@ -39,6 +39,27 @@ fn decode_entry<'a>(m: &Members<'a>) -> Result<Entry<'a>, ()> {
     })
 }
 pub(super) fn decode_page(ctx: &Ctx, raw: &[u8]) -> Result<(Vec<ImagingStudy>, String), Error> {
+    decode_matches(ctx, raw, |resource| {
+        let study = decode_imaging_study(resource).map_err(|_| Error::Response)?;
+        if study.resource_type != IMAGING_STUDY_TYPE
+            || !valid_date_time(&study.started)
+            || study.series.iter().any(|s| !valid_date_time(&s.started))
+        {
+            return Err(Error::Response);
+        }
+        Ok(study)
+    })
+}
+pub(super) fn decode_resources(ctx: &Ctx, raw: &[u8]) -> Result<(Vec<Vec<u8>>, String), Error> {
+    decode_matches(ctx, raw, |resource| {
+        Ok(resource.ok_or(Error::Response)?.to_vec())
+    })
+}
+fn decode_matches<T>(
+    ctx: &Ctx,
+    raw: &[u8],
+    mut decode: impl FnMut(Option<&[u8]>) -> Result<T, Error>,
+) -> Result<(Vec<T>, String), Error> {
     check_json(ctx, raw)?;
     let members = match object_members(raw) {
         Ok(Some(members)) => members,
@@ -71,13 +92,7 @@ pub(super) fn decode_page(ctx: &Ctx, raw: &[u8]) -> Result<(Vec<ImagingStudy>, S
             None | Some("" | "match") => {}
             Some(_) => return Err(Error::Response),
         }
-        let study = decode_imaging_study(entry.resource).map_err(|_| Error::Response)?;
-        if study.resource_type != IMAGING_STUDY_TYPE
-            || !valid_date_time(&study.started)
-            || study.series.iter().any(|s| !valid_date_time(&s.started))
-        {
-            return Err(Error::Response);
-        }
+        let study = decode(entry.resource)?;
         studies.push(study);
     }
     Ok((studies, next))

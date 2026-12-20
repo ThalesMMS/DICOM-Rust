@@ -64,15 +64,16 @@ impl PublicationMetadata {
         let Some(manifest) = manifest else {
             return Err(Error::Mapping);
         };
-        if !self.patient.valid()
-            || !self.source_patient.valid()
-            || self.source_patient != manifest.patient
+        self.validate_document(&manifest.patient, &manifest.uid)
+    }
+    pub(super) fn validate_document(&self, patient: &PatientId, uid: &str) -> Result<(), Error> {
+        if !self.patient.valid() || !self.source_patient.valid() || &self.source_patient != patient
         {
             return Err(Error::Mapping);
         }
         if !is_valid_uid(self.submission_uid.as_bytes())
             || !is_valid_uid(self.source_uid.as_bytes())
-            || self.submission_uid == manifest.uid
+            || self.submission_uid == uid
             || !clean_text(&self.title, 256)
             || !clean_text(&self.language_code, 35)
             || non_zero(self.created_at).is_none()
@@ -210,14 +211,20 @@ fn author_metadata(target: &str, id: &str, scheme: &str, m: &PublicationMetadata
         .with(slots),
     )
 }
+pub(super) struct PublicationDocument<'a> {
+    pub uid: &'a str,
+    pub study_uid: &'a str,
+    pub data: &'a [u8],
+    pub pdf: bool,
+}
 pub(super) fn publication_body(
-    manifest: &Manifest,
+    manifest: &PublicationDocument<'_>,
     m: &PublicationMetadata,
     entry_id: &str,
     set_id: &str,
 ) -> Node {
     const DOC_TYPE: &str = "urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1";
-    let digest: String = Sha1::digest(&manifest.data)
+    let digest: String = Sha1::digest(manifest.data)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
@@ -247,7 +254,7 @@ pub(super) fn publication_body(
             "document-unique",
             "urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab",
             "XDSDocumentEntry.uniqueId",
-            &manifest.uid,
+            manifest.uid,
         ),
     ];
     if let Some(start) = non_zero(m.service_start) {
@@ -256,10 +263,18 @@ pub(super) fn publication_body(
     if let Some(stop) = non_zero(m.service_stop) {
         doc_children.push(slot("serviceStopTime", &[&timestamp(stop)]));
     }
-    let format = Code {
-        value: KEY_OBJECT_SELECTION_DOCUMENT_STORAGE.into(),
-        scheme: "1.2.840.10008.2.6.1".into(),
-        meaning: "DICOM Manifest".into(),
+    let format = if manifest.pdf {
+        Code {
+            value: "urn:ihe:iti:xds:2017:mimeTypeSufficient".into(),
+            scheme: "1.3.6.1.4.1.19376.1.2.3".into(),
+            meaning: "mimeType sufficient".into(),
+        }
+    } else {
+        Code {
+            value: KEY_OBJECT_SELECTION_DOCUMENT_STORAGE.into(),
+            scheme: "1.2.840.10008.2.6.1".into(),
+            meaning: "DICOM Manifest".into(),
+        }
     };
     for (id, scheme, code) in [
         (
@@ -322,7 +337,14 @@ pub(super) fn publication_body(
         "",
         &[
             ("id", entry_id),
-            ("mimeType", DICOM_MEDIA_TYPE),
+            (
+                "mimeType",
+                if manifest.pdf {
+                    "application/pdf"
+                } else {
+                    DICOM_MEDIA_TYPE
+                },
+            ),
             ("objectType", DOC_TYPE),
         ],
     )

@@ -274,7 +274,7 @@ pub(crate) fn resolve_coding_parameters(
     }
     Ok(preset)
 }
-fn read_entropy(stream: &[u8], start: usize) -> Result<(&[u8], usize), Error> {
+pub(super) fn read_entropy(stream: &[u8], start: usize) -> Result<(&[u8], usize), Error> {
     let mut i = start;
     while let Some(&[b, next]) = stream.get(i..i.saturating_add(2)) {
         if b == 0xff {
@@ -760,12 +760,13 @@ fn decode_vector_run(
 pub(crate) fn decode_native_scan(
     entropy: &[u8],
     header: &FrameHeader,
-    preset: &Preset,
     native: &mut [u8],
     region: Region,
     first_component: usize,
     bytes_per_sample: usize,
-) -> Result<(), Error> {
+    mut proceed: impl FnMut() -> bool,
+) -> Result<bool, Error> {
+    let preset = &header.preset;
     let width = header.columns as usize;
     let height = header.rows as usize;
     let components = if header.ilv != 0 {
@@ -781,6 +782,9 @@ pub(crate) fn decode_native_scan(
     let rx = region.x0 as usize;
     let rdx = (region.x1 - region.x0) as usize;
     for y in 0..height {
+        if !proceed() {
+            return Ok(false);
+        }
         let row = y.min(2);
         if header.ilv == 2 {
             decode_sample_line(&mut r, &mut st, &mut planes, width, row)
@@ -815,7 +819,8 @@ pub(crate) fn decode_native_scan(
             }
         }
     }
-    validate_entropy_padding(&mut r)
+    validate_entropy_padding(&mut r)?;
+    Ok(true)
 }
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 fn emit_native_row(

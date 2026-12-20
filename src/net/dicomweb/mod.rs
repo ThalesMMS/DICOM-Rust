@@ -54,7 +54,7 @@ pub use clientx::*;
 #[cfg(feature = "dicomweb")]
 pub use http::{
     ConnectionPool, GetError, GetOptions, GetResponse, HttpClientTrace, HttpsIdentity,
-    HttpsOptions, ResponseBody, http_get,
+    HttpsOptions, ResponseBody, http_get, http_post_bytes, http_post_reader,
 };
 pub use mimeheader::Header;
 #[cfg(feature = "dicomweb")]

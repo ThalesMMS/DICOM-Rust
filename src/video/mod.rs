@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 use std::fmt;
 mod avc;
+pub mod cine;
+pub mod elementary;
 mod export;
 mod extract;
 mod h264;
@@ -8,6 +10,7 @@ mod hevc;
 mod import;
 mod import_mp4;
 mod import_mpeg;
+pub mod inspection;
 mod mux;
 mod nal;
 mod ts;

@@ -366,6 +366,24 @@ fn a_route_across_an_occlusion_is_reported() {
     }
     let middle = (gap.from_mm + gap.to_mm) / 2.0;
     assert!((middle - total / 2.0).abs() < 2.0, "{middle} of {total}");
+    for misplaced in 0..2 {
+        let mut off = ends;
+        off[misplaced] = off[misplaced].add(Vec3::new(0., 0., 2.5));
+        let route =
+            find_cpr_assisted_path(None, Some(&vol), &off, &CprPathAssistantOptions::default())
+                .unwrap();
+        let gaps = cpr_route_gaps(None, &vol, &off, &route, CPR_ROUTE_GAP_MIN_MM).unwrap();
+        let middle = route
+            .windows(2)
+            .map(|w| w[1].sub(w[0]).length())
+            .sum::<f64>()
+            / 2.;
+        assert!(
+            gaps.iter()
+                .any(|g| g.from_mm <= middle && g.to_mm >= middle && g.length_mm() <= 5.),
+            "{misplaced}: {gaps:?}"
+        );
+    }
     let healthy = volume([64, 64, 64], [0.5, 0.5, 0.5], |p| {
         if arc_distance(centre, axis_radius, p) <= 1.5 {
             400.0
@@ -385,4 +403,77 @@ fn a_route_across_an_occlusion_is_reported() {
             .unwrap_or_else(|e| panic!("{e}"))
             .is_empty()
     );
+}
+#[test]
+fn proposed_side_ridges_at_a_y_and_a_crossing() {
+    use dicom_rust::imagefilter::{self, VesselnessOptions};
+    use dicom_rust::render::cpr_path_assistant::{
+        CPR_VESSEL_MAX_SIGMA_MM, CPR_VESSEL_MIN_SIGMA_MM,
+    };
+    let v = Vec3::new;
+    for (name, offset) in [("Y", None), ("crossing", Some(0.)), ("overpass", Some(5.))] {
+        let trunk = [
+            v(0., 0., -18.),
+            Vec3::ZERO,
+            if offset.is_none() {
+                v(-13., 0., 13.)
+            } else {
+                v(0., 0., 18.)
+            },
+        ];
+        let arm = match offset {
+            None => [Vec3::ZERO, v(13., 0., 13.)],
+            Some(y) => [v(-18., y, 0.), v(18., y, 0.)],
+        };
+        let mut input = imagefilter::Volume::new([41; 3], [1.; 3]);
+        let point = |i: usize| {
+            v(
+                (i % 41) as f64 - 20.,
+                (i / 41 % 41) as f64 - 20.,
+                (i / 1681) as f64 - 20.,
+            )
+        };
+        for (i, x) in input.data.iter_mut().enumerate() {
+            let p = point(i);
+            *x = if distance_to(&trunk, p).min(distance_to(&arm, p)) <= 2. {
+                400.
+            } else {
+                0.
+            };
+        }
+        let speed = imagefilter::vesselness(
+            None,
+            &input,
+            &VesselnessOptions {
+                sigma_min_mm: CPR_VESSEL_MIN_SIGMA_MM,
+                sigma_max_mm: CPR_VESSEL_MAX_SIGMA_MM,
+                sigma_steps: 6,
+                gamma: -1.,
+                max_working_bytes: 64 << 20,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut peaks = Vec::new();
+        for (i, &score) in speed.response.data.iter().enumerate() {
+            let p = point(i);
+            if input.data[i] > 0.
+                && (p.length() - 10.).abs() <= 0.6
+                && distance_to(&trunk, p) > 4.
+                && score >= 0.4
+            {
+                peaks.push((score, p));
+            }
+        }
+        peaks.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut seeds = Vec::<Vec3>::new();
+        for (_, p) in peaks {
+            if seeds.iter().all(|q| q.sub(p).length() > 6.) {
+                seeds.push(p);
+            }
+        }
+        eprintln!("{name}: {seeds:?}");
+        assert_eq!(seeds.len(), if offset.is_none() { 1 } else { 2 });
+        assert!(seeds.iter().all(|&p| distance_to(&arm, p) <= 2.));
+    }
 }

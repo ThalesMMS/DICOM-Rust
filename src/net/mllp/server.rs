@@ -8,11 +8,12 @@ use crate::hl7::{
     ERROR_CODE_REQUIRED_FIELD_MISSING, ERROR_CODE_TABLE_VALUE_NOT_FOUND, FieldExt, Message,
     ParseOptions,
 };
+use std::io::{self, Read};
 use std::net::{Shutdown as NetShutdown, SocketAddr, TcpListener, TcpStream};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 pub struct Request {
     pub message: Message,
     pub remote_addr: Option<SocketAddr>,
@@ -111,7 +112,20 @@ pub fn serve(
     options: ServerOptions,
     shutdown: Arc<Shutdown>,
 ) -> Result<(), Error> {
-    serve_with(listener, options, shutdown, None)
+    serve_with(listener, options, shutdown, None, None)
+}
+pub fn serve_local_for(
+    listener: TcpListener,
+    options: ServerOptions,
+    shutdown: Arc<Shutdown>,
+    lifetime: Duration,
+) -> Result<(), Error> {
+    if lifetime.is_zero() || !listener.local_addr().map_err(io_error)?.ip().is_loopback() {
+        return Err(Error::Text(
+            "mllp: expected a loopback listener and positive lifetime".into(),
+        ));
+    }
+    serve_with(listener, options, shutdown, None, Some(lifetime))
 }
 #[cfg(feature = "tls")]
 #[doc(hidden)]
@@ -121,7 +135,7 @@ pub fn serve_tls(
     shutdown: Arc<Shutdown>,
     tls: Arc<rustls::ServerConfig>,
 ) -> Result<(), Error> {
-    serve_with(listener, options, shutdown, Some(tls))
+    serve_with(listener, options, shutdown, Some(tls), None)
 }
 #[cfg(feature = "tls")]
 pub fn serve_tls_profile(
@@ -130,7 +144,7 @@ pub fn serve_tls_profile(
     shutdown: Arc<Shutdown>,
     tls: &crate::net::ul::TlsServerConfig,
 ) -> Result<(), Error> {
-    serve_with(listener, options, shutdown, Some(tls.config.clone()))
+    serve_with(listener, options, shutdown, Some(tls.config.clone()), None)
 }
 #[cfg_attr(not(feature = "tls"), allow(clippy::clone_on_copy, clippy::unit_arg))]
 fn serve_with(
@@ -138,6 +152,7 @@ fn serve_with(
     options: ServerOptions,
     shutdown: Arc<Shutdown>,
     tls: ServerTls,
+    lifetime: Option<Duration>,
 ) -> Result<(), Error> {
     if !release_valid(options.release) {
         return Err(Error::Sentinel(Sentinel::UnsupportedRelease));
@@ -154,9 +169,22 @@ fn serve_with(
     listener.set_nonblocking(true).map_err(io_error)?;
     let active = Arc::new(AtomicUsize::new(0));
     let mut threads = Vec::new();
+    let mut leases: Vec<(std::time::Instant, std::sync::Weak<TcpStream>)> = Vec::new();
     let result = loop {
         if shutdown.is_cancelled() {
             break Ok(());
+        }
+        if let Some(limit) = lifetime {
+            leases.retain(|(start, weak)| {
+                let Some(socket) = weak.upgrade() else {
+                    return false;
+                };
+                if start.elapsed() < limit {
+                    return true;
+                }
+                let _ = socket.shutdown(NetShutdown::Both);
+                false
+            });
         }
         let conn = match listener.accept() {
             Ok((conn, _)) => conn,
@@ -182,16 +210,43 @@ fn serve_with(
             );
             continue;
         }
-        shutdown.track(&conn);
+        let accepted = Instant::now();
+        let lease = if lifetime.is_some() {
+            let socket = match conn.try_clone() {
+                Ok(socket) => Arc::new(socket),
+                Err(e) => {
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    report(&options, conn.peer_addr().ok(), &io_error(e));
+                    continue;
+                }
+            };
+            leases.push((accepted, Arc::downgrade(&socket)));
+            Some(socket)
+        } else {
+            shutdown.track(&conn);
+            None
+        };
         let (options, shutdown, active) = (options.clone(), shutdown.clone(), active.clone());
         let tls = tls.clone();
         threads.push(std::thread::spawn(move || {
-            serve_conn(conn, &options, &shutdown, &tls);
+            serve_conn(
+                conn,
+                &options,
+                &shutdown,
+                &tls,
+                lifetime.map(|limit| (accepted, limit)),
+            );
+            drop(lease);
             active.fetch_sub(1, Ordering::SeqCst);
         }));
         threads.retain(|t| !t.is_finished());
     };
     shutdown.cancel();
+    for (_, weak) in leases {
+        if let Some(socket) = weak.upgrade() {
+            let _ = socket.shutdown(NetShutdown::Both);
+        }
+    }
     for t in threads {
         let _ = t.join();
     }
@@ -234,33 +289,89 @@ fn open(conn: TcpStream, options: &ServerOptions, tls: &ServerTls) -> Option<(Co
     let _ = options;
     Some((Conn::plain(conn), State::default()))
 }
+struct ServerRead<'a> {
+    conn: &'a Conn,
+    stop: &'a Shutdown,
+    lifetime: Option<(Instant, Duration)>,
+    in_frame: Arc<AtomicBool>,
+    wait: Duration,
+    frame: Duration,
+    plain: bool,
+}
+impl Read for ServerRead<'_> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        let limit = if self.in_frame.load(Ordering::Relaxed) {
+            self.frame
+        } else {
+            self.wait
+        };
+        let started = Instant::now();
+        loop {
+            if self.stop.is_cancelled() {
+                return Ok(0);
+            }
+            let mut left = limit.saturating_sub(started.elapsed());
+            if let Some((accepted, life)) = self.lifetime {
+                left = left.min(life.saturating_sub(accepted.elapsed()));
+            }
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            let poll = self.plain && left > Duration::from_millis(20);
+            self.conn.set_read_timeout(timeout(if poll {
+                Duration::from_millis(20)
+            } else {
+                left
+            }))?;
+            match self.conn.read(bytes) {
+                Err(e)
+                    if poll
+                        && matches!(
+                            e.kind(),
+                            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                        ) =>
+                {
+                    continue;
+                }
+                result => return result,
+            }
+        }
+    }
+}
 #[cfg_attr(not(feature = "tls"), allow(clippy::clone_on_copy, clippy::unit_arg))]
-fn serve_conn(conn: TcpStream, options: &ServerOptions, shutdown: &Shutdown, tls: &ServerTls) {
+fn serve_conn(
+    conn: TcpStream,
+    options: &ServerOptions,
+    shutdown: &Shutdown,
+    tls: &ServerTls,
+    lifetime: Option<(Instant, Duration)>,
+) {
     let remote = conn.peer_addr().ok();
     let Some((conn, state)) = open(conn, options, tls) else {
         return;
     };
-    let Ok(read_half) = conn.try_clone() else {
-        return;
+    let in_frame = Arc::new(AtomicBool::new(false));
+    let read_half = ServerRead {
+        conn: &conn,
+        stop: shutdown,
+        lifetime,
+        in_frame: in_frame.clone(),
+        wait: options.idle_timeout,
+        frame: options.read_timeout,
+        plain: tls.is_none(),
     };
     let mut reader = Reader::new(read_half, options.max_frame_bytes);
-    if let Ok(timer) = conn.try_clone() {
-        let read_timeout = options.read_timeout;
-        reader.on_start = Some(Box::new(move || {
-            timer
-                .set_read_timeout(timeout(read_timeout))
-                .map_err(io_error)
-        }));
-    }
+    reader.on_start = Some(Box::new(move || {
+        in_frame.store(true, Ordering::Relaxed);
+        Ok(())
+    }));
     let mut writer = &conn;
     loop {
         if shutdown.is_cancelled() {
             break;
         }
-        if let Err(e) = conn.set_read_timeout(timeout(options.idle_timeout)) {
-            report(options, remote, &io_error(e));
-            break;
-        }
+        reader.r.in_frame.store(false, Ordering::Relaxed);
+        reader.r.wait = options.idle_timeout;
         let payload = match reader.read_frame() {
             Ok(p) => p,
             Err(err) => {
@@ -321,10 +432,8 @@ fn serve_conn(conn: TcpStream, options: &ServerOptions, shutdown: &Shutdown, tls
             if shutdown.is_cancelled() {
                 break;
             }
-            if let Err(e) = conn.set_read_timeout(timeout(options.transport_ack_timeout)) {
-                report(options, remote, &io_error(e));
-                break;
-            }
+            reader.r.in_frame.store(false, Ordering::Relaxed);
+            reader.r.wait = options.transport_ack_timeout;
             if let Err(e) = reader.read_confirmation() {
                 if !shutdown.is_cancelled() {
                     report(
@@ -577,7 +686,7 @@ fn single_ack_value(field: &[hl7::Repetition]) -> Option<String> {
 mod tests {
     use super::super::{CARRIAGE_RETURN, END_BLOCK, START_BLOCK};
     use super::*;
-    use std::io::{Read as _, Write as _};
+    use std::io::Write as _;
     fn exchange(addr: SocketAddr, payload: &[u8]) -> Vec<u8> {
         let mut conn = TcpStream::connect(addr).unwrap();
         conn.set_read_timeout(Some(Duration::from_secs(10)))

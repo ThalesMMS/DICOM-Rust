@@ -1,8 +1,8 @@
 use super::affine::{GeometryAffine, finite_positive_spacing, geometry_affine_pair};
 use super::error::{ErrorKind, RenderError};
 use super::frame::{
-    Frame, decode_grayscale_f32, effective_frame_metadata, grayscale_display_frame,
-    normalized_photometric, pixel_value_at, sanitized_rescale, spatial_sort_value,
+    Frame, effective_frame_metadata, grayscale_display_frame, normalized_photometric,
+    pixel_value_at, sanitized_rescale, spatial_sort_value,
 };
 use super::geometry::{
     GeometryDisposition, GeometryIssue, GeometryTolerances, SliceGeometry, VolumeGeometry,
@@ -540,6 +540,7 @@ pub struct Volume {
     slice_source: &'static str,
     positions: Vec<f64>,
     slice_origins: Vec<Vec3>,
+    use_origins: bool,
     regular: bool,
     tilt: GantryTiltCorrection,
     geometry: VolumeGeometry,
@@ -662,6 +663,12 @@ pub fn build_volume_with_tolerances(
         slice_sp = fallback.value;
         slice_source = fallback.source;
     }
+    let use_origins = geometry.gantry_tilted
+        || (geometry.regular
+            && slice_origins.iter().enumerate().any(|(i, p)| {
+                let d = p.sub(slice_origins[0].add(normal.scale(i as f64 * slice_sp)));
+                d.dot(d) > 1e-18
+            }));
     Ok(Arc::new(Volume {
         cols,
         rows,
@@ -676,6 +683,7 @@ pub fn build_volume_with_tolerances(
         slice_source,
         positions,
         slice_origins,
+        use_origins,
         regular: geometry.regular,
         tilt: GantryTiltCorrection {
             applied: geometry.gantry_tilted,
@@ -726,7 +734,7 @@ impl Volume {
         }
     }
     pub fn voxel_to_patient(&self, p: Vec3) -> Vec3 {
-        if self.tilt.applied {
+        if self.use_origins {
             return self
                 .slice_origin_at(p.z)
                 .add(self.axis_x.scale(p.x * self.col_spacing))
@@ -748,7 +756,7 @@ impl Volume {
         if !self.positions.is_empty() {
             z = self.position_to_index(d.dot(self.normal));
         }
-        if self.tilt.applied {
+        if self.use_origins {
             d = p.sub(self.slice_origin_at(z));
         }
         Vec3::new(
@@ -770,7 +778,7 @@ impl Volume {
             dy: 0.0,
             dpos: 0.0,
         };
-        if !self.tilt.applied {
+        if !self.use_origins {
             let d = base.sub(self.origin);
             line.affine = true;
             line.x0 = d.dot(self.axis_x) / self.col_spacing;
@@ -1162,15 +1170,18 @@ impl Volume {
             }
             return Ok(());
         }
-        let decoded = decode_grayscale_f32(&slice).map_err(|e| {
-            RenderError::new(
-                e.kind(),
-                format!("render: decode volume frame {}: {e}", index + 1),
-            )
-        })?;
-        let n = decoded.len().min(plane).min(values.len());
-        values[..n].copy_from_slice(&decoded[..n]);
-        Ok(())
+        let n = plane.min(values.len());
+        super::frame::grayscale_plane(&slice)
+            .and_then(|frame| {
+                display::decode_modality_f32_into(&frame, &mut values[..n])
+                    .map_err(|e| RenderError::other(e.to_string()))
+            })
+            .map_err(|e| {
+                RenderError::new(
+                    e.kind(),
+                    format!("render: decode volume frame {}: {e}", index + 1),
+                )
+            })
     }
     pub(crate) fn decode_stored_plane<T: display::StoredTarget>(
         &self,
@@ -1934,6 +1945,7 @@ fn regularize_patient_grid(source: &Arc<Volume>) -> Result<Volume, RenderError> 
         slice_source: slice_spacing_source::UNKNOWN,
         positions,
         slice_origins: origins,
+        use_origins: false,
         regular: true,
         tilt: GantryTiltCorrection::default(),
         geometry,
@@ -2050,6 +2062,7 @@ impl Volume {
             slice_source: slice_spacing_source::UNKNOWN,
             positions,
             slice_origins: origins,
+            use_origins: false,
             regular: true,
             tilt: GantryTiltCorrection::default(),
             geometry,
@@ -2096,6 +2109,7 @@ impl Volume {
             slice_source: slice_spacing_source::UNKNOWN,
             positions,
             slice_origins,
+            use_origins: tilt_applied,
             regular: false,
             tilt: GantryTiltCorrection {
                 applied: tilt_applied,

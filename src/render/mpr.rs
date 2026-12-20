@@ -1,5 +1,14 @@
 #![forbid(unsafe_code)]
 use super::vec3::Vec3;
+pub(crate) fn slab_intervals(thickness_mm: f64, max_step_mm: f64) -> f64 {
+    let ratio = thickness_mm / max_step_mm;
+    let nearest = ratio.round();
+    if (ratio - nearest).abs() <= 4.0 * f64::EPSILON * nearest {
+        nearest
+    } else {
+        ratio.ceil()
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MprPlane {
     Axial,

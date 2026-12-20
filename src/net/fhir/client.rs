@@ -73,6 +73,21 @@ struct Reply {
     location: String,
     data: Vec<u8>,
 }
+#[derive(Clone, Copy)]
+enum Accept {
+    Json(bool),
+    Document(bool),
+    Binary,
+}
+impl Accept {
+    fn media(self) -> &'static str {
+        match self {
+            Self::Document(true) => "application/fhir+xml",
+            Self::Binary => "application/octet-stream",
+            _ => "application/fhir+json",
+        }
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Client {
     base: Url,
@@ -134,10 +149,25 @@ impl Client {
         ctx: &Ctx,
         search: &ImagingSearch,
     ) -> Result<Vec<ImagingStudy>, Error> {
+        self.search_pages(ctx, IMAGING_STUDY_TYPE, search, decode_page)
+    }
+    pub fn search_resources(
+        &self,
+        ctx: &Ctx,
+        kind: &str,
+        search: &ImagingSearch,
+    ) -> Result<Vec<Vec<u8>>, Error> {
+        self.search_pages(ctx, kind, search, super::search_page::decode_resources)
+    }
+    fn search_pages<T>(
+        &self,
+        ctx: &Ctx,
+        kind: &str,
+        search: &ImagingSearch,
+        decode: impl Fn(&Ctx, &[u8]) -> Result<(Vec<T>, String), Error>,
+    ) -> Result<Vec<T>, Error> {
         let ctx = ctx.with_timeout(self.options.timeout);
-        let mut target = self.base.clone();
-        target.path.push('/');
-        target.path.push_str(IMAGING_STUDY_TYPE);
+        let mut target = self.type_url(kind)?;
         let query = encode_search(&search.parameters)?;
         let mut body: Option<Vec<u8>> = None;
         if search.by_post {
@@ -168,12 +198,12 @@ impl Client {
                 .min(self.options.max_total_bytes - total_bytes);
             let data = self.search_page(&ctx, &target, by_post, body.as_deref(), limit)?;
             total_bytes += data.len() as i64;
-            let (studies, next) = decode_page(&ctx, &data)?;
+            let (studies, next) = decode(&ctx, &data)?;
             results.extend(studies);
             if next.is_empty() {
                 return Ok(results);
             }
-            target = self.resolve_next(&target, &next)?;
+            target = self.resolve_next(&target, &next, kind)?;
             body = None;
             page += 1;
         }
@@ -211,6 +241,27 @@ impl Client {
         limit: i64,
         require_json: bool,
     ) -> Result<Reply, Error> {
+        self.negotiated(
+            ctx,
+            method,
+            target,
+            body,
+            extra,
+            limit,
+            Accept::Json(require_json),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn negotiated(
+        &self,
+        ctx: &Ctx,
+        method: &str,
+        target: &Url,
+        body: Option<(&[u8], &str)>,
+        extra: &[(&str, &str)],
+        limit: i64,
+        accept: Accept,
+    ) -> Result<Reply, Error> {
         let location = target.string();
         if location.len() > MAX_SEARCH_URL_BYTES {
             return Err(Error::Limit);
@@ -220,7 +271,7 @@ impl Client {
             .strip_prefix(self.base.path.as_str())
             .unwrap_or(&target.path);
         let url = urlrules::parse(&location).map_err(|_| Error::Request)?;
-        let mut headers = vec![("Accept".to_string(), "application/fhir+json".to_string())];
+        let mut headers = vec![("Accept".to_string(), accept.media().to_string())];
         if let Some((_, content_type)) = body {
             headers.push(("Content-Type".into(), content_type.into()));
         }
@@ -263,7 +314,8 @@ impl Client {
         let status = response.status_code;
         let etag = response.header.get("ETag").to_string();
         let location = response.header.get("Location").to_string();
-        if !(200..300).contains(&status) {
+        let ok = (200..300).contains(&status);
+        if !ok && (!matches!(accept, Accept::Document(_)) || (300..400).contains(&status)) {
             return Ok(Reply {
                 status,
                 etag,
@@ -271,11 +323,21 @@ impl Client {
                 data: Vec::new(),
             });
         }
-        let json = match parse_media_type(response.header.get("Content-Type")) {
-            Ok(m) => m.media_type == "application/fhir+json" || m.media_type == "application/json",
-            Err(_) => false,
+        let valid = match (
+            accept,
+            parse_media_type(response.header.get("Content-Type")),
+        ) {
+            (Accept::Binary, _) => true,
+            (Accept::Document(true), Ok(m)) => matches!(
+                m.media_type.as_str(),
+                "application/fhir+xml" | "application/xml"
+            ),
+            (_, Ok(m)) => {
+                m.media_type == "application/fhir+json" || m.media_type == "application/json"
+            }
+            _ => false,
         };
-        if require_json && !json {
+        if matches!(accept, Accept::Json(true)) && !valid {
             return Err(Error::Response);
         }
         if response.content_length > limit {
@@ -297,8 +359,11 @@ impl Client {
         if data.len() as i64 > limit {
             return Err(Error::Limit);
         }
-        if !data.is_empty() && !json {
+        if ok && !data.is_empty() && !valid {
             return Err(Error::Response);
+        }
+        if !valid {
+            data.clear();
         }
         Ok(Reply {
             status,
@@ -306,6 +371,69 @@ impl Client {
             location,
             data,
         })
+    }
+    pub fn exchange_instance(
+        &self,
+        ctx: &Ctx,
+        resource_type: &str,
+        id: &str,
+        xml: bool,
+        update: Option<&[u8]>,
+    ) -> Result<WriteOutcome, Error> {
+        let ctx = ctx.with_timeout(self.options.timeout);
+        context(&ctx)?;
+        let target = self.instance_url(resource_type, id)?;
+        if update.is_some_and(|data| data.len() as i64 > self.options.max_total_bytes) {
+            return Err(Error::Limit);
+        }
+        let format = Accept::Document(xml);
+        let method = if update.is_some() { "PUT" } else { "GET" };
+        let headers: &[(&str, &str)] = if update.is_some() {
+            &[("Prefer", "return=representation")]
+        } else {
+            &[]
+        };
+        let reply = self.negotiated(
+            &ctx,
+            method,
+            &target,
+            update.map(|v| (v, format.media())),
+            headers,
+            self.options.max_page_bytes,
+            format,
+        )?;
+        Ok(WriteOutcome {
+            status: reply.status,
+            etag: reply.etag,
+            location: reply.location,
+            body: reply.data,
+        })
+    }
+    pub fn fetch_binary(&self, ctx: &Ctx, absolute: &str) -> Result<Vec<u8>, Error> {
+        let url = parse_safe_url(absolute)?;
+        if !same_origin(&self.base, &url) || url.force_query || !url.raw_query.is_empty() {
+            return Err(Error::Endpoint);
+        }
+        let id = url.path.rsplit('/').next().ok_or(Error::Request)?;
+        let target = self.instance_url("Binary", id)?;
+        if target.path != url.path {
+            return Err(Error::Endpoint);
+        }
+        let ctx = ctx.with_timeout(self.options.timeout);
+        context(&ctx)?;
+        let reply = self.negotiated(
+            &ctx,
+            "GET",
+            &target,
+            None,
+            &[],
+            self.options.max_page_bytes,
+            Accept::Binary,
+        )?;
+        if reply.status != 200 {
+            return Err(Error::HttpStatus(reply.status));
+        }
+        Ok(reply.data)
     }
     fn instance_url(&self, resource_type: &str, id: &str) -> Result<Url, Error> {
         let type_ok = resource_type.len() <= 64
@@ -435,12 +563,12 @@ impl Client {
         target.raw_query.clear();
         Ok(target)
     }
-    fn resolve_next(&self, previous: &Url, raw: &str) -> Result<Url, Error> {
+    fn resolve_next(&self, previous: &Url, raw: &str, kind: &str) -> Result<Url, Error> {
         let reference = parse_safe_url(raw)?;
         let target = previous.resolve_reference(&reference);
         if !same_origin(&self.base, &target)
             || target.raw_query.is_empty()
-            || target.path != format!("{}/{IMAGING_STUDY_TYPE}", self.base.path)
+            || target.path != format!("{}/{kind}", self.base.path)
         {
             return Err(Error::Endpoint);
         }

@@ -33,5 +33,6 @@ pub fn validate_ae_title(title: &str) -> Result<()> {
     Ok(())
 }
 pub fn equal_ae_titles(a: &str, b: &str) -> bool {
-    normalize_ae_title(a) == normalize_ae_title(b)
+    let a = normalize_ae_title(a);
+    !a.is_empty() && a == normalize_ae_title(b)
 }

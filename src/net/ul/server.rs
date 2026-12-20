@@ -81,6 +81,7 @@ struct Shared {
     next_id: AtomicU64,
     running: (Mutex<usize>, Condvar),
     stopped: AtomicBool,
+    stop_negotiating: CancelToken,
     serving: AtomicBool,
     cancel: Mutex<CancelToken>,
     done: (Mutex<bool>, Condvar),
@@ -155,6 +156,7 @@ impl AssociationServer {
                 next_id: AtomicU64::new(1),
                 running: (Mutex::new(0), Condvar::new()),
                 stopped: AtomicBool::new(false),
+                stop_negotiating: CancelToken::new(),
                 serving: AtomicBool::new(false),
                 cancel: Mutex::new(CancelToken::new()),
                 done: (Mutex::new(false), Condvar::new()),
@@ -219,6 +221,9 @@ impl AssociationServer {
         let (lock, cond) = &self.shared.slots;
         let mut used = lock.lock().unwrap_or_else(PoisonError::into_inner);
         while *used >= self.shared.max {
+            if self.shared.stopped.load(Ordering::SeqCst) {
+                return Err(Error::sentinel(Kind::Closed));
+            }
             if let Some(k) = ctx.err() {
                 return Err(Error::sentinel(k));
             }
@@ -255,6 +260,21 @@ impl AssociationServer {
             let backpressure = self.options.saturation_policy == SaturationPolicy::Backpressure;
             if backpressure {
                 self.acquire_slot(ctx)?;
+            } else {
+                let (lock, cond) = &self.shared.running;
+                let mut n = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                while *n >= self.shared.max.saturating_add(2) {
+                    if self.shared.stopped.load(Ordering::SeqCst) {
+                        return Err(Error::sentinel(Kind::Closed));
+                    }
+                    if let Some(k) = ctx.err() {
+                        return Err(Error::sentinel(k));
+                    }
+                    n = cond
+                        .wait_timeout(n, Duration::from_millis(5))
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0;
+                }
             }
             let conn = match self.listener.accept_attempt(ctx) {
                 Ok(conn) => {
@@ -276,7 +296,7 @@ impl AssociationServer {
             if backpressure || self.try_acquire_slot() {
                 self.start_connection(ctx, conn);
             } else {
-                self.reject_saturated(ctx, &conn);
+                self.start_rejection(ctx, conn);
             }
         }
     }
@@ -355,6 +375,9 @@ impl AssociationServer {
             .remove(&id);
         conn.close();
         Self::release_slot(shared);
+        Self::end_worker(shared);
+    }
+    fn end_worker(shared: &Shared) {
         let (lock, cond) = &shared.running;
         *lock.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
         cond.notify_all();
@@ -366,9 +389,40 @@ impl AssociationServer {
             n = cond.wait(n).unwrap_or_else(PoisonError::into_inner);
         }
     }
-    fn reject_saturated(&self, ctx: &Ctx, conn: &Arc<Conn>) {
-        let options = &self.options.accept;
-        let ctx = ctx.with_optional_timeout(options.negotiation_timeout);
+    fn start_rejection(&self, ctx: &Ctx, conn: Arc<Conn>) {
+        let options = self.options.accept.clone();
+        let ctx = ctx
+            .with_cancel(&self.shared.stop_negotiating)
+            .with_optional_timeout(options.negotiation_timeout);
+        let shared = self.shared.clone();
+        *shared
+            .running
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) += 1;
+        let worker = conn.clone();
+        let started = self.spawn_worker(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                Self::reject_saturated(&shared, &options, &ctx, &worker);
+            }));
+            if result.is_err() {
+                shared
+                    .counters
+                    .negotiation_panics
+                    .fetch_add(1, Ordering::SeqCst);
+            }
+            worker.close();
+            Self::end_worker(&shared);
+        });
+        if let Err(e) = started {
+            conn.close();
+            Self::end_worker(&self.shared);
+            self.report_accept_error(&Error::other(format!(
+                "dicom ul: rejection thread did not start: {e}"
+            )));
+        }
+    }
+    fn reject_saturated(shared: &Shared, options: &AcceptOptions, ctx: &Ctx, conn: &Arc<Conn>) {
         let Ok(state) = OperationalState::new(
             options.observability.as_ref(),
             AssociationRole::Scp,
@@ -380,14 +434,14 @@ impl AssociationServer {
         state.set_connection(conn);
         #[cfg(feature = "tls")]
         if let Some(tls) = &options.tls_config
-            && conn.start_tls_server(tls, &ctx).is_err()
+            && conn.start_tls_server(tls, ctx).is_err()
         {
             state.close();
             conn.close();
             return;
         }
         let Ok(pdu) = read_observed(
-            &ctx,
+            ctx,
             conn,
             options.max_pdu,
             options.max_association_pdu,
@@ -407,14 +461,15 @@ impl AssociationServer {
             source: ASSOCIATE_RJ_SOURCE_SERVICE_PROVIDER_PRESENTATION,
             reason: ASSOCIATE_RJ_REASON_LOCAL_LIMIT_EXCEEDED,
         };
-        self.shared.counters.rejected.fetch_add(1, Ordering::SeqCst);
+        shared.counters.rejected.fetch_add(1, Ordering::SeqCst);
         notify_rejection_audit(options, Some(&rq), conn, &rj);
-        let _ = write_observed(&ctx, conn, &Pdu::AssociateRj(rj), &state);
+        let _ = write_observed(ctx, conn, &Pdu::AssociateRj(rj), &state);
         linger_close(conn, artim_timeout(options.artim_timeout));
         state.close();
     }
     pub fn shutdown(&self, ctx: Option<&Ctx>) -> Result<()> {
         self.shared.stopped.store(true, Ordering::SeqCst);
+        self.shared.stop_negotiating.cancel();
         self.listener.close();
         if !self.shared.serving.load(Ordering::SeqCst) {
             self.finish();
@@ -522,7 +577,7 @@ fn serve_connection(
     let c = &shared.counters;
     c.negotiating.fetch_add(1, Ordering::SeqCst);
     let accepted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        super::association::accept(conn.clone(), accept)
+        super::association::accept_until(conn.clone(), accept, Some(&shared.stop_negotiating))
     }));
     c.negotiating.fetch_sub(1, Ordering::SeqCst);
     let assoc = match accepted {

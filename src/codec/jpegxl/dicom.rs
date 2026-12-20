@@ -3,7 +3,7 @@ use super::codestream::{decode, read_codestream_header};
 use super::jpegparse::parse_jpeg;
 use super::{
     Error, ErrorKind, Image, LosslessOptions, LossyOptions, MAX_LOSSY_QUALITY, MIN_LOSSY_QUALITY,
-    container, encode_lossless, encode_lossy, recompress_jpeg, reconstruct_jpeg,
+    container, encode_lossless, encode_lossy, reconstruct_jpeg,
 };
 use crate::codec::jpeg;
 use crate::object::Object;
@@ -89,6 +89,14 @@ pub fn decode_frames(
     obj: &Object,
     syntax_uid: Option<&str>,
 ) -> Result<Frames, DicomError> {
+    decode_frames_with_color(pixel, obj, syntax_uid, jpeg::ColorConversion::default())
+}
+pub(crate) fn decode_frames_with_color(
+    pixel: &PixelData<'_>,
+    obj: &Object,
+    syntax_uid: Option<&str>,
+    color: jpeg::ColorConversion,
+) -> Result<Frames, DicomError> {
     let PixelData::Encapsulated {
         offset_table,
         fragments,
@@ -102,7 +110,7 @@ pub fn decode_frames(
     };
     let m = extract_metadata(obj)
         .map_err(|e| DicomError::new(DicomErrorKind::Pixel(e.kind), e.to_string()))?;
-    validate_decode_metadata(&m)?;
+    validate_decode_metadata(&m, syntax_uid)?;
     const MAX_REQUEST_BYTES: i64 = 512 << 20;
     let size = frame_size(&m);
     if size <= 0
@@ -133,6 +141,16 @@ pub fn decode_frames(
     };
     for (i, payload) in payloads.iter().enumerate() {
         if has_reconstruction_data(payload) {
+            if syntax_uid == Some(UID_LOSSLESS)
+                || normalized_photometric(&m.photometric_interpretation) == "XYB"
+            {
+                return Err(DicomError::pixel(
+                    PixelErrorKind::IncompatiblePixelData,
+                    ERR_INCOMPATIBLE,
+                    "JPEG reconstruction conflicts with transfer syntax or color model",
+                )
+                .in_frame(i));
+            }
             let jpg = reconstruct_jpeg(payload).map_err(|e| DicomError::from(e).in_frame(i))?;
             jpeg_frames.get_or_insert_with(Vec::new).push(jpg);
             continue;
@@ -153,9 +171,9 @@ pub fn decode_frames(
     if jpeg_frames.len() != payloads.len() {
         return Err(mixed());
     }
-    decode_reconstructed_jpeg(&jpeg_frames, &m)
+    decode_reconstructed_jpeg(&jpeg_frames, &m, color)
 }
-fn validate_decode_metadata(m: &Metadata) -> Result<(), DicomError> {
+fn validate_decode_metadata(m: &Metadata, syntax_uid: Option<&str>) -> Result<(), DicomError> {
     if m.rows == 0 || m.columns == 0 || m.number_of_frames <= 0 {
         return Err(DicomError::pixel(
             PixelErrorKind::InvalidMetadata,
@@ -206,7 +224,44 @@ fn validate_decode_metadata(m: &Metadata) -> Result<(), DicomError> {
             ),
         ));
     }
+    if syntax_uid == Some(UID_JPEG_RECOMPRESSION)
+        && (m.bits_allocated != 8 || m.bits_stored != 8 || m.pixel_representation != 0)
+    {
+        return Err(DicomError::codec(
+            ErrorKind::Unsupported,
+            "JPEG reconstruction requires unsigned 8-bit samples",
+        ));
+    }
+    let photometric = normalized_photometric(&m.photometric_interpretation);
+    if (m.samples_per_pixel == 1 && !matches!(photometric.as_str(), "MONOCHROME1" | "MONOCHROME2"))
+        || (m.samples_per_pixel == 3 && syntax_uid == Some(UID_LOSSLESS) && photometric != "RGB")
+    {
+        return Err(DicomError::codec(
+            ErrorKind::Unsupported,
+            format!("PhotometricInterpretation={photometric}"),
+        ));
+    }
     Ok(())
+}
+pub fn decode_native_frame(
+    payload: &[u8],
+    metadata: &Metadata,
+    uid: &str,
+) -> Result<(Vec<u8>, String), DicomError> {
+    validate_decode_metadata(metadata, Some(uid))?;
+    if metadata.number_of_frames != 1
+        || !matches!(uid, UID_LOSSLESS | UID_JPEG_XL)
+        || has_reconstruction_data(payload)
+    {
+        return Err(DicomError::unsupported_metadata("JPEG XL pixel frame"));
+    }
+    if frame_size(metadata) > 512 << 20 || payload.len() > 512 << 20 {
+        return Err(DicomError::codec(
+            ErrorKind::Limit,
+            "frame exceeds resource limit",
+        ));
+    }
+    decode_pixel_frame(payload, metadata, uid == UID_JPEG_XL)
 }
 fn decode_pixel_frame(
     payload: &[u8],
@@ -282,10 +337,15 @@ fn check_frame_info(payload: &[u8], m: &Metadata) -> Result<(), DicomError> {
 fn has_reconstruction_data(payload: &[u8]) -> bool {
     container::parse(payload).is_ok_and(|c| c.jbrd.is_some())
 }
-fn decode_reconstructed_jpeg(frames: &[Vec<u8>], m: &Metadata) -> Result<Frames, DicomError> {
+fn decode_reconstructed_jpeg(
+    frames: &[Vec<u8>],
+    m: &Metadata,
+    color: jpeg::ColorConversion,
+) -> Result<Frames, DicomError> {
     let refs: Vec<&[u8]> = frames.iter().map(Vec::as_slice).collect();
     let options = jpeg::DecodeOptions {
         syntax: jpeg::Syntax::Auto,
+        color,
         ..Default::default()
     };
     jpeg::decode_frames(&refs, &to_codec_metadata(m), options)
@@ -297,6 +357,18 @@ pub(crate) fn frame_payloads(
     fragments: &[Vec<u8>],
     frames: i64,
 ) -> Result<Vec<Vec<u8>>, DicomError> {
+    let blocks: Vec<_> = fragments.iter().map(Vec::as_slice).collect();
+    let ranges = frame_ranges(offset_table, &blocks, frames)?;
+    Ok(ranges
+        .into_iter()
+        .map(|range| blocks.get(range).unwrap_or_default().concat())
+        .collect())
+}
+pub(crate) fn frame_ranges(
+    offset_table: &[u8],
+    fragments: &[&[u8]],
+    frames: i64,
+) -> Result<Vec<std::ops::Range<usize>>, DicomError> {
     let layout = |detail: String| {
         DicomError::new(
             DicomErrorKind::FragmentLayout,
@@ -306,13 +378,39 @@ pub(crate) fn frame_payloads(
     if fragments.is_empty() {
         return Err(layout("no fragments".into()));
     }
-    if fragments.len() as i64 == frames {
-        return Ok(fragments.to_vec());
+    if frames <= 0
+        || frames > fragments.len() as i64
+        || fragments.iter().any(|part| part.is_empty())
+    {
+        return Err(layout("empty fragment or invalid frame count".into()));
     }
-    if frames == 1 {
-        return Ok(vec![fragments.concat()]);
+    if offset_table.is_empty() {
+        if frames == 1 {
+            return Ok(std::iter::once(0..fragments.len()).collect());
+        }
+        if fragments.len() as i64 == frames {
+            return Ok((0..fragments.len())
+                .map(|i| i..i.saturating_add(1))
+                .collect());
+        }
+        let starts: Vec<_> = fragments
+            .iter()
+            .enumerate()
+            .filter(|(_, part)| {
+                part.starts_with(&[0xff, 0x0a]) || part.starts_with(&container::SIGNATURE)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if starts.first() == Some(&0) && starts.len() as i64 == frames {
+            return Ok(starts
+                .iter()
+                .copied()
+                .zip(starts.iter().copied().skip(1).chain([fragments.len()]))
+                .map(|(a, b)| a..b)
+                .collect());
+        }
     }
-    if frames < 0 || offset_table.len() as i64 != frames.saturating_mul(4) {
+    if offset_table.len() as i64 != frames.saturating_mul(4) {
         return Err(layout(format!(
             "{} fragments for {frames} frames without a Basic Offset Table",
             fragments.len()
@@ -344,9 +442,9 @@ pub(crate) fn frame_payloads(
     first.push(fragments.len());
     Ok(first
         .windows(2)
-        .map(|w| match *w {
-            [a, b] => fragments.get(a..b).unwrap_or_default().concat(),
-            _ => Vec::new(),
+        .filter_map(|w| match *w {
+            [a, b] => Some(a..b),
+            _ => None,
         })
         .collect())
 }
@@ -390,7 +488,7 @@ impl LossyEncoder {
         )?)
     }
 }
-fn frame_image(frame: &[u8], m: &Metadata) -> Result<Image, DicomError> {
+pub(super) fn frame_image(frame: &[u8], m: &Metadata) -> Result<Image, DicomError> {
     let field = if m.rows == 0 {
         "Rows"
     } else if m.columns == 0 {
@@ -508,7 +606,13 @@ pub fn transcode_codestreams(
         .enumerate()
         .map(|(i, payload)| {
             let out = if target_uid == UID_JPEG_RECOMPRESSION {
-                recompress_jpeg(trim_jpeg_pad(payload)).map_err(DicomError::from)
+                let expected = if source_uid == UID_JPEG_BASELINE {
+                    0xc0
+                } else {
+                    0xc1
+                };
+                super::recompress::recompress_for(trim_jpeg_pad(payload), Some(expected))
+                    .map_err(DicomError::from)
             } else {
                 reconstruct_for(payload, target_uid)
             };

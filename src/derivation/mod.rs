@@ -5,6 +5,7 @@ use crate::object::text::{raw_string_values, trim_text_value};
 use crate::object::{DataSet, Element, Object, Tag, Value, Vr};
 pub mod corrected;
 pub mod identity;
+const TAG_LONG_CODE_VALUE: Tag = Tag::new(0x0008, 0x0119);
 const TAG_CODE_VALUE: Tag = Tag::new(0x0008, 0x0100);
 const TAG_CODING_SCHEME_DESIGNATOR: Tag = Tag::new(0x0008, 0x0102);
 const TAG_CODE_MEANING: Tag = Tag::new(0x0008, 0x0104);
@@ -103,7 +104,14 @@ impl Code {
     }
     pub fn item(&self) -> DataSet {
         dio::data_set(vec![
-            dio::sh(TAG_CODE_VALUE, trim_space(&self.value)),
+            {
+                let value = trim_space(&self.value);
+                if value.chars().count() > 16 {
+                    dio::str_elem(TAG_LONG_CODE_VALUE, Vr::UC, value)
+                } else {
+                    dio::sh(TAG_CODE_VALUE, value)
+                }
+            },
             dio::sh(TAG_CODING_SCHEME_DESIGNATOR, trim_space(&self.scheme)),
             dio::lo(TAG_CODE_MEANING, trim_space(&self.meaning)),
         ])
@@ -120,8 +128,13 @@ impl Code {
             }
             String::new()
         };
-        text(TAG_CODE_VALUE) == trim_space(&self.value)
-            && text(TAG_CODING_SCHEME_DESIGNATOR) == trim_space(&self.scheme)
+        let value = text(TAG_CODE_VALUE);
+        let long = text(TAG_LONG_CODE_VALUE);
+        (if value.is_empty() {
+            long == trim_space(&self.value)
+        } else {
+            long.is_empty() && value == trim_space(&self.value)
+        }) && text(TAG_CODING_SCHEME_DESIGNATOR) == trim_space(&self.scheme)
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -373,4 +386,16 @@ pub fn lossy_description(method: &str, ratio: f64) -> String {
         trim_space(method),
         crate::numtext::format_float(ratio, 'g', 4)
     )
+}
+#[test]
+fn long_derivation_codes_keep_their_identity_without_overflowing_sh() {
+    for (value, tag, vr) in [
+        ("1234567890123456", TAG_CODE_VALUE, Vr::SH),
+        ("TEMPORAL_STATISTIC", TAG_LONG_CODE_VALUE, Vr::UC),
+    ] {
+        let code = Code::new(value, "99ISIX", "Temporal statistic");
+        let item = code.item();
+        assert!(item.elements.iter().any(|e| e.tag() == tag && e.vr() == vr));
+        assert!(code.equal(&item));
+    }
 }

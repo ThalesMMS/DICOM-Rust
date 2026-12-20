@@ -7,7 +7,7 @@ use super::cpr_limits::{
 use super::cpr_path_assistant::{finite_vec3, positive_finite};
 use super::error::RenderError;
 use super::frame::{RenderImage, display_gray_mapped};
-use super::mpr::Plane;
+use super::mpr::{Plane, slab_intervals};
 use super::parallel::{Cancellation, ctx_err, parallel_rows_worker_context};
 use super::vec3::Vec3;
 use super::view_state::Interpolation;
@@ -225,7 +225,7 @@ fn cpr_slab_sample_count(req: &CprRequest) -> Result<i64, CprError> {
     let thickness = req.thickness_mm;
     if positive_finite(thickness) {
         let step = cpr_physical_sampling_step(req.volume.as_deref());
-        let count_float = (thickness / step).ceil() + 1.0;
+        let count_float = slab_intervals(thickness, step) + 1.0;
         if !positive_finite(count_float) {
             return Err(CprError::input(
                 "slab_samples",

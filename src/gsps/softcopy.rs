@@ -1,3 +1,4 @@
+pub mod interchange;
 use super::ReferencedImage;
 use super::{
     Error, GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE, Kind, State,

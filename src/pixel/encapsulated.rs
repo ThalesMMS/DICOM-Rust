@@ -634,7 +634,7 @@ impl<'a> Plan<'a> {
     pub fn frame_length(&self, index: usize) -> Option<u64> {
         self.frames.get(index).map(|f| f.length)
     }
-    pub(crate) fn frame_items(&self, index: usize) -> Option<(usize, usize, u64)> {
+    pub fn frame_items(&self, index: usize) -> Option<(usize, usize, u64)> {
         self.frames.get(index).map(|f| (f.start, f.end, f.length))
     }
     pub fn max_frame_bytes(&self) -> u64 {
@@ -991,6 +991,7 @@ enum J2kState {
     HeaderSegment,
     Bitstream,
     BitstreamCode,
+    Sop,
     End,
 }
 #[derive(Debug, Clone, Default)]
@@ -1143,14 +1144,26 @@ impl J2kScanner {
                     self.state = S::End;
                     return Ok(true);
                 }
-                0..=0x8f | 0x91 | 0x92 => self.state = S::Bitstream,
-                0xff => {}
+                0..=0x8f | 0x92 => self.state = S::Bitstream,
+                0x91 => {
+                    self.state = S::Sop;
+                    self.remaining = 4;
+                }
                 _ => {
                     return Err(Error::layout_detail(format!(
                         "unexpected marker FF{b:02X} in JPEG 2000 packet data"
                     )));
                 }
             },
+            S::Sop => {
+                if (self.remaining == 4 && b != 0) || (self.remaining == 3 && b != 4) {
+                    return Err(Error::layout_detail("invalid JPEG 2000 SOP length"));
+                }
+                self.remaining = self.remaining.saturating_sub(1);
+                if self.remaining == 0 {
+                    self.state = S::Bitstream;
+                }
+            }
             S::End => return Err(Error::layout_detail("data after EOC")),
         }
         Ok(false)
@@ -1208,6 +1221,20 @@ pub fn validate_frame(data: &[u8], format: Format) -> Result<(), Error> {
     Ok(())
 }
 pub fn jpeg_scan_selection_values(data: &[u8]) -> Result<Vec<i64>, Error> {
+    scan_values(data, |p| i64::from(p.selection))
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JpegScan {
+    pub components: u8,
+    pub selection: u8,
+    pub end: u8,
+    pub high: u8,
+    pub low: u8,
+}
+pub fn jpeg_scans(data: &[u8]) -> Result<Vec<JpegScan>, Error> {
+    scan_values(data, |p| p)
+}
+fn scan_values<T>(data: &[u8], project: impl Fn(JpegScan) -> T) -> Result<Vec<T>, Error> {
     let mut s = MarkerScanner::new(Format::JPEG);
     let mut values = Vec::new();
     let invalid = || Error::layout_detail("invalid SOS");
@@ -1230,8 +1257,14 @@ pub fn jpeg_scan_selection_values(data: &[u8]) -> Result<Vec<i64>, Error> {
             {
                 return Err(invalid());
             }
-            let ss = payload.get(count.saturating_mul(2).saturating_add(1));
-            values.push(i64::from(ss.copied().unwrap_or_default()));
+            let [selection, end, approximation] = payload.last_chunk::<3>().ok_or_else(invalid)?;
+            values.push(project(JpegScan {
+                components: count as u8,
+                selection: *selection,
+                end: *end,
+                high: approximation >> 4,
+                low: approximation & 15,
+            }));
         }
         if s.feed(b)? {
             let remaining = data.get(i.saturating_add(1)..).unwrap_or_default();
@@ -1281,7 +1314,26 @@ fn scan_frame_starts(
         let mut eoi_offset = 0u64;
         let mut offset = 0u64;
         while offset < size {
-            let chunk = (buffer.len() as u64).min(size.saturating_sub(offset));
+            if let FrameScanner::J2k(ref mut s) = scanner
+                && matches!(s.state, J2kState::TilePart)
+                && s.remaining > 0
+            {
+                let skip = (s.remaining as u64).min(size.saturating_sub(offset));
+                offset = offset.saturating_add(skip);
+                s.remaining = s.remaining.saturating_sub(skip as i64);
+                if s.remaining == 0 {
+                    s.state = J2kState::Marker;
+                }
+                continue;
+            }
+            let window = if let FrameScanner::J2k(ref s) = scanner
+                && !matches!(s.state, J2kState::Bitstream | J2kState::BitstreamCode)
+            {
+                256
+            } else {
+                buffer.len() as u64
+            };
+            let chunk = window.min(size.saturating_sub(offset));
             let data = buffer.get_mut(..chunk as usize).unwrap_or_default();
             read_exact(p.source.as_ref(), i, data, offset)?;
             let mut rest: &[u8] = data;

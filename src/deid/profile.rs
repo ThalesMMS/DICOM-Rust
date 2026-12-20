@@ -362,6 +362,8 @@ fn guard<T>(f: impl FnOnce() -> Result<T, CallbackError>) -> Result<T, Error> {
         _ => Err(Error::bare(Kind::ProfileCallback)),
     }
 }
+pub type ReportContentProvider =
+    fn(&Object, &mut UidRemapper) -> Result<Option<Element>, CallbackError>;
 #[derive(Default)]
 pub struct BasicProfileOptions {
     pub selected_options: Vec<ProfileOption>,
@@ -369,6 +371,7 @@ pub struct BasicProfileOptions {
     pub require_resolved_conditional: bool,
     pub cleaner: Option<ElementCleaner>,
     pub dummy_value_provider: Option<DummyValueProvider>,
+    pub report_content_provider: Option<ReportContentProvider>,
     pub date_shift_policy: Option<DateShiftPolicy>,
     pub safe_private_registry: Option<SafePrivateRegistry>,
     pub pixel_cleaner: Option<ProfilePixelCleaner>,
@@ -635,6 +638,30 @@ impl CompiledTable {
         None
     }
 }
+fn choose_rule(
+    rule: &Rule,
+    selected: impl Fn(ProfileOption) -> bool,
+) -> (ActionCode, Option<ProfileOption>) {
+    let mut code = rule[0].unwrap_or(ActionCode::X);
+    let mut source = None;
+    for (option, column) in TABLE_OPTION_COLUMNS {
+        if selected(option)
+            && let Some(value) = rule[column]
+        {
+            code = value;
+            source = Some(option);
+        }
+    }
+    (code, source)
+}
+pub fn profile_rule(
+    tag: Tag,
+    options: &[ProfileOption],
+) -> Option<(ActionCode, Option<ProfileOption>)> {
+    profile_table()
+        .lookup(tag)
+        .map(|r| choose_rule(&r, |option| options.contains(&option)))
+}
 struct StructuredTable {
     rules: HashMap<(String, String, String), (&'static str, ScRule)>,
     aliases: HashMap<(String, String), (String, String)>,
@@ -857,6 +884,7 @@ fn plan(
         big_endian: obj.value_big_endian(),
         pixel_redaction: None,
         preview_only: false,
+        report_content: None,
     };
     if state.selected(ProfileOption::CleanStructuredContent) {
         state.report.structured_content_source =
@@ -897,6 +925,30 @@ fn plan(
             return Err(Error::bare(Kind::UnrepresentableDateShift));
         }
         state.date_shift_days = shift;
+    }
+    if let Some(provider) = options.report_content_provider
+        && state
+            .sop_class_uid
+            .starts_with("1.2.840.10008.5.1.4.1.1.88.")
+        && obj.has(TAG_CONTENT_SEQUENCE)
+        && !obj.value_big_endian()
+    {
+        state.report_content = guard(|| provider(obj, state.uids))?;
+        if let Some(content) = &state.report_content {
+            if content.tag() != TAG_CONTENT_SEQUENCE
+                || content.vr() != Vr::SQ
+                || !matches!(&content.value,Value::Sequence(items) if !items.is_empty())
+            {
+                return Err(Error::bare(Kind::ProfileCallback));
+            }
+            validate_budget(
+                &DataSet {
+                    elements: vec![content.clone()],
+                    item_offset: None,
+                },
+                &state.limits,
+            )?;
+        }
     }
     let result = state.transform_data_set(&source, &[], 0)?;
     let mut planned = Object::from_data_set(result);
@@ -996,6 +1048,7 @@ struct Planner<'a> {
     big_endian: bool,
     pixel_redaction: Option<super::pixel_redaction::PixelRedactionReport>,
     preview_only: bool,
+    report_content: Option<Element>,
 }
 fn limit() -> Error {
     Error::bare(Kind::ProfileResourceLimit)
@@ -1353,6 +1406,16 @@ fn add_days(t: dcmtime::ZonedTime, days: i64) -> dcmtime::ZonedTime {
         t.offset(),
     )
 }
+pub fn shift_profile_date(element: &Element, days: i64) -> Result<Element, Error> {
+    if !matches!(element.vr(), Vr::DA | Vr::DT)
+        || days == 0
+        || days.unsigned_abs() > 36_600
+        || string_values(element).is_empty()
+    {
+        return Err(Error::bare(Kind::UnrepresentableDateShift));
+    }
+    shift_temporal_element(element, days)
+}
 fn shift_temporal_element(element: &Element, days: i64) -> Result<Element, Error> {
     let h = &element.header;
     if matches!(element.value, Value::Nil) && h.length_set && h.length > 0 {
@@ -1699,6 +1762,64 @@ impl Planner<'_> {
                 self.record(path, tag, ActionCode::X, ProfileAction::Remove, reason)?;
                 continue;
             }
+            if self.selected(ProfileOption::CleanGraphics)
+                && tag.group == 0x0070
+                && matches!(tag.element, 0x0081 | 0x0068 | 0x0080)
+            {
+                let vr = if tag.element == 0x0080 {
+                    Vr::CS
+                } else {
+                    Vr::LO
+                };
+                if source_element.vr() != vr {
+                    return Err(Error::bare(Kind::ProfileCallback));
+                }
+                self.record(
+                    path,
+                    tag,
+                    ActionCode::C,
+                    ProfileAction::Clean,
+                    "graphic-description",
+                )?;
+                self.report.summary.cleaned += 1;
+                result
+                    .elements
+                    .push(raw_element(tag, vr, b"CLEANED".to_vec()));
+                continue;
+            }
+            if path.is_empty()
+                && self.selected(ProfileOption::CleanStructuredContent)
+                && self
+                    .sop_class_uid
+                    .starts_with("1.2.840.10008.5.1.4.1.1.88.")
+            {
+                if tag == Tag::new(0x0040, 0xa073) {
+                    self.consume_element_budget(source_element, depth)?;
+                    self.record(
+                        path,
+                        tag,
+                        ActionCode::X,
+                        ProfileAction::Remove,
+                        "structured-report-unverified",
+                    )?;
+                    self.report.summary.removed += 1;
+                    continue;
+                }
+                if tag == Tag::new(0x0040, 0xa493) {
+                    self.record(
+                        path,
+                        tag,
+                        ActionCode::C,
+                        ProfileAction::Clean,
+                        "structured-report-unverified",
+                    )?;
+                    self.report.summary.cleaned += 1;
+                    result
+                        .elements
+                        .push(raw_element(tag, Vr::CS, b"UNVERIFIED".to_vec()));
+                    continue;
+                }
+            }
             let Some(rule) = self.table.lookup(tag) else {
                 if let Value::Sequence(items) = &source_element.value {
                     let transformed = if self.selected(ProfileOption::CleanStructuredContent)
@@ -1759,6 +1880,46 @@ impl Planner<'_> {
         out.header.length_set = true;
         Ok(out)
     }
+    fn recursive_sr_item(&self, item: &DataSet) -> bool {
+        if !self
+            .sop_class_uid
+            .starts_with("1.2.840.10008.5.1.4.1.1.88.")
+            || find_element(item, TAG_STRUCTURED_TEXT_VALUE).is_some()
+            || find_element(item, TAG_STRUCTURED_PERSON_NAME_VALUE).is_some()
+        {
+            return false;
+        }
+        let Some(vt) = data_set_string(item, TAG_CONTENT_VALUE_TYPE) else {
+            return false;
+        };
+        let kos = self.sop_class_uid == "1.2.840.10008.5.1.4.1.1.88.59";
+        let Some(concept) = find_element(item, TAG_CONCEPT_NAME_CODE_SEQUENCE) else {
+            return kos
+                && matches!(vt.as_str(), "IMAGE" | "COMPOSITE")
+                && find_element(item, TAG_REFERENCED_SOP_SEQUENCE).is_some();
+        };
+        let Value::Sequence(items) = &concept.value else {
+            return false;
+        };
+        let [c] = items.as_slice() else { return false };
+        let code = data_set_string(c, TAG_CODE_VALUE);
+        let scheme = data_set_string(c, TAG_CODING_SCHEME_DESIGNATOR);
+        match (scheme.as_deref(), code.as_deref(), vt.as_str()) {
+            (Some("DCM"), Some("113000"), "IMAGE" | "COMPOSITE") if kos => {
+                find_element(item, TAG_REFERENCED_SOP_SEQUENCE).is_some()
+            }
+            (Some("DCM"), Some("121191"), "COMPOSITE") => {
+                find_element(item, TAG_REFERENCED_SOP_SEQUENCE).is_some()
+            }
+            (Some("DCM"), Some("111030"), "SCOORD") => {
+                find_element(item, Tag::new(0x0070, 0x0022)).is_some()
+            }
+            (Some("SCT"), Some("410668003"), "NUM") => {
+                find_element(item, TAG_STRUCTURED_MEASURED_VALUE_SEQUENCE).is_some()
+            }
+            _ => false,
+        }
+    }
     fn structured_content_rule(&self, item: &DataSet) -> Option<(&'static str, ScRule)> {
         let value_type = data_set_string(item, TAG_CONTENT_VALUE_TYPE)?;
         let concept = find_element(item, TAG_CONCEPT_NAME_CODE_SEQUENCE)?;
@@ -1813,6 +1974,18 @@ impl Planner<'_> {
                     item_index: index,
                 },
             );
+            if self.recursive_sr_item(item) {
+                self.record(
+                    &item_path,
+                    element.tag(),
+                    ActionCode::C,
+                    ProfileAction::Clean,
+                    "structured-content-reference",
+                )?;
+                self.report.summary.cleaned += 1;
+                out_items.push(self.transform_data_set(item, &item_path, depth + 1)?);
+                continue;
+            }
             let Some((value_type, rule)) = self.structured_content_rule(item) else {
                 return Err(Error::bare(Kind::UnclassifiedStructuredContent));
             };
@@ -2005,13 +2178,7 @@ impl Planner<'_> {
         Ok(())
     }
     fn selected_action_code(&self, rule: &Rule) -> ActionCode {
-        let mut code = rule[0];
-        for (option, column) in TABLE_OPTION_COLUMNS {
-            if self.selected(option) && rule[column].is_some() {
-                code = rule[column];
-            }
-        }
-        code.unwrap_or(ActionCode::X)
+        choose_rule(rule, |option| self.selected(option)).0
     }
     fn attribute_context(
         &self,
@@ -2070,6 +2237,22 @@ impl Planner<'_> {
         {
             return Err(Error::bare(Kind::DeferredValueUnavailable));
         }
+        if path.is_empty()
+            && action == ProfileAction::Dummy
+            && tag == TAG_CONTENT_SEQUENCE
+            && element.vr() == Vr::SQ
+            && let Some(content) = self.report_content.take()
+        {
+            self.record(
+                path,
+                tag,
+                code,
+                ProfileAction::Clean,
+                "reconstructed-sr-content",
+            )?;
+            self.report.summary.cleaned += 1;
+            return Ok(Some(content));
+        }
         self.record(path, tag, code, action, reason)?;
         match action {
             ProfileAction::Remove => {
@@ -2115,6 +2298,14 @@ impl Planner<'_> {
                 self.clean_element(path, element, code).map(Some)
             }
             ProfileAction::RemapUid => {
+                if element.vr() == Vr::SQ {
+                    let Value::Sequence(items) = &element.value else {
+                        return Err(Error::bare(Kind::StructuredContentValue));
+                    };
+                    return self
+                        .transform_sequence(element, items, path, depth)
+                        .map(Some);
+                }
                 let (mapped, unresolved) = self.remap_uid_element(element);
                 self.report.summary.uids_unresolved += unresolved;
                 self.report.summary.uids_remapped += (string_values(element).len() as i64).max(1);

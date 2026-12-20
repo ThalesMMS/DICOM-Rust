@@ -2,6 +2,7 @@
 mod error;
 mod read;
 pub mod temporal_map;
+pub mod tofts;
 use crate::fmath;
 use crate::numtext::format_float;
 use crate::render::stablesort::slice_stable;
@@ -45,6 +46,8 @@ impl AcquisitionTimestamp {
 }
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FrameMetadata {
+    pub nominal_rr_ms: Option<f64>,
+    pub heart_rate: Option<f64>,
     pub frame_index: i64,
     pub temporal_position: i64,
     pub has_temporal_position: bool,

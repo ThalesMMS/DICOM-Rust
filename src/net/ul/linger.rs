@@ -30,6 +30,12 @@ pub fn provider_abort_reason(err: &Error) -> Option<u8> {
     if is(Kind::UnexpectedPdu) {
         return Some(ABORT_REASON_UNEXPECTED_PDU);
     }
+    if is(Kind::DuplicateUserItem) {
+        return Some(ABORT_REASON_UNEXPECTED_PDU_PARAMETER);
+    }
+    if is(Kind::InvalidPduField) {
+        return Some(ABORT_REASON_INVALID_PDU_PARAMETER);
+    }
     if is(Kind::InvalidPduItem) || is(Kind::InvalidUserItem) {
         return Some(ABORT_REASON_UNRECOGNIZED_PDU_PARAMETER);
     }

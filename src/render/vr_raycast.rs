@@ -1255,6 +1255,9 @@ pub(crate) fn render_vr_prepared_inner(
     if preset.mode != VrMode::DVR || fusion.is_some() || labels.is_some() {
         sampling_quality.adaptive_step = VrAdaptiveStep::default();
     }
+    if let Some(clip) = clip {
+        sampling_quality = clip.fit_slab_sampling(vol, sampling_quality);
+    }
     let plan = match volume_vr_ray_sampling(vol, &sampling_quality) {
         Ok(plan) => plan,
         Err(e) => return (None, Some(VrRenderError::Sampling(e))),
@@ -1308,11 +1311,7 @@ pub(crate) fn render_vr_prepared_inner(
         Err(e) => return (blank(), Some(e.into())),
     };
     let geometry_ref = geometry.as_ref();
-    let adaptive = if labels.is_some() || fusion.is_some() {
-        VrAdaptiveStep::default()
-    } else {
-        quality.adaptive_step
-    };
+    let adaptive = sampling_quality.adaptive_step;
     let background_pixel = srgb_pixel(background);
     let rows: Vec<OnceLock<Vec<u8>>> = (0..h).map(|_| OnceLock::new()).collect();
     let budget_error: Mutex<Option<VrSamplingError>> = Mutex::new(None);

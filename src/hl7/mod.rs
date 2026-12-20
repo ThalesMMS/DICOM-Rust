@@ -9,6 +9,7 @@ mod orm;
 mod oru;
 mod parse;
 mod query;
+pub mod review;
 mod stream;
 #[rustfmt::skip]
 #[allow(dead_code)]

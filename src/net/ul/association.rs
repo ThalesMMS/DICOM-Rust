@@ -235,6 +235,9 @@ impl Association {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+    pub fn is_open(&self) -> bool {
+        self.connection().is_some() && self.context.err().is_none()
+    }
     pub fn effective_asynchronous_operations_window(&self) -> AsynchronousOperationsWindow {
         if !self.asynchronous_operations_negotiated {
             return AsynchronousOperationsWindow {
@@ -582,6 +585,9 @@ impl Association {
         }
     }
     pub fn release(&self, ctx: Option<&Ctx>) -> Result<()> {
+        self.release_bounded(ctx, usize::MAX)
+    }
+    pub fn release_bounded(&self, ctx: Option<&Ctx>, mut remaining: usize) -> Result<()> {
         if !self.exclusive_operation_allowed(ctx) {
             return Err(Error::sentinel(Kind::AssociationExclusivelyOwned));
         }
@@ -599,6 +605,12 @@ impl Association {
             return Err(e);
         }
         loop {
+            let Some(next) = remaining.checked_sub(1) else {
+                let e = Error::wrap(Kind::DeadlineExceeded, "release response PDU limit");
+                self.cleanup_release_error(&e);
+                return Err(e);
+            };
+            remaining = next;
             let pdu = match self.receive(Some(&ctx)) {
                 Ok(p) => p,
                 Err(e) => {
@@ -1154,7 +1166,50 @@ pub(crate) struct AcceptFailure {
     pub(crate) error: Error,
     pub(crate) transient: bool,
 }
+pub fn listen_dual_stack(opts: ListenOptions) -> Result<Listener> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let address = opts
+        .address
+        .parse::<std::net::SocketAddrV6>()
+        .map_err(|_| Error::other("dual-stack listening requires an explicit IPv6 address"))?;
+    opts.socket_buffers.validate()?;
+    let bind = || -> std::io::Result<TcpListener> {
+        let socket = Socket::new(Domain::IPV6, Type::STREAM, Some(Protocol::TCP))?;
+        socket.set_only_v6(false)?;
+        if socket.only_v6()? {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "dual-stack socket unavailable",
+            ));
+        }
+        #[cfg(unix)]
+        socket.set_reuse_address(true)?;
+        opts.socket_buffers.control(&socket)?;
+        socket.bind(&SocketAddr::V6(address).into())?;
+        socket.listen(1024)?;
+        Ok(socket.into())
+    };
+    let listener = bind().map_err(|error| listen_error(&opts.address, &error))?;
+    Ok(wrap_listener(listener, opts.socket_buffers))
+}
 pub fn listen(opts: ListenOptions) -> Result<Listener> {
+    listen_observed(opts, |_, _| {})
+}
+pub fn probe_ipv4_port(port: u16) -> std::io::Result<()> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    for ip in [
+        std::net::Ipv4Addr::LOCALHOST,
+        std::net::Ipv4Addr::UNSPECIFIED,
+    ] {
+        let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
+        socket.bind(&SocketAddr::from((ip, port)).into())?;
+    }
+    Ok(())
+}
+pub fn listen_observed(
+    opts: ListenOptions,
+    failed: impl FnOnce(&str, &std::io::Error),
+) -> Result<Listener> {
     let address = if opts.address.is_empty() {
         "127.0.0.1:0".to_string()
     } else {
@@ -1176,16 +1231,21 @@ pub fn listen(opts: ListenOptions) -> Result<Listener> {
             Err(last)
         })
     };
-    let listener = bound.map_err(|e| listen_error(&address, &e))?;
+    let listener = bound
+        .inspect_err(|e| failed(&address, e))
+        .map_err(|e| listen_error(&address, &e))?;
+    Ok(wrap_listener(listener, buffers))
+}
+fn wrap_listener(listener: TcpListener, buffers: super::socket_buffers::SocketBuffers) -> Listener {
     let _ = listener.set_nonblocking(true);
-    Ok(Listener {
+    Listener {
         addr: listener.local_addr().ok(),
         listener: std::sync::Mutex::new(Some(listener)),
         closed: AtomicBool::new(false),
         buffers,
         #[cfg(test)]
         injected_accept_errors: Default::default(),
-    })
+    }
 }
 fn listen_error(address: &str, e: &std::io::Error) -> Error {
     let text = e.to_string();
@@ -1395,6 +1455,13 @@ fn unexpected_association_response(pdu: &Pdu) -> Pdu {
     }
 }
 pub fn accept(conn: Arc<Conn>, opts: AcceptOptions) -> Result<Association> {
+    accept_until(conn, opts, None)
+}
+pub(super) fn accept_until(
+    conn: Arc<Conn>,
+    opts: AcceptOptions,
+    stopping: Option<&super::conn::CancelToken>,
+) -> Result<Association> {
     let mut opts = normalize_accept_options(opts);
     validate_called_ae_options(&opts)?;
     validate_operational_timeouts(
@@ -1407,7 +1474,10 @@ pub fn accept(conn: Arc<Conn>, opts: AcceptOptions) -> Result<Association> {
     validate_presentation_context_rules(&opts.presentation_context_rules)?;
     validate_called_ae_presentation_context_rules(&opts.called_ae_presentation_context_rules)?;
     let association_ctx = opts.context.clone().unwrap_or_default();
-    let ctx = association_ctx.with_optional_timeout(opts.negotiation_timeout);
+    let mut ctx = association_ctx.with_optional_timeout(opts.negotiation_timeout);
+    if let Some(token) = stopping {
+        ctx = ctx.with_cancel(token);
+    }
     let lifecycle = OperationalState::new(
         opts.observability.as_ref(),
         AssociationRole::Scp,

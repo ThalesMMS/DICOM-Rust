@@ -731,6 +731,13 @@ impl FileSet {
         Ok(())
     }
     pub fn scan(&mut self, options: &ScanOptions) -> (ScanReport, Option<Error>) {
+        self.scan_filtered(options, |_| Ok(true))
+    }
+    pub fn scan_filtered(
+        &mut self,
+        options: &ScanOptions,
+        mut include: impl FnMut(&str) -> Result<bool, Error>,
+    ) -> (ScanReport, Option<Error>) {
         let mut report = ScanReport::default();
         if let EntryPolicy::Other(_) = options.policy {
             return (report, Some(ErrorKind::InvalidOptions.into()));
@@ -746,6 +753,7 @@ impl FileSet {
         }
         let policy = options.policy;
         let mut directories: i64 = 1;
+        let mut examined: i64 = 0;
         if directories > limits.max_directories {
             return (report, Some(ErrorKind::ResourceLimit.into()));
         }
@@ -796,8 +804,14 @@ impl FileSet {
                 {
                     continue;
                 }
-                if report.added.saturating_add(report.skipped) >= limits.max_files {
+                examined = examined.saturating_add(1);
+                if examined > limits.max_files {
                     return (report, Some(ErrorKind::ResourceLimit.into()));
+                }
+                match include(&relative) {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    Err(error) => return (report, Some(error)),
                 }
                 let failure = if entry.is_symlink {
                     Some((

@@ -292,3 +292,73 @@ fn relations_follow_references_and_frames_of_reference_only() {
     dbt.side = Some(Side::Left);
     assert_eq!(relation(&synthesized, &dbt), Relation::Refused);
 }
+#[test]
+fn implant_disk_baseline_and_tissue_window() {
+    let mut pixels = Vec::new();
+    let mut expected = Vec::new();
+    for y in 0..256i32 {
+        for x in 0..256i32 {
+            let disk = (x - 97).pow(2) + (y - 128).pow(2) <= 49 * 49;
+            expected.push(disk);
+            pixels.push(if disk {
+                3200 + (x % 2) as u16 * 8
+            } else if x < 220 && (20..236).contains(&y) {
+                900 + (x % 201) as u16
+            } else {
+                0
+            });
+        }
+    }
+    let result = implant::correct(256, 256, &pixels, None).unwrap();
+    assert_eq!(result.mask, expected);
+    assert!(result.window[0] >= 900 && result.window[1] < 1200);
+    assert_eq!(
+        result.pixels[128 * 256 + 97] - result.pixels[128 * 256 + 96],
+        8
+    );
+    assert!(result.pixels[128 * 256 + 96] < 1200);
+    assert_eq!(result.pixels[128 * 256 + 15], pixels[128 * 256 + 15]);
+    assert!(implant::correct(256, 256, &pixels, Some((97, 128))).is_ok());
+    assert!(implant::correct(256, 256, &pixels, Some((2, 2))).is_err());
+    assert!(implant::correct(256, 256, &vec![50; 65536], None).is_err());
+}
+#[test]
+fn implant_vetoes_precede_detection() {
+    use implant::Refusal::*;
+    let ds = |extra| {
+        object(
+            base(DIGITAL_MAMMOGRAPHY_FOR_PRESENTATION, "1.2.3.1.1"),
+            extra,
+        )
+    };
+    assert_eq!(implant::eligible(&ds(vec![])), Ok(()));
+    let present = Tag::new(0x28, 0x1300);
+    assert_eq!(
+        implant::eligible(&ds(vec![dio::cs(present, "NO")])),
+        Err(Absent)
+    );
+    assert_eq!(
+        implant::eligible(&ds(vec![
+            dio::cs(present, "YES"),
+            dio::cs(VIEW_POSITION, "IDCC")
+        ])),
+        Err(Displaced)
+    );
+    assert_eq!(
+        implant::eligible(&ds(vec![dio::cs(
+            PRESENTATION_INTENT_TYPE,
+            "FOR PROCESSING"
+        )])),
+        Err(Unsupported)
+    );
+    for (modifier, reason) in [
+        ("399209000", Displaced),
+        ("399163009", SpecialView),
+        ("399055006", SpecialView),
+    ] {
+        assert_eq!(
+            implant::eligible(&ds(vec![view_code("399162004", "SCT", &[modifier])])),
+            Err(reason)
+        );
+    }
+}

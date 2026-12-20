@@ -290,3 +290,62 @@ fn a_colour_image_box_is_laid_out_from_its_planes() {
     let start = (at.y * sheet.columns + at.x) * 3;
     assert_eq!(sheet.pixels[start..start + 6], [200, 10, 20, 5, 15, 250]);
 }
+#[test]
+fn numbered_annotations_requested_width_and_job_lut() {
+    let mut film = pm::FilmBox {
+        columns: 1,
+        rows: 1,
+        presentation: pm::FilmBoxPresentation {
+            film_size_id: "24CMX24CM".into(),
+            presentation_lut_uid: "1.2.3".into(),
+            ..Default::default()
+        },
+        image_boxes: vec![pm::ImageBox {
+            position: 1,
+            image: Some(image(50, 64, 64)),
+            presentation: pm::ImageBoxPresentation {
+                requested_width_mm: 120.,
+                ..Default::default()
+            },
+            ..Default::default()
+        }],
+        annotation_boxes: vec![pm::AnnotationBox {
+            position: 2,
+            text: "ABC".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let options = pm::SheetOptions {
+        border: -1,
+        ..Default::default()
+    };
+    assert!(pm::compose_sheet(&film, options).is_err());
+    let lut = pm::PresentationLutInstance {
+        sop_instance_uid: "1.2.3".into(),
+        lut: pm::PresentationLut {
+            shape: "LIN OD".into(),
+            ..Default::default()
+        },
+    };
+    let table = lut
+        .lut
+        .display_lut(8, &film.presentation.native_print_density().unwrap(), None)
+        .unwrap();
+    let sheet = pm::compose_job_sheet(&film, std::slice::from_ref(&lut), options).unwrap();
+    let pos = sheet.placed[0].as_ref().unwrap();
+    assert_eq!((pos.x, pos.y, pos.columns, pos.rows), (16, 16, 32, 32));
+    assert_eq!(sheet.rows, 81);
+    assert!(sheet.pixels[64 * 64..].contains(&255));
+    let data = &film.image_boxes[0].image.as_ref().unwrap().pixel_data;
+    for y in 0..32 {
+        for x in 0..32 {
+            let expected = table.lookup(data[(y * 2 + 1) * 64 + x * 2 + 1] as i64);
+            assert_eq!(sheet.pixels[(16 + y) * 64 + x + 16], (expected >> 8) as u8);
+        }
+    }
+    film.annotation_boxes[0].position = 1;
+    let top = pm::compose_job_sheet(&film, &[lut], options).unwrap();
+    assert_eq!(top.pixels[..17 * 64], sheet.pixels[64 * 64..]);
+    assert_eq!(top.pixels[17 * 64..], sheet.pixels[..64 * 64]);
+}

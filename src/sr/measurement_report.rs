@@ -119,6 +119,7 @@ pub struct ReportMeasurement {
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MeasurementGroup {
+    pub text_evaluations: Vec<(CodedEntry, String)>,
     pub template: String,
     pub tracking: TrackingIdentifier,
     pub finding: CodedEntry,
@@ -173,6 +174,7 @@ pub struct MeasurementReport {
     pub image_library_metadata: Option<ImageLibraryMetadataBinding>,
     pub image_library_read_projection: bool,
     pub groups: Vec<MeasurementGroup>,
+    pub coded_evaluations: Vec<(CodedEntry, CodedEntry)>,
     pub legacy: bool,
     pub common: DerivedCommon,
 }
@@ -392,6 +394,21 @@ fn measurement_report_content(report: &MeasurementReport) -> Result<Vec<DataSet>
         "",
         groups,
     ));
+    if !report.coded_evaluations.is_empty() {
+        let mut evaluations = Vec::new();
+        for (name, category) in &report.coded_evaluations {
+            if name.empty() || category.empty() {
+                return Err(invalid_report(": empty qualitative code"));
+            }
+            evaluations.push(code_item(RELATIONSHIP_CONTAINS, name, category));
+        }
+        content.push(container_item(
+            RELATIONSHIP_CONTAINS,
+            &concept::qualitative_evaluations(),
+            "",
+            evaluations,
+        ));
+    }
     Ok(content)
 }
 fn observer_items(o: &Observer) -> Result<Vec<DataSet>, SrError> {
@@ -634,9 +651,22 @@ pub fn read_measurement_report(obj: Option<&Object>) -> Result<MeasurementReport
                     .map_err(|e| e.prefixed(&format!("measurement group {gi}: ")))?;
                 report.groups.push(group);
             }
-        } else if matches_concept(&concept, &concept::derived_imaging_measurements())
-            || matches_concept(&concept, &concept::qualitative_evaluations())
-        {
+        } else if matches_concept(&concept, &concept::qualitative_evaluations()) {
+            let (items, _) = dec.sequence(c, tg::CONTENT_SEQUENCE);
+            for item in &items {
+                let item = Some(item);
+                if dec.string(item, tg::VALUE_TYPE) != value::CODE
+                    || dec.string(item, tg::RELATIONSHIP_TYPE) != RELATIONSHIP_CONTAINS
+                {
+                    continue;
+                }
+                let (name, has_name) = decode_code(&mut dec, item, tg::CONCEPT_NAME_CODE_SEQ);
+                let (category, has_category) = decode_code(&mut dec, item, tg::CONCEPT_CODE_SEQ);
+                if has_name && has_category {
+                    report.coded_evaluations.push((name, category));
+                }
+            }
+        } else if matches_concept(&concept, &concept::derived_imaging_measurements()) {
         } else {
             let group = read_measurement_group(&mut dec, child)
                 .map_err(|e| e.prefixed(&format!("measurement group {index}: ")))?;
@@ -843,6 +873,9 @@ fn measurement_group_data_set(g: &MeasurementGroup) -> DataSet {
     for m in &g.measurements {
         children.push(measurement_item(m));
     }
+    for (name, text) in &g.text_evaluations {
+        children.push(text_item(RELATIONSHIP_CONTAINS, name, text));
+    }
     let template = if !g.template.is_empty() {
         g.template.as_str()
     } else if has_segment_reference(&g.referenced_segment) {
@@ -962,6 +995,13 @@ fn read_measurement_group(dec: &mut Decoder, obj: &Object) -> Result<Measurement
             group.referenced_segment = read_segment_reference(dec, child);
         } else if matches_concept(&concept, &concept::source_series()) {
             group.source_series_uid = dec.string(c, tg::UID);
+        } else if dec.string(c, tg::VALUE_TYPE) == value::TEXT
+            && dec.string(c, tg::RELATIONSHIP_TYPE) == RELATIONSHIP_CONTAINS
+            && !concept.empty()
+        {
+            group
+                .text_evaluations
+                .push((concept, dec.string(c, tg::TEXT_VALUE)));
         } else if dec.string(c, tg::VALUE_TYPE) == value::NUM {
             let m = read_report_measurement(dec, child)
                 .map_err(|e| e.prefixed(&format!("measurement item {index}: ")))?;

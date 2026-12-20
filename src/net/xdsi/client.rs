@@ -1,5 +1,5 @@
 use super::manifest::{DICOM_MEDIA_TYPE, Manifest, patient_id_from, single_string};
-use super::metadata::{PublicationMetadata, publication_body};
+use super::metadata::{PublicationDocument, PublicationMetadata, publication_body};
 use super::read::read_part10;
 use super::wire::{
     ACTION_PUBLISH, ACTION_PUBLISH_RESPONSE, ACTION_RETRIEVE, ACTION_RETRIEVE_RESPONSE, Attachment,
@@ -63,7 +63,9 @@ pub(super) struct Gateway {
     pub(super) retrieve: urlrules::Url,
     pub(super) retrieve_text: String,
 }
+type AssertionSource = Arc<dyn Fn(&str) -> Result<String, Error> + Send + Sync>;
 pub struct Client {
+    xua: Option<AssertionSource>,
     pub(super) http: HttpOptions,
     pub(super) repository: urlrules::Url,
     imaging: urlrules::Url,
@@ -165,6 +167,7 @@ impl Client {
             http.timeout = Duration::from_secs(30);
         }
         Ok(Client {
+            xua: None,
             http,
             repository,
             imaging,
@@ -179,6 +182,22 @@ impl Client {
             hold: config.hold_instances,
             gateways,
         })
+    }
+    pub fn with_xua(
+        mut self,
+        provider: impl Fn(&str) -> Result<String, Error> + Send + Sync + 'static,
+    ) -> Self {
+        self.xua = Some(Arc::new(provider));
+        self
+    }
+    pub(super) fn assertion(&self, endpoint: &str) -> Result<Option<String>, Error> {
+        let Some(provider) = &self.xua else {
+            return Ok(None);
+        };
+        if !endpoint.starts_with("https://") {
+            return Err(Error::Authorization(None));
+        }
+        provider(endpoint).map(Some)
     }
     pub(super) fn authorized(
         &self,
@@ -222,6 +241,55 @@ impl Client {
         if held.0.is_none() {
             return Err(Error::Availability);
         }
+        self.submit(
+            ctx,
+            &PublicationDocument {
+                uid: &manifest.uid,
+                study_uid: &manifest.study_uid,
+                data: &manifest.data,
+                pdf: false,
+            },
+            metadata,
+            &manifest.refs,
+        )
+    }
+    pub fn publish_pdf(
+        &self,
+        ctx: &Ctx,
+        study_uid: &str,
+        uid: &str,
+        pdf: &[u8],
+        metadata: &PublicationMetadata,
+    ) -> Result<PublicationResult, Error> {
+        ctx_err(ctx)?;
+        if !pdf.starts_with(b"%PDF-")
+            || !crate::object::is_valid_uid(uid.as_bytes())
+            || !crate::object::is_valid_uid(study_uid.as_bytes())
+            || uid == study_uid
+        {
+            return Err(Error::Manifest);
+        }
+        metadata.validate_document(&metadata.source_patient, uid)?;
+        self.authorized(ctx, Operation::Publish, &[])?;
+        self.submit(
+            ctx,
+            &PublicationDocument {
+                uid,
+                study_uid,
+                data: pdf,
+                pdf: true,
+            },
+            metadata,
+            &[],
+        )
+    }
+    fn submit(
+        &self,
+        ctx: &Ctx,
+        manifest: &PublicationDocument<'_>,
+        metadata: &PublicationMetadata,
+        refs: &[InstanceRef],
+    ) -> Result<PublicationResult, Error> {
         let entry_id = new_message_id();
         let set_id = new_message_id();
         let msg = new_message_id();
@@ -236,8 +304,13 @@ impl Client {
             body,
             &[Attachment {
                 id: "manifest@xdsi".into(),
-                media_type: DICOM_MEDIA_TYPE.into(),
-                data: manifest.data.clone(),
+                media_type: if manifest.pdf {
+                    "application/pdf"
+                } else {
+                    DICOM_MEDIA_TYPE
+                }
+                .into(),
+                data: manifest.data.to_vec(),
             }],
             1,
         )?;
@@ -249,7 +322,7 @@ impl Client {
             Ok(r) => r,
             Err(_) => return Err(Error::Protocol),
         };
-        self.authorized(ctx, Operation::Publish, &manifest.refs)?;
+        self.authorized(ctx, Operation::Publish, refs)?;
         ctx_err(ctx)?;
         Ok(PublicationResult {
             status,
@@ -271,8 +344,12 @@ impl Client {
         attachments: &[Attachment],
         max_parts: usize,
     ) -> Result<(Node, Vec<Attachment>), Error> {
-        let (wire, content_type) =
-            encode_mtom(&envelope(action, endpoint, msg, body), action, attachments)?;
+        let (wire, content_type) = encode_mtom(
+            &envelope(action, endpoint, msg, body),
+            action,
+            attachments,
+            self.assertion(endpoint)?.as_deref(),
+        )?;
         if wire.len() as i64 > self.limits.total_bytes {
             return Err(Error::Limit);
         }
@@ -326,6 +403,27 @@ impl Client {
         manifest: Option<&Manifest>,
         syntaxes: &[String],
     ) -> Result<RetrievalResult, Error> {
+        self.retrieve_images(ctx, manifest, syntaxes, None)
+    }
+    pub fn cross_gateway_images(
+        &self,
+        ctx: &Ctx,
+        manifest: &Manifest,
+        syntaxes: &[String],
+        home: &str,
+    ) -> Result<RetrievalResult, Error> {
+        if !self.gateways.iter().any(|g| g.home == home) {
+            return Err(Error::Mapping);
+        }
+        self.retrieve_images(ctx, Some(manifest), syntaxes, Some(home))
+    }
+    fn retrieve_images(
+        &self,
+        ctx: &Ctx,
+        manifest: Option<&Manifest>,
+        syntaxes: &[String],
+        home: Option<&str>,
+    ) -> Result<RetrievalResult, Error> {
         ctx_err(ctx)?;
         let Some(manifest) = manifest.filter(|m| m.source_uid == self.source_uid) else {
             return Err(Error::Mapping);
@@ -339,14 +437,22 @@ impl Client {
             }
         }
         self.authorized(ctx, Operation::Retrieve, &manifest.refs)?;
-        let body = retrieve_body(manifest, syntaxes);
+        let body = retrieve_body(manifest, syntaxes, home);
+        let (action, response) = if home.is_some() {
+            (
+                "urn:ihe:rad:2011:CrossGatewayRetrieveImagingDocumentSet",
+                "urn:ihe:rad:2011:CrossGatewayRetrieveImagingDocumentSetResponse",
+            )
+        } else {
+            (ACTION_RETRIEVE, ACTION_RETRIEVE_RESPONSE)
+        };
         let msg = new_message_id();
         let (root, parts) = self.exchange(
             ctx,
             &self.imaging,
             &self.imaging_text,
-            ACTION_RETRIEVE,
-            ACTION_RETRIEVE_RESPONSE,
+            action,
+            response,
             &msg,
             body,
             &[],
@@ -398,13 +504,15 @@ impl Client {
                 _ => return Err(Error::Protocol),
             };
             seen.insert(id, true);
-            match text_child(node, NS_XDS, "RepositoryUniqueId") {
-                Ok(repository)
-                    if repository == self.source_uid
-                        && node
-                            .children_named(NS_XDS, "HomeCommunityId")
-                            .next()
-                            .is_none() => {}
+            if text_child(node, NS_XDS, "RepositoryUniqueId")? != self.source_uid {
+                return Err(Error::Protocol);
+            }
+            match home {
+                Some(expected) if text_child(node, NS_XDS, "HomeCommunityId")? == expected => {}
+                None if node
+                    .children_named(NS_XDS, "HomeCommunityId")
+                    .next()
+                    .is_none() => {}
                 _ => return Err(Error::Protocol),
             }
             match text_child(node, NS_XDS, "mimeType") {
@@ -576,7 +684,7 @@ pub(super) fn text_child(node: &Node, ns: &str, local: &str) -> Result<String, E
 pub(super) fn has_registry_error(errors: &[RegistryError]) -> bool {
     errors.iter().any(|e| e.severity.ends_with(":Error"))
 }
-fn retrieve_body(manifest: &Manifest, syntaxes: &[String]) -> Node {
+fn retrieve_body(manifest: &Manifest, syntaxes: &[String], home: Option<&str>) -> Node {
     let mut study = element(
         NS_RAD,
         "StudyRequest",
@@ -596,12 +704,25 @@ fn retrieve_body(manifest: &Manifest, syntaxes: &[String]) -> Node {
                 ));
                 study.children.len() - 1
             });
+        let mut fields = Vec::new();
+        if let Some(id) = home {
+            fields.push(element(NS_XDS, "HomeCommunityId", id, &[]));
+        }
+        fields.push(element(
+            NS_XDS,
+            "RepositoryUniqueId",
+            &manifest.source_uid,
+            &[],
+        ));
+        fields.push(element(
+            NS_XDS,
+            "DocumentUniqueId",
+            &r.sop_instance_uid,
+            &[],
+        ));
         study.children[i]
             .children
-            .push(element(NS_XDS, "DocumentRequest", "", &[]).with(vec![
-                element(NS_XDS, "RepositoryUniqueId", &manifest.source_uid, &[]),
-                element(NS_XDS, "DocumentUniqueId", &r.sop_instance_uid, &[]),
-            ]));
+            .push(element(NS_RAD, "DocumentRequest", "", &[]).with(fields));
     }
     let list = element(NS_RAD, "TransferSyntaxUIDList", "", &[]).with(
         syntaxes

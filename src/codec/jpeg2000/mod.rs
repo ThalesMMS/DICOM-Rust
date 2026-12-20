@@ -6,6 +6,7 @@ pub mod encoder;
 pub mod htj2k;
 pub mod j2kcore;
 pub mod j2kpart2;
+pub mod profile;
 mod ybr;
 pub use crate::codec::common::{DecodedFrames, Metadata};
 use crate::pixel::encapsulated::{self, Format, Recovery};
@@ -474,9 +475,16 @@ fn decode_core_frame(
     options: &CoreOptions,
 ) -> Result<Vec<u8>, Error> {
     let stream = parse(payload, m, options)?;
-    let ybr = check_ybr(&stream, m)?;
-    let reinterpret = signedness(&stream, m, options)?;
-    let mut image = j2kcore::decode(&stream, options.limits.core(), DecodeOptions::default())
+    render_parsed(&stream, m, options)
+}
+fn render_parsed(
+    stream: &Codestream,
+    m: &Metadata,
+    options: &CoreOptions,
+) -> Result<Vec<u8>, Error> {
+    let ybr = check_ybr(stream, m)?;
+    let reinterpret = signedness(stream, m, options)?;
+    let mut image = j2kcore::decode(stream, options.limits.core(), DecodeOptions::default())
         .map_err(classify_core_error)?;
     if ybr.is_some() {
         ybr::to_rgb(&mut image, m.bits_stored);
@@ -491,7 +499,12 @@ fn check_ybr(stream: &Codestream, m: &Metadata) -> Result<Option<ybr::Ybr>, Erro
     Ok(layout)
 }
 fn decoded_photometric(m: &Metadata) -> String {
-    if ybr::Ybr::of(m).is_some() {
+    if m.samples_per_pixel == 3
+        && matches!(
+            textfmt::to_upper(m.photometric_interpretation.trim()).as_str(),
+            "YBR_RCT" | "YBR_ICT" | "YBR_FULL" | "YBR_FULL_422"
+        )
+    {
         "RGB".to_string()
     } else {
         String::new()

@@ -3,6 +3,7 @@
 pub mod bzip2;
 pub mod dump;
 pub mod export;
+pub mod frames;
 pub mod geometry;
 pub mod gzip;
 pub mod header;
@@ -460,15 +461,23 @@ fn prepare_volume(
     options: &ReadOptions,
     paired: bool,
 ) -> Result<(Volume, i64), Error> {
-    let mut volume = Volume {
-        header,
-        scaling: header_scaling(&header),
-        ..Volume::default()
-    };
     let Some(bytes_per_voxel) = datatype_bytes(header.datatype) else {
         return Err(datatype_error(header.datatype));
     };
-    volume.bytes_per_voxel = bytes_per_voxel;
+    prepare_layout(header, options, paired, bytes_per_voxel)
+}
+fn prepare_layout(
+    header: Header,
+    options: &ReadOptions,
+    paired: bool,
+    bytes_per_voxel: usize,
+) -> Result<(Volume, i64), Error> {
+    let mut volume = Volume {
+        header,
+        scaling: header_scaling(&header),
+        bytes_per_voxel,
+        ..Volume::default()
+    };
     if header.bit_pix != (8 * bytes_per_voxel) as i16 {
         volume
             .warnings

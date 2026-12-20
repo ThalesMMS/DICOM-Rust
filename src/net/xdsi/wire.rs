@@ -377,12 +377,41 @@ fn part_header(content_type: &str, id: &str) -> String {
         "Content-Id: <{id}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {content_type}\r\n\r\n"
     )
 }
+pub(super) fn secured_soap(root: &Node, assertion: Option<&str>) -> Result<Vec<u8>, Error> {
+    let mut bytes = marshal(root);
+    if let Some(xml) = assertion {
+        let xml = xml.trim();
+        if xml.len() > 65536 || xml.contains("<!") || xml.contains("<?") {
+            return Err(Error::Protocol);
+        }
+        let token = parse_xml(xml.as_bytes())?;
+        if !token
+            .name
+            .is("urn:oasis:names:tc:SAML:2.0:assertion", "Assertion")
+            || token.attr("Version") != "2.0"
+            || token.attr("ID").is_empty()
+        {
+            return Err(Error::Protocol);
+        }
+        let end = b"</Header>";
+        let at = bytes
+            .windows(end.len())
+            .position(|s| s == end)
+            .ok_or(Error::Protocol)?;
+        let wrapper = format!(
+            r#"<wsse:Security xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" xmlns:s="{NS_SOAP}" s:mustUnderstand="true">{xml}</wsse:Security>"#
+        );
+        bytes.splice(at..at, wrapper.bytes());
+    }
+    Ok(bytes)
+}
 pub(super) fn encode_mtom(
     root: &Node,
     action: &str,
     attachments: &[Attachment],
+    assertion: Option<&str>,
 ) -> Result<(Vec<u8>, String), Error> {
-    let soap = marshal(root);
+    let soap = secured_soap(root, assertion)?;
     if soap.len() as i64 > MAX_SOAP_BYTES {
         return Err(Error::Limit);
     }
@@ -507,4 +536,27 @@ pub(super) fn read_mtom(
     let soap = parts.remove(index);
     let root = parse_xml(&soap.data)?;
     Ok((root, parts))
+}
+#[cfg(test)]
+mod xua_test {
+    use super::*;
+    #[test]
+    fn relying_party_receives_the_original_assertion_in_both_envelopes() {
+        let xml = r#"<a:Assertion xmlns:a="urn:oasis:names:tc:SAML:2.0:assertion" ID="id1" Version="2.0"><a:Issuer>test</a:Issuer></a:Assertion>"#;
+        let root = envelope(
+            "query",
+            "https://test",
+            "mid",
+            element(NS_XDS, "Test", "", &[]),
+        );
+        let soap = secured_soap(&root, Some(xml)).unwrap();
+        let (mime, _) = encode_mtom(&root, "query", &[], Some(xml)).unwrap();
+        for bytes in [&soap, &mime] {
+            let text = String::from_utf8_lossy(bytes);
+            assert_eq!(text.matches(xml).count(), 1);
+            assert!(text.find("<wsse:Security").unwrap() < text.find(xml).unwrap());
+            assert!(text.find(xml).unwrap() < text.find("</Header>").unwrap());
+        }
+        assert!(secured_soap(&root, Some("<other/>")).is_err());
+    }
 }

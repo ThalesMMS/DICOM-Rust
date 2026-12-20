@@ -238,6 +238,21 @@ pub fn decode_frames(
     metadata: &Metadata,
     options: DecodeOptions,
 ) -> Result<DecodedFrames, Error> {
+    decode_frames_in(codestreams, metadata, options, false)
+}
+pub fn decode_checked_frames(
+    codestreams: &[&[u8]],
+    metadata: &Metadata,
+    options: DecodeOptions,
+) -> Result<DecodedFrames, Error> {
+    decode_frames_in(codestreams, metadata, options, true)
+}
+fn decode_frames_in(
+    codestreams: &[&[u8]],
+    metadata: &Metadata,
+    options: DecodeOptions,
+    checked: bool,
+) -> Result<DecodedFrames, Error> {
     use ErrorKind::*;
     let m = metadata;
     let mode = options.syntax;
@@ -404,6 +419,15 @@ pub fn decode_frames(
             add_diagnostic(&mut result, diagnostic::NON_ZERO_FRAME_PAD);
         }
         let frame_err = |e: String| Error::fragment(format_args!("frame {i}: {e}"));
+        let policy = if policy == ColorConversion::MarkerOrPhotometric && m.samples_per_pixel == 3 {
+            match marker_ycbcr(fragment) {
+                Some(true) => ColorConversion::Always,
+                Some(false) => ColorConversion::Never,
+                None => ColorConversion::Photometric,
+            }
+        } else {
+            policy
+        };
         let baseline_candidate =
             !high_precision && (mode == Syntax::Baseline || mode == Syntax::Auto);
         let mut header = BaselineHeader::default();
@@ -467,7 +491,7 @@ pub fn decode_frames(
                 if convert {
                     ycbcr_to_rgb16(&mut frame, EXTENDED_PRECISION);
                 }
-                result.photometric_interpretation = output_photometric(policy, m, convert);
+                result.photometric_interpretation = output_photometric(options.color, m, convert);
             }
             limit_stored_bits16(&mut frame, m);
             frames.push(frame);
@@ -476,13 +500,13 @@ pub fn decode_frames(
         validate_frame(fragment).map_err(|e| Error::fragment(format_args!("{layout}: {e}")))?;
         let baseline = baseline_candidate && sof == 0xc0;
         let img = if baseline {
-            decode_baseline_image(fragment, m, &header, i)?
+            decode_baseline_image(fragment, m, &header, i, checked)?
         } else {
             let (w, h) = stdjpeg::decode_config(fragment).map_err(Error::fragment)?;
             if w != m.columns as usize || h != m.rows as usize {
                 return Err(Error::bare(ImageSizeMismatch));
             }
-            stdjpeg::decode(fragment).map_err(|e| frame_err(e.to_string()))?
+            stdjpeg::decode(fragment, checked).map_err(|e| frame_err(e.to_string()))?
         };
         let frame = if baseline {
             baseline_image_to_frame_bytes(&img, m, policy)
@@ -494,7 +518,7 @@ pub fn decode_frames(
         if m.samples_per_pixel == 3 {
             let std_ycbcr = matches!(img, Image::YCbCr(_));
             result.photometric_interpretation =
-                output_photometric(policy, m, converts_ycbcr(policy, m, std_ycbcr));
+                output_photometric(options.color, m, converts_ycbcr(policy, m, std_ycbcr));
         }
         limit_stored_bits8(&mut frame, m);
         frames.push(frame);
@@ -516,6 +540,34 @@ fn is_sof(marker: u8) -> bool {
         marker,
         0xc0 | 0xc1 | 0xc2 | 0xc3 | 0xc5 | 0xc6 | 0xc7 | 0xc9 | 0xca | 0xcb | 0xcd | 0xce | 0xcf
     )
+}
+fn marker_ycbcr(stream: &[u8]) -> Option<bool> {
+    let mut input = stream.strip_prefix(&[0xff, 0xd8])?;
+    let mut jfif = false;
+    while let Some(payload) = input.strip_prefix(&[0xff]) {
+        let (&marker, rest) = payload.split_first()?;
+        if marker == 0xff {
+            input = payload;
+            continue;
+        }
+        if matches!(marker, 0xd9 | 0xda) {
+            break;
+        }
+        let len = be16_at(rest, 0)?;
+        let data = rest.get(2..len)?;
+        if marker == 0xe0 && data.starts_with(b"JFIF\0") {
+            jfif = true;
+        }
+        if marker == 0xee && data.starts_with(b"Adobe") {
+            match data.get(11) {
+                Some(0) => return Some(false),
+                Some(1) => return Some(true),
+                _ => {}
+            }
+        }
+        input = rest.get(len..)?;
+    }
+    jfif.then_some(true)
 }
 fn probe_baseline_header(stream: &[u8]) -> Result<BaselineHeader, String> {
     if stream.len() < 4 || !stream.starts_with(&[0xff, 0xd8]) {
@@ -751,6 +803,7 @@ fn decode_baseline_image(
     m: &Metadata,
     header: &BaselineHeader,
     frame_index: usize,
+    checked: bool,
 ) -> Result<Image, Error> {
     let mut checked_config = false;
     if !header.admitted || header.width != m.columns as usize || header.height != m.rows as usize {
@@ -760,7 +813,7 @@ fn decode_baseline_image(
         }
         checked_config = true;
     }
-    match stdjpeg::decode(stream) {
+    match stdjpeg::decode(stream, checked) {
         Ok(img) => Ok(img),
         Err(err) => {
             if !checked_config && let Err(config_err) = stdjpeg::decode_config(stream) {
@@ -854,14 +907,19 @@ fn converts_ycbcr(policy: ColorConversion, m: &Metadata, codestream_ycbcr: bool)
     match policy {
         ColorConversion::Always => true,
         ColorConversion::Never => false,
-        ColorConversion::Photometric => {
+        ColorConversion::Photometric | ColorConversion::MarkerOrPhotometric => {
             normalized(&m.photometric_interpretation).starts_with("YBR")
         }
         ColorConversion::Guess => codestream_ycbcr,
     }
 }
 fn output_photometric(policy: ColorConversion, m: &Metadata, converted: bool) -> String {
-    if converted || policy == ColorConversion::Guess {
+    if converted
+        || matches!(
+            policy,
+            ColorConversion::Guess | ColorConversion::MarkerOrPhotometric
+        )
+    {
         return "RGB".to_string();
     }
     let p = normalized(&m.photometric_interpretation);

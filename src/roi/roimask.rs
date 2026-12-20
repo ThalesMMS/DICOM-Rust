@@ -38,7 +38,72 @@ pub struct RasterMask {
     pub rows: i64,
     pub(crate) runs: Vec<Vec<MaskRun>>,
 }
+#[derive(Clone, Copy, Debug)]
+pub enum PixelFill<'a> {
+    Set(f32),
+    Restore(Option<&'a [f32]>),
+}
 impl RasterMask {
+    pub fn fill_pixels(
+        &self,
+        pixels: &mut [f32],
+        dimensions: [usize; 3],
+        plane: crate::render::mpr::MprPlane,
+        index: usize,
+        outside: bool,
+        fill: PixelFill<'_>,
+    ) -> Result<usize, Error> {
+        use crate::render::mpr::MprPlane;
+        let [cols, rows, depth] = dimensions;
+        let invalid = || Error::sentinel(ERR_INVALID_RASTER_MASK_DIMENSIONS);
+        if dimensions.contains(&0)
+            || cols.checked_mul(rows).and_then(|n| n.checked_mul(depth)) != Some(pixels.len())
+            || (depth == 1 && plane != MprPlane::Axial)
+        {
+            return Err(invalid());
+        }
+        let (w, h, extent) = match plane {
+            MprPlane::Axial => (cols, rows, depth),
+            MprPlane::Coronal => (cols, depth, rows),
+            MprPlane::Sagittal => (rows, depth, cols),
+        };
+        raster_mask_pixel_count(self.columns, self.rows)?;
+        if index >= extent
+            || (w as i64, h as i64) != (self.columns, self.rows)
+            || self.runs.len() != h
+            || self.is_empty()
+        {
+            return Err(invalid());
+        }
+        let source = match fill {
+            PixelFill::Set(value) if value.is_finite() => (value, None),
+            PixelFill::Restore(Some(src)) if src.len() == pixels.len() => (0., Some(src)),
+            _ => {
+                return Err(Error::sentinel(
+                    "roi: invalid pixel value or missing restore source",
+                ));
+            }
+        };
+        let mut changed = 0;
+        for y in 0..h {
+            for x in 0..w {
+                if self.get(x as i64, y as i64) == outside {
+                    continue;
+                }
+                let offset = match plane {
+                    MprPlane::Axial => (index * rows + y) * cols + x,
+                    MprPlane::Coronal => (y * rows + index) * cols + x,
+                    MprPlane::Sagittal => (y * rows + x) * cols + index,
+                };
+                let value = source.1.map_or(source.0, |src| src[offset]);
+                if pixels[offset].to_bits() != value.to_bits() {
+                    pixels[offset] = value;
+                    changed += 1;
+                }
+            }
+        }
+        Ok(changed)
+    }
     pub fn new(columns: i64, rows: i64) -> RasterMask {
         let columns = columns.max(0);
         let rows = rows.max(0);

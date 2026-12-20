@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod implant;
 use crate::object::{Object, Tag};
 #[cfg(test)]
 mod tests;

@@ -14,6 +14,22 @@ use crate::net::ul::{Association, Ctx, Nanos};
 use crate::object::{Object, ReadFileOptions, Syntax};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+fn wire_identifier(query: &ModalityWorklistQuery) -> Result<Object> {
+    fn order(elements: &mut [crate::object::Element]) {
+        elements.sort_by_key(|e| e.tag());
+        for e in elements {
+            if let crate::object::Value::Sequence(items) = &mut e.value {
+                for item in items {
+                    order(&mut item.elements);
+                }
+            }
+        }
+    }
+    let identifier = build_modality_worklist_identifier(query)?;
+    let mut elements = identifier.elements().to_vec();
+    order(&mut elements);
+    Ok(Object::from_elements(elements))
+}
 #[derive(Debug, Clone)]
 pub struct ModalityWorklistRequest {
     pub request: CFindRequest,
@@ -609,7 +625,7 @@ impl<'a> ModalityWorklistClient<'a> {
             Ok(o) => o,
             Err(e) => return (result, Err(e)),
         };
-        let identifier = match build_modality_worklist_identifier(query) {
+        let identifier = match wire_identifier(query) {
             Ok(i) => i,
             Err(e) => return (result, Err(e)),
         };

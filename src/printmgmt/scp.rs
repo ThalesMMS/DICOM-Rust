@@ -1,3 +1,4 @@
+pub mod station;
 use super::*;
 use crate::net::dimse::{
     AssociationScpOptions, NormalizedRequest, NormalizedResponse, NormalizedScpOptions,

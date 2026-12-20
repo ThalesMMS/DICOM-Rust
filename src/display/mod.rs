@@ -10,6 +10,9 @@ mod object;
 mod overlay_object;
 mod presentation;
 mod sample;
+mod standard_palette;
+pub use standard_palette::StandardPalette;
+pub mod tables;
 mod tiff;
 mod transform;
 mod voi;
@@ -90,20 +93,8 @@ pub struct ModalityLevels {
     pub levels: Vec<f32>,
 }
 pub fn render_gray(frame: &Frame<'_>) -> Result<GrayImage, DisplayError> {
-    validate_dimensions(frame.rows, frame.columns)?;
+    let pixels = modality_sample_count(frame, 1)?;
     let bits_allocated = frame.format.bits_allocated;
-    if bits_allocated != 8 && bits_allocated != 16 {
-        return Err(DisplayError::frame(
-            "BitsAllocated",
-            FrameFault::UnsupportedBitsAllocated,
-        ));
-    }
-    let bytes_per_sample = (bits_allocated / 8) as usize;
-    let pixels = checked_layout(frame.rows, frame.columns, 1, bytes_per_sample as i64, 1)?;
-    if (frame.pixels.len() as i64) < pixels * bytes_per_sample as i64 {
-        return Err(DisplayError::frame("Pixels", FrameFault::PixelDataTooShort));
-    }
-    let pixels = pixels as usize;
     let reader = frame.format.reader();
     let mapper = frame_voi_mapper(&frame.voi, &frame.modality, &reader);
     let slope = frame.modality.effective_slope();
@@ -118,23 +109,43 @@ pub fn render_gray(frame: &Frame<'_>) -> Result<GrayImage, DisplayError> {
     if bits_stored <= 0 || bits_stored > bits_allocated {
         bits_stored = bits_allocated;
     }
-    let values = 1usize << bits_stored;
     let mut out = vec![0u8; pixels];
-    let samples = frame.pixels.chunks_exact(bytes_per_sample).take(pixels);
-    if values <= pixels {
+    if bits_allocated <= 16 && (1usize << bits_stored) <= pixels {
+        let values = 1usize << bits_stored;
         let lowest = if frame.format.signed {
             -((values / 2) as i64)
         } else {
             0
         };
-        let table: Vec<u8> = (0..values as i64)
-            .map(|i| display_byte(lowest + i))
-            .collect();
-        for (o, sample) in out.iter_mut().zip(samples) {
-            *o = table[(reader.value(sample) - lowest) as usize];
+        let mut table = vec![0; values];
+        let linear = frame.modality.lut.is_none()
+            && frame.voi.lut.is_none()
+            && frame.voi.function != VoiFunction::Sigmoid
+            && frame.voi.width >= 1.0
+            && [frame.voi.width, frame.voi.center, slope, intercept]
+                .iter()
+                .all(|v| v.is_finite());
+        for (block, part) in table.chunks_mut(256).enumerate() {
+            let start = lowest + (block * 256) as i64;
+            if linear {
+                let first = display_byte(start);
+                if first == display_byte(start + part.len() as i64 - 1) {
+                    part.fill(first);
+                    continue;
+                }
+            }
+            for (i, entry) in part.iter_mut().enumerate() {
+                *entry = display_byte(start + i as i64);
+            }
         }
+        reader.map_small(frame.pixels, &mut out, |v| {
+            table[(i64::from(v) - lowest) as usize]
+        });
     } else {
-        for (o, sample) in out.iter_mut().zip(samples) {
+        for (o, sample) in out
+            .iter_mut()
+            .zip(frame.pixels.chunks_exact(reader.width()))
+        {
             *o = display_byte(reader.value(sample));
         }
     }
@@ -146,30 +157,55 @@ pub fn render_gray(frame: &Frame<'_>) -> Result<GrayImage, DisplayError> {
 }
 pub fn decode_modality(frame: &Frame<'_>) -> Result<Vec<f64>, DisplayError> {
     let count = modality_sample_count(frame, 8)?;
-    Ok(modality_values(frame, count, |v| v))
+    let mut out = vec![0.0; count];
+    modality_values(frame, &mut out, |v| v);
+    Ok(out)
 }
 #[doc(hidden)]
 pub fn decode_modality_f32(frame: &Frame<'_>) -> Result<Vec<f32>, DisplayError> {
     let count = modality_sample_count(frame, 4)?;
-    Ok(modality_values(frame, count, |v| v as f32))
+    let mut out = vec![0.0; count];
+    modality_f32(frame, &mut out);
+    Ok(out)
 }
-fn modality_values<T>(frame: &Frame<'_>, count: usize, convert: impl Fn(f64) -> T) -> Vec<T> {
-    let width = (frame.format.bits_allocated / 8) as usize;
+#[doc(hidden)]
+pub fn decode_modality_f32_into(frame: &Frame<'_>, out: &mut [f32]) -> Result<(), DisplayError> {
+    let n = modality_sample_count(frame, 4)?.min(out.len());
+    modality_f32(frame, &mut out[..n]);
+    Ok(())
+}
+fn modality_f32(frame: &Frame<'_>, out: &mut [f32]) {
+    let offset = frame.modality.intercept;
+    if frame.format.bits_allocated <= 16
+        && frame.modality.lut.is_none()
+        && frame.modality.effective_slope() == 1.0
+        && offset.abs() <= 16_777_216.0
+        && offset.fract() == 0.0
+    {
+        frame
+            .format
+            .reader()
+            .map_small(frame.pixels, out, |v| v as f32 + offset as f32);
+    } else {
+        modality_values(frame, out, |v| v as f32);
+    }
+}
+fn modality_values<T>(frame: &Frame<'_>, out: &mut [T], convert: impl Fn(f64) -> T) {
     let reader = frame.format.reader();
-    let slope = frame.modality.effective_slope();
-    let intercept = frame.modality.intercept;
-    frame
-        .pixels
-        .chunks_exact(width)
-        .take(count)
-        .map(|sample| {
-            let stored = reader.value(sample);
-            match &frame.modality.lut {
-                Some(lut) => convert(f64::from(lut.lookup(stored))),
-                None => convert(stored as f64 * slope + intercept),
-            }
-        })
-        .collect()
+    if reader.width() <= 2 && frame.modality.lut.is_none() {
+        let slope = frame.modality.effective_slope();
+        let intercept = frame.modality.intercept;
+        reader.map_small(frame.pixels, out, |v| {
+            convert(f64::from(v) * slope + intercept)
+        });
+    } else {
+        for (o, sample) in out
+            .iter_mut()
+            .zip(frame.pixels.chunks_exact(reader.width()))
+        {
+            *o = convert(frame.modality.apply(reader.value(sample)));
+        }
+    }
 }
 pub fn decode_stored(
     frame: &Frame<'_>,
@@ -246,29 +282,29 @@ pub fn decode_stored_into<T: StoredTarget>(
         ));
     }
     let reader = frame.format.reader();
-    let samples = frame.pixels.as_chunks::<2>().0;
-    let count = count.min(samples.len()).min(destination.len());
-    let (samples, destination) = (&samples[..count], &mut destination[..count]);
-    const BLOCK: usize = 1024;
-    let mut values = [0i32; BLOCK];
-    for (out, block) in destination.chunks_mut(BLOCK).zip(samples.chunks(BLOCK)) {
-        let values = &mut values[..block.len()];
-        reader.values16(block, values);
-        let outside = values.iter().fold(false, |outside, &stored| {
-            outside | (i64::from(stored) < T::MINIMUM) | (i64::from(stored) > T::MAXIMUM)
-        });
-        if !outside {
+    let destination = &mut destination[..count];
+    let (low, high) = reader.range();
+    if low >= T::MINIMUM && high <= T::MAXIMUM {
+        reader.map_small(frame.pixels, destination, |v| T::from_stored(i64::from(v)));
+    } else {
+        const BLOCK: usize = 1024;
+        let mut values = [0i32; BLOCK];
+        for (out, bytes) in destination
+            .chunks_mut(BLOCK)
+            .zip(frame.pixels.chunks(BLOCK * 2))
+        {
+            let values = &mut values[..out.len()];
+            reader.map_small(bytes, values, |v| v);
+            let outside = values.iter().fold(false, |outside, &stored| {
+                outside | (i64::from(stored) < T::MINIMUM) | (i64::from(stored) > T::MAXIMUM)
+            });
             for (o, &stored) in out.iter_mut().zip(values.iter()) {
-                *o = T::from_stored(i64::from(stored));
+                let stored = i64::from(stored);
+                if outside && (stored < T::MINIMUM || stored > T::MAXIMUM) {
+                    return Err(DisplayError::frame("Pixels", FrameFault::Invalid));
+                }
+                *o = T::from_stored(stored);
             }
-            continue;
-        }
-        for (o, &stored) in out.iter_mut().zip(values.iter()) {
-            let stored = i64::from(stored);
-            if stored < T::MINIMUM || stored > T::MAXIMUM {
-                return Err(DisplayError::frame("Pixels", FrameFault::Invalid));
-            }
-            *o = T::from_stored(stored);
         }
     }
     Ok(())
@@ -328,6 +364,24 @@ fn modality_sample_count(frame: &Frame<'_>, output_bytes: i64) -> Result<usize, 
             "BitsAllocated",
             FrameFault::UnsupportedBitsAllocated,
         ));
+    }
+    if bits_allocated == 32 {
+        let format = frame.format;
+        StoredSampleReader::new(
+            bits_allocated,
+            format.bits_stored,
+            format.high_bit,
+            format.signed,
+            format.big_endian,
+        )
+        .map_err(|e| {
+            let field = match e {
+                sample::SampleFormatError::BitsAllocated => "BitsAllocated",
+                sample::SampleFormatError::BitsStored => "BitsStored",
+                sample::SampleFormatError::HighBit => "HighBit",
+            };
+            DisplayError::frame(field, FrameFault::Invalid)
+        })?;
     }
     let bytes_per_sample = bits_allocated / 8;
     let pixels = checked_layout(frame.rows, frame.columns, 1, bytes_per_sample, output_bytes)?;

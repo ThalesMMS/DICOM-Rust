@@ -38,6 +38,11 @@ impl Tag {
         (self.group as u32) << 16 | self.element as u32
     }
 }
+impl From<u32> for Tag {
+    fn from(key: u32) -> Self {
+        Self::new((key >> 16) as u16, key as u16)
+    }
+}
 impl fmt::Display for Tag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "({:04X},{:04X})", self.group, self.element)

@@ -654,6 +654,12 @@ impl SpoolBackend {
     }
 }
 impl Backend for SpoolBackend {
+    fn native_capabilities(&self) -> Option<(bool, bool)> {
+        Some((true, true))
+    }
+    fn honors_physical_image_box_plans(&self) -> Option<bool> {
+        Some(true)
+    }
     fn print(&self, ctx: &Ctx, job: &Job) -> Result<()> {
         ctx_err(ctx)?;
         let name = self.spool.store(job, &self.origin)?;

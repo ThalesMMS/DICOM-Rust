@@ -13,6 +13,8 @@ pub type BackendFactory = Arc<dyn Fn(&Association) -> Arc<dyn Backend> + Send + 
 #[derive(Clone, Default)]
 pub struct PrintListenerOptions {
     pub address: String,
+    #[cfg(feature = "tls")]
+    pub tls_config: Option<ul::TlsServerConfig>,
     pub ae_title: String,
     pub require_matching_called_ae: bool,
     pub admission: Option<AdmissionHandler>,
@@ -35,10 +37,7 @@ pub struct PrintListener {
 }
 impl PrintListener {
     pub fn start(options: PrintListenerOptions, backends: BackendFactory) -> Result<PrintListener> {
-        let probe = Service::new(
-            Some(Arc::new(MemoryBackend::new(1)) as Arc<dyn Backend>),
-            options.service.clone(),
-        )?;
+        let probe = Service::new(Some(Arc::new(CapabilityProbe)), options.service.clone())?;
         let mut abstract_syntaxes = probe.supported_abstract_syntaxes();
         abstract_syntaxes.push(VERIFICATION_SOP_CLASS_UID.to_string());
         let listener = ul::listen(ul::ListenOptions {
@@ -66,6 +65,8 @@ impl PrintListener {
                 IMPLICIT_VR_LITTLE_ENDIAN.to_string(),
             ],
             require_matching_called_ae: options.require_matching_called_ae,
+            #[cfg(feature = "tls")]
+            tls_config: options.tls_config.clone(),
             admission: options.admission.clone(),
             on_association_rejection: options.on_rejection.clone(),
             idle_timeout: options.idle_timeout,
@@ -136,5 +137,20 @@ impl PrintListener {
                 .unwrap()
                 .0;
         }
+    }
+}
+struct CapabilityProbe;
+impl Backend for CapabilityProbe {
+    fn native_capabilities(&self) -> Option<(bool, bool)> {
+        Some((true, true))
+    }
+    fn honors_physical_image_box_plans(&self) -> Option<bool> {
+        Some(true)
+    }
+    fn print(&self, _: &Ctx, _: &Job) -> Result<()> {
+        Err(Kind::NativeUnsupported.into())
+    }
+    fn printer_status(&self, _: &Ctx) -> Result<PrinterStatus> {
+        Err(Kind::NativeUnsupported.into())
     }
 }

@@ -55,7 +55,7 @@ pub(crate) fn canonical_triangle(t: [u32; 3]) -> [u32; 3] {
 fn position_key(v: [f32; 3]) -> [u32; 3] {
     v.map(|c| if c == 0.0 { 0 } else { c.to_bits() })
 }
-pub(crate) fn merge_vertices(vertices: &[[f32; 3]], tolerance: f64) -> Vec<u32> {
+pub fn merge_vertices(vertices: &[[f32; 3]], tolerance: f64) -> Vec<u32> {
     let mut representative = vec![0u32; vertices.len()];
     if tolerance == 0.0 {
         let mut first: HashMap<[u32; 3], u32> = HashMap::with_capacity(vertices.len());

@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
+pub mod channel;
 mod client;
+pub mod incremental;
 mod server;
 mod stream;
 use crate::hl7;
@@ -467,4 +469,72 @@ fn exchange_error(phase: ExchangePhase, state: RequestTransportState, err: Error
         request_state: state,
         err,
     }))
+}
+#[cfg(all(test, feature = "tls"))]
+#[test]
+fn mllp_profiles_verify_the_name_and_exchange_an_ack_over_mutual_tls() {
+    use crate::hl7::{AckOptions, Message, MessageHeader};
+    use crate::net::ul;
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::time::Duration;
+    let profile = || ul::TlsProfileOptions {
+        certificates: vec![
+            ul::TlsCertificate::from_pem(
+                include_bytes!("../../../tests/data/pki/leaf-ec.pem"),
+                include_bytes!("../../../tests/data/pki/leaf-ec.key.pem"),
+            )
+            .unwrap(),
+        ],
+        trusted_cas: Some(
+            ul::certificates_from_pem(include_bytes!("../../../tests/data/pki/ca.pem")).unwrap(),
+        ),
+        peer_authentication: ul::TlsPeerAuthentication::RequirePeerCertificate,
+        ..Default::default()
+    };
+    let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = socket.local_addr().unwrap();
+    let server = ul::server_tls_config(profile()).unwrap();
+    let options = ServerOptions {
+        handler: Some(Arc::new(|request: &Request| {
+            Some(hl7::new_ack(&request.message, "AA", &AckOptions::default()))
+        })),
+        ..Default::default()
+    };
+    let stop = Arc::new(Shutdown::new());
+    let shutdown = stop.clone();
+    let listener =
+        std::thread::spawn(move || serve_tls_profile(socket, options, shutdown, &server));
+    let dial = |name: &str, host: &str| {
+        let config = ul::client_tls_config(ul::TlsProfileOptions {
+            server_name: name.into(),
+            ..profile()
+        })
+        .unwrap();
+        let tls = ClientTls::from_profile(&config, host);
+        Client::dial_tls(
+            addr,
+            ClientOptions {
+                response_timeout: Duration::from_secs(5),
+                ..Default::default()
+            },
+            &tls,
+        )
+    };
+    let refused = dial("", "wrong.invalid").is_err();
+    let fallback = dial("", "localhost").is_ok();
+    let mut client = dial("localhost", "wrong.invalid").unwrap();
+    let (reply, error) = client.send(&Message::new(&MessageHeader {
+        control_id: "synthetic-1293".into(),
+        ..Default::default()
+    }));
+    drop(client);
+    stop.cancel();
+    listener.join().unwrap().unwrap();
+    assert!(refused);
+    assert!(fallback);
+    assert!(error.is_none(), "{error:?}");
+    let ack = hl7::parse_acknowledgment(&reply.unwrap()).unwrap();
+    assert_eq!(ack.code, "AA");
+    assert_eq!(ack.control_id, "synthetic-1293");
 }

@@ -336,10 +336,26 @@ impl<'a> Client<'a> {
     pub fn print_film_box(&self, ctx: Option<&Ctx>, uid: &str) -> (Status, Result<()>) {
         self.print(ctx, FILM_BOX_SOP_CLASS_UID, uid)
     }
+    pub fn print_film_box_with_reply(
+        &self,
+        ctx: Option<&Ctx>,
+        uid: &str,
+    ) -> (Status, Result<()>, Option<Object>) {
+        self.print_action(ctx, FILM_BOX_SOP_CLASS_UID, uid)
+    }
     pub fn print_film_session(&self, ctx: Option<&Ctx>, uid: &str) -> (Status, Result<()>) {
         self.print(ctx, FILM_SESSION_SOP_CLASS_UID, uid)
     }
     fn print(&self, ctx: Option<&Ctx>, class: &str, uid: &str) -> (Status, Result<()>) {
+        let (status, result, _) = self.print_action(ctx, class, uid);
+        (status, result)
+    }
+    fn print_action(
+        &self,
+        ctx: Option<&Ctx>,
+        class: &str,
+        uid: &str,
+    ) -> (Status, Result<()>, Option<Object>) {
         let (r, e) = self.normalized.action(
             &self.options(ctx),
             NormalizedRequest {
@@ -351,7 +367,7 @@ impl<'a> Client<'a> {
             },
             None,
         );
-        (status_of_result(&r), e.map_err(Error::Dimse))
+        (status_of_result(&r), e.map_err(Error::Dimse), r.data_set)
     }
     pub fn delete_film_session(&self, ctx: Option<&Ctx>, uid: &str) -> (Status, Result<()>) {
         self.delete_with(self.options(ctx), FILM_SESSION_SOP_CLASS_UID, uid)

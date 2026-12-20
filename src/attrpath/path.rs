@@ -58,6 +58,16 @@ impl fmt::Display for Path {
     }
 }
 impl Path {
+    pub fn parse_element(text: &str) -> Result<Self, Error> {
+        let path = parse_with_limit(text.trim(), u32::MAX as usize)?;
+        if path.selects_item() {
+            return Err(Error::new(
+                Kind::Syntax,
+                "an element path cannot end in an item",
+            ));
+        }
+        Ok(path)
+    }
     pub fn selects_item(&self) -> bool {
         self.0.last().is_some_and(|s| s.has_item)
     }
@@ -72,6 +82,9 @@ impl Path {
     }
 }
 pub fn parse(text: &str) -> Result<Path, Error> {
+    parse_with_limit(text, MAX_ITEM_INDEX)
+}
+fn parse_with_limit(text: &str, item_limit: usize) -> Result<Path, Error> {
     if text.len() > MAX_PATH_LENGTH {
         return Err(Error::new(
             Kind::Limit,
@@ -90,7 +103,7 @@ pub fn parse(text: &str) -> Result<Path, Error> {
                 format!("more than {MAX_SEGMENTS} segments"),
             ));
         }
-        path.push(p.segment()?);
+        path.push(p.segment(item_limit)?);
         if p.done() {
             break;
         }
@@ -129,7 +142,7 @@ impl Parser<'_> {
     fn error(&self, msg: impl fmt::Display) -> Error {
         Error::new(Kind::Syntax, format!("{msg} at offset {}", self.pos))
     }
-    fn segment(&mut self) -> Result<Segment, Error> {
+    fn segment(&mut self, item_limit: usize) -> Result<Segment, Error> {
         let mut s = if self.peek() == b'(' {
             self.tag()?
         } else {
@@ -150,13 +163,13 @@ impl Parser<'_> {
                 }
                 let n = std::str::from_utf8(digits)
                     .ok()
-                    .and_then(|d| d.parse::<i64>().ok());
+                    .and_then(|d| d.parse::<usize>().ok());
                 match n {
-                    Some(n) if n as usize <= MAX_ITEM_INDEX => s.item = n as usize,
+                    Some(n) if n <= item_limit => s.item = n,
                     _ => {
                         return Err(Error::new(
                             Kind::Limit,
-                            format!("item index above {MAX_ITEM_INDEX}"),
+                            format!("item index above {item_limit}"),
                         ));
                     }
                 }

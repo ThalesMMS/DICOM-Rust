@@ -27,6 +27,44 @@ fn outside(value: Option<f64>, level: f64) -> bool {
         Some(v) => v > level / 2.0,
     }
 }
+fn supported_end(
+    points: &[Vec3],
+    reverse: bool,
+    sample: impl Fn(Vec3) -> Option<f64>,
+) -> Option<f64> {
+    let at = |i| points[if reverse { points.len() - 1 - i } else { i }];
+    let end = sample(at(0))?;
+    let mut values = [0.; 11];
+    let mut n = 0;
+    let mut next = CPR_ROUTE_CHECK_STEP_MM;
+    for i in 1..points.len() {
+        let start = at(i - 1);
+        let d = at(i).sub(start);
+        let len = d.length();
+        if len <= 0. {
+            continue;
+        }
+        while next <= len {
+            let Some(v) = sample(start.add(d.scale(next / len))) else {
+                return Some(end);
+            };
+            values[n] = v;
+            n += 1;
+            if n == values.len() {
+                values.sort_by(f64::total_cmp);
+                let median = values[n / 2];
+                return Some(if end.abs() < median.abs() / 2. {
+                    median
+                } else {
+                    end
+                });
+            }
+            next += CPR_ROUTE_CHECK_STEP_MM;
+        }
+        next -= len;
+    }
+    Some(end)
+}
 pub fn cpr_route_gaps(
     ctx: Option<&dyn Cancellation>,
     volume: &Arc<Volume>,
@@ -66,9 +104,10 @@ pub fn cpr_route_gaps(
         } else {
             (k + 1, k + 2)
         };
+        let segment = &route[pair[0]..=pair[1]];
         let ends = [
-            sample(waypoints[from_waypoint - 1]),
-            sample(waypoints[to_waypoint - 1]),
+            supported_end(segment, false, sample),
+            supported_end(segment, true, sample),
         ];
         let level = match ends {
             [Some(a), Some(b)] if a >= 0.0 && b >= 0.0 => a.min(b),

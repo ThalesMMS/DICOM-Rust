@@ -390,7 +390,7 @@ fn build_scheduled_procedure_step(
             TAG_MWL_SPS_DESCRIPTION,
             Vr::LO,
             &step.scheduled_procedure_step_description,
-            MatchKind::Single,
+            MatchKind::Wildcard,
         ),
         (
             TAG_MWL_SPS_ID,
@@ -569,7 +569,7 @@ fn match_scheduled_procedure_step(
         (
             &query.scheduled_procedure_step_description,
             TAG_MWL_SPS_DESCRIPTION,
-            MatchKind::Single,
+            MatchKind::Wildcard,
         ),
         (
             &query.scheduled_procedure_step_id,
@@ -1853,7 +1853,7 @@ fn parse_scheduled_procedure_step(
                 step.scheduled_performing_physician_name = parse(Vr::PN, MatchKind::Wildcard)?
             }
             TAG_MWL_SPS_DESCRIPTION => {
-                step.scheduled_procedure_step_description = parse(Vr::LO, MatchKind::Single)?
+                step.scheduled_procedure_step_description = parse(Vr::LO, MatchKind::Wildcard)?
             }
             TAG_MWL_SPS_ID => step.scheduled_procedure_step_id = parse(Vr::SH, MatchKind::Single)?,
             TAG_MWL_SCHEDULED_STATION_NAME => {

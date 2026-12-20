@@ -14,7 +14,7 @@ use crate::textfmt::float_v;
 pub use capture::{
     CaptureImage, CaptureKind, FrameProducer, MULTI_FRAME_TRUE_COLOR_SECONDARY_CAPTURE_STORAGE,
     RgbCineSource, SecondaryCaptureRgbCineOptions, SecondaryCaptureRgbOptions,
-    build_secondary_capture_rgb, build_secondary_capture_rgb_cine,
+    build_secondary_capture_gray, build_secondary_capture_rgb, build_secondary_capture_rgb_cine,
 };
 #[cfg(feature = "render")]
 pub use overlay::{

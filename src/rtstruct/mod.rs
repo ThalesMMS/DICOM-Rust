@@ -278,7 +278,7 @@ pub fn read(obj: &Object) -> Result<StructureSet, Error> {
     }
     let referenced_images = read_referenced_image_hierarchy(obj);
     let mut rois = read_rois(obj);
-    attach_contours(obj, &mut rois, &referenced_images);
+    attach_contours(obj, &mut rois, &referenced_images)?;
     set.rois = rois.into_values().collect();
     Ok(set)
 }
@@ -814,6 +814,24 @@ fn roi_contour_sequence(items: &[Roi]) -> crate::object::Element {
         .collect();
     d::seq(TAG_ROI_CONTOUR_SEQUENCE, sets)
 }
+fn contour_data(coordinates: &[f64]) -> crate::object::Element {
+    let decimals = d::ds(TAG_CONTOUR_DATA, coordinates);
+    if let crate::object::Value::Strings(values) = &decimals.value {
+        let len = values
+            .iter()
+            .map(String::len)
+            .sum::<usize>()
+            .saturating_add(values.len().saturating_sub(1));
+        if len > 65534 {
+            let mut bytes = values.join("\\").into_bytes();
+            if !bytes.len().is_multiple_of(2) {
+                bytes.push(b' ');
+            }
+            return d::raw(TAG_CONTOUR_DATA, Vr::UN, bytes);
+        }
+    }
+    decimals
+}
 fn contour_sequence(contours: &[Contour]) -> crate::object::Element {
     let sets = contours
         .iter()
@@ -822,7 +840,7 @@ fn contour_sequence(contours: &[Contour]) -> crate::object::Element {
             d::data_set(vec![
                 d::cs(TAG_CONTOUR_GEOMETRIC_TYPE, &c.geometric_type),
                 d::is(TAG_NUMBER_OF_CONTOUR_POINTS, &[c.points.len() as i64]),
-                d::ds(TAG_CONTOUR_DATA, &flat),
+                contour_data(&flat),
                 contour_image_sequence(&c.referenced_images),
             ])
         })
@@ -876,7 +894,7 @@ fn attach_contours(
     obj: &Object,
     out: &mut BTreeMap<i64, Roi>,
     referenced_images: &HashMap<String, ReferencedImage>,
-) {
+) -> Result<(), Error> {
     for item in d::sequence(obj, TAG_ROI_CONTOUR_SEQUENCE) {
         let number = d::int(&item, TAG_REFERENCED_ROI_NUMBER);
         let roi_item = out.entry(number).or_insert_with(|| Roi {
@@ -891,23 +909,66 @@ fn attach_contours(
         for contour_obj in d::sequence(&item, TAG_CONTOUR_SEQUENCE) {
             roi_item
                 .contours
-                .push(read_contour(&contour_obj, referenced_images));
+                .push(read_contour(&contour_obj, referenced_images)?);
         }
     }
+    Ok(())
 }
-fn read_contour(obj: &Object, referenced_images: &HashMap<String, ReferencedImage>) -> Contour {
+fn contour_coordinates(obj: &Object) -> Option<Vec<f64>> {
+    let value = obj.get(TAG_CONTOUR_DATA)?;
+    if value.vr() != Vr::UN {
+        return d::floats(Some(obj), TAG_CONTOUR_DATA);
+    }
+    let data = value.raw()?;
+    if data.len() <= 65534 {
+        return None;
+    }
+    std::str::from_utf8(data)
+        .ok()?
+        .trim_end_matches([' ', '\0'])
+        .split('\\')
+        .map(|v| {
+            if v.len() > 16
+                || !v
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b' ' | b'.' | b'-' | b'+' | b'E' | b'e'))
+            {
+                return None;
+            }
+            crate::numtext::parse_float(v.trim_matches(' ')).ok()
+        })
+        .collect()
+}
+fn read_contour(
+    obj: &Object,
+    referenced_images: &HashMap<String, ReferencedImage>,
+) -> Result<Contour, Error> {
     let mut contour = Contour {
         geometric_type: d::clean_string(obj, TAG_CONTOUR_GEOMETRIC_TYPE),
         ..Default::default()
     };
-    let coords = d::floats(Some(obj), TAG_CONTOUR_DATA).unwrap_or_default();
-    let mut i = 0;
-    while i + 2 < coords.len() {
-        contour
-            .points
-            .push(Point3D::new(coords[i], coords[i + 1], coords[i + 2]));
-        i += 3;
+    let declared = obj
+        .get_ints(TAG_NUMBER_OF_CONTOUR_POINTS)
+        .unwrap_or_default();
+    let coords = contour_coordinates(obj).unwrap_or_default();
+    let count = match declared.as_slice() {
+        [n] if *n > 0 => usize::try_from(*n).ok(),
+        _ => None,
+    };
+    if count.and_then(|n| n.checked_mul(3)) != Some(coords.len())
+        || coords.iter().any(|v| !v.is_finite())
+    {
+        return Err(Error::new(
+            Kind::InvalidObject,
+            "expected one finite XYZ triplet per declared contour point",
+        ));
     }
+    contour.points = coords
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|xyz| Point3D::new(xyz[0], xyz[1], xyz[2]))
+        .collect();
     for ref_obj in d::sequence(obj, TAG_CONTOUR_IMAGE_SEQUENCE) {
         let mut r = ReferencedImage {
             sop_class_uid: d::clean_uid(&ref_obj, d::TAG_REF_SOP_CLASS_UID),
@@ -923,7 +984,7 @@ fn read_contour(obj: &Object, referenced_images: &HashMap<String, ReferencedImag
         }
         contour.referenced_images.push(r);
     }
-    contour
+    Ok(contour)
 }
 fn read_frame_of_reference_uid(obj: &Object) -> String {
     let value = d::clean_uid(obj, d::TAG_FRAME_OF_REFERENCE_UID);

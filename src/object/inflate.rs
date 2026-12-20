@@ -458,6 +458,21 @@ pub(crate) fn inflate_raw(input: &[u8]) -> (Vec<u8>, Error, usize) {
     inflate_raw_limited(input, DEFAULT_MAX_INFLATED_BYTES)
 }
 pub const DEFAULT_MAX_INFLATED_BYTES: u64 = crate::limits::Limits::DEFAULT.max_inflated_bytes;
+pub fn bounded_data_set(input: &[u8], limit: u64) -> Result<Vec<u8>, Error> {
+    let limit = limit.min(DEFAULT_MAX_INFLATED_BYTES);
+    let exhausted = || Error::new_kind(Kind::MaxTotalBytes, "inflated data set exceeds budget");
+    if limit == 0 {
+        return Err(exhausted());
+    }
+    let (output, terminal, _) = inflate_raw_limited(input, limit);
+    if terminal.is_exactly(Kind::Eof) {
+        Ok(output)
+    } else if output.len() as u64 >= limit {
+        Err(exhausted())
+    } else {
+        Err(terminal)
+    }
+}
 pub(crate) fn inflate_raw_limited(input: &[u8], max_out: u64) -> (Vec<u8>, Error, usize) {
     let max_out = match usize::try_from(max_out) {
         Ok(0) | Err(_) => usize::MAX,

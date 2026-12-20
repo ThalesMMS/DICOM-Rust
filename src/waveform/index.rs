@@ -178,7 +178,7 @@ impl Group {
         }
         Ok(MultiIndex { levels })
     }
-    fn scan_samples(
+    pub(super) fn scan_samples(
         &self,
         start_sample: i64,
         end_sample: i64,
@@ -306,7 +306,7 @@ impl Group {
             bits,
         })
     }
-    fn public_sample(&self, channel_index: usize, point: RawPoint) -> Sample {
+    pub(super) fn public_sample(&self, channel_index: usize, point: RawPoint) -> Sample {
         let channel = &self.info.channels[channel_index];
         let calibration = &channel.calibration;
         let calibrated = calibration.status == CalibrationStatus::Complete;

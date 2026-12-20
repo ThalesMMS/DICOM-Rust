@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use super::error::{ErrorKind, RenderError};
 use super::frame::{RenderImage, display_gray_mapped};
-use super::mpr::Plane;
+use super::mpr::{Plane, slab_intervals};
 use super::mpr_render::{
     MAX_OBLIQUE_SLAB_SAMPLES, MprLimits, SlabMode, invalid_field, limited_field,
     validate_mpr_reslice,
@@ -739,7 +739,7 @@ fn fused_slab_sampling(
     if spacing <= 0.0 {
         return Err(invalid_field("SlabSampleSpacingMM"));
     }
-    let intervals_float = (thickness / spacing).ceil();
+    let intervals_float = slab_intervals(thickness, spacing);
     if intervals_float.is_infinite() || intervals_float >= MAX_OBLIQUE_SLAB_SAMPLES as f64 {
         return Err(limited_field("SlabSamples"));
     }
@@ -941,4 +941,16 @@ pub fn fused_slab_plan(
     request: &FusedMprRequest<'_>,
 ) -> Result<(Vec3, f64, f64, i64), RenderError> {
     fused_slab_sampling(request)
+}
+pub fn depth_cued_sample(value: f64, index: i64, count: i64, minimum: bool) -> f64 {
+    if count <= 1 {
+        return value;
+    }
+    let distance = (2.0 * index as f64 / (count - 1) as f64 - 1.0).abs();
+    let penalty = 0.5 * distance * value.abs();
+    if minimum {
+        value + penalty
+    } else {
+        value - penalty
+    }
 }

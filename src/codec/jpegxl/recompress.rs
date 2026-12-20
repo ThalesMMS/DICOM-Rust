@@ -17,7 +17,15 @@ use super::vardct::{
 };
 use super::{Error, brotli};
 pub fn recompress_jpeg(jpeg: &[u8]) -> Result<Vec<u8>, Error> {
+    recompress_for(jpeg, None)
+}
+pub(super) fn recompress_for(jpeg: &[u8], expected_sof: Option<u8>) -> Result<Vec<u8>, Error> {
     let p = parse_jpeg(jpeg)?;
+    if expected_sof.is_some_and(|m| m != p.sof_marker) {
+        return Err(not_reversible(
+            "JPEG process does not match the source transfer syntax",
+        ));
+    }
     if p.sof_marker == 0xC2 {
         return Err(not_reversible("progressive JPEG"));
     }
@@ -300,7 +308,7 @@ pub(crate) fn encode_recompressed(j: &JpegData, reconstruct: bool) -> Result<Vec
     for _ in 0..4 {
         lfg.write(4, 0);
     }
-    write_context_map(&mut lfg, &DEFAULT_BLOCK_CTX_MAP, 15);
+    write_context_map(&mut lfg, &DEFAULT_BLOCK_CTX_MAP, 15)?;
     lfg.bool(false);
     lfg.u32(
         DEFAULT_COLOUR_FACTOR as u32,
@@ -314,17 +322,17 @@ pub(crate) fn encode_recompressed(j: &JpegData, reconstruct: bool) -> Result<Vec
     lfg.write(8, 128);
     lfg.write(8, 128);
     lfg.bool(true);
-    write_tree(&mut lfg, &order);
-    mod_enc.write_header(&mut lfg);
+    write_tree(&mut lfg, &order)?;
+    mod_enc.write_header(&mut lfg)?;
     let mut lf_sections = Vec::with_capacity(lf_data.len());
     for d in &lf_data {
         let mut w = BitWriter::default();
         w.write(2, 0);
         write_group_header(&mut w, true, &[]);
-        mod_enc.write_stream(&mut w, &d.dc.tokens);
+        mod_enc.write_stream(&mut w, &d.dc.tokens)?;
         w.write(ceil_log2(d.count as u64), (d.count - 1) as u64);
         write_group_header(&mut w, true, &[]);
-        mod_enc.write_stream(&mut w, &d.meta.tokens);
+        mod_enc.write_stream(&mut w, &d.meta.tokens)?;
         lf_sections.push(w);
     }
     let mut hfg = BitWriter::default();
@@ -332,21 +340,21 @@ pub(crate) fn encode_recompressed(j: &JpegData, reconstruct: bool) -> Result<Vec
     hfg.write(3, 7);
     hfg.f16(1.0 / (8.0 * 255.0));
     write_group_header(&mut hfg, true, &[]);
-    mod_enc.write_stream(&mut hfg, &q_tokens.tokens);
+    mod_enc.write_stream(&mut hfg, &q_tokens.tokens)?;
     for _ in 1..NUM_QUANT_TABLES {
         hfg.write(3, 0);
     }
     hfg.write(ceil_log2(f.num_groups as u64), 0);
     hfg.u32(0, val(0x5F), val(0x13), val(0), bits_n(13));
-    hf_enc.write_header(&mut hfg);
+    hf_enc.write_header(&mut hfg)?;
     let pass_sections: Vec<BitWriter> = hf_streams
         .iter()
         .map(|ts| {
             let mut w = BitWriter::default();
-            hf_enc.write_stream(&mut w, &ts.tokens);
-            w
+            hf_enc.write_stream(&mut w, &ts.tokens)?;
+            Ok(w)
         })
-        .collect();
+        .collect::<Result<_, Error>>()?;
     let mut cs = BitWriter::default();
     cs.write(16, 0x0AFF);
     write_size_header(&mut cs, j.width, j.height);
@@ -387,6 +395,27 @@ pub(crate) fn encode_recompressed(j: &JpegData, reconstruct: bool) -> Result<Vec
     Ok(container::wrap(&cs.into_bytes(), Some(&jbrd)))
 }
 pub(crate) fn write_jpeg_data(j: &JpegData) -> Result<Vec<u8>, Error> {
+    if j.marker_order.iter().any(|m| *m < 0xc0)
+        || j.app_data.len() != j.app_marker_type.len()
+        || j.app_data
+            .iter()
+            .chain(&j.com_data)
+            .any(|payload| !(1..=65536).contains(&payload.len()))
+        || j.app_marker_type
+            .iter()
+            .any(|&kind| kind > super::jbrd::APP_XMP)
+        || j.scans.iter().any(|s| {
+            !(1..=4).contains(&s.num_components)
+                || s.components
+                    .iter()
+                    .take(s.num_components as usize)
+                    .any(|c| {
+                        c.ac_tbl > 3 || c.dc_tbl > 3 || c.comp_idx as usize >= j.components.len()
+                    })
+        })
+    {
+        return Err(not_reversible("invalid JPEG marker or scan component"));
+    }
     let mut w = BitWriter::default();
     w.bool(j.components.len() == 1);
     for &m in &j.marker_order {

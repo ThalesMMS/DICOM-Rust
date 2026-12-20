@@ -39,6 +39,7 @@ pub struct CprPlaqueOptions {
     pub min_voxels_across: f64,
     pub ignore_calcium: bool,
     pub wall: Option<CprWallOptions>,
+    pub lumen_neck_mm: f64,
 }
 impl CprPlaqueOptions {
     pub fn normalized(mut self) -> Option<CprPlaqueOptions> {
@@ -65,6 +66,8 @@ impl CprPlaqueOptions {
             && self.ring_coverage <= 1.0
             && self.min_voxels_across.is_finite()
             && self.min_voxels_across > 0.0
+            && self.lumen_neck_mm.is_finite()
+            && self.lumen_neck_mm >= 0.0
             && self.wall.is_none_or(|w| w.valid());
         ok.then_some(self)
     }
@@ -203,34 +206,19 @@ fn median(values: &mut [f64]) -> Option<f64> {
     Some(values[values.len() / 2])
 }
 fn center_value(grid: &SectionGrid) -> Option<f64> {
+    median_around(grid, grid.values.len() / 2)
+}
+fn separate_reference(range: (f64, f64), length: f64) -> bool {
+    range.0 > 1e-9 || range.1 < length - 1e-9
+}
+fn median_around(grid: &SectionGrid, index: usize) -> Option<f64> {
     let side = grid.side as usize;
-    let c = side / 2;
+    let (cx, cy) = (index % side, index / side);
     let mut around = Vec::with_capacity(25);
-    for y in c.saturating_sub(2)..=(c + 2).min(side - 1) {
-        for x in c.saturating_sub(2)..=(c + 2).min(side - 1) {
+    for y in cy.saturating_sub(2)..=(cy + 2).min(side - 1) {
+        for x in cx.saturating_sub(2)..=(cx + 2).min(side - 1) {
             if grid.available[y * side + x] {
                 around.push(grid.values[y * side + x]);
-            }
-        }
-    }
-    median(&mut around)
-}
-fn center_value_at(
-    sample: &dyn Fn(Vec3) -> Option<f64>,
-    path: &CprPath,
-    arc: f64,
-    pixel: f64,
-) -> Option<f64> {
-    let frame = path.frame_at(arc);
-    let mut around = Vec::with_capacity(25);
-    for y in -2..=2 {
-        for x in -2..=2 {
-            let p = frame
-                .position
-                .add(frame.normal.scale(f64::from(x) * pixel))
-                .add(frame.binormal.scale(f64::from(y) * pixel));
-            if let Some(v) = sample(p).filter(|v| v.is_finite()) {
-                around.push(v);
             }
         }
     }
@@ -579,6 +567,78 @@ impl Measure<'_> {
         let stented = stented.unwrap_or_else(|| holds_stent(&sharp, positions, &mut blurred));
         (candidates(&sharp, stented, &mut blurred), stented)
     }
+    fn reference_value(
+        &self,
+        ctx: Option<&dyn Cancellation>,
+        grid: &SectionGrid,
+        separate: bool,
+    ) -> Result<Option<f64>, Error> {
+        let Some(center) = center_value(grid)
+            .filter(|v| *v >= self.opts.threshold_min && *v <= self.opts.threshold_max)
+        else {
+            return Ok(None);
+        };
+        if !separate {
+            return Ok(Some(center));
+        }
+        let quality = CprSectionQuality {
+            center_value: center,
+            ..Default::default()
+        };
+        let Some(mask) = self.opened_lumen(ctx, grid, &mut CprLumenSection::default(), &quality)?
+        else {
+            return Ok(None);
+        };
+        let depth = distance_transform(&mask, self.side as usize, true);
+        let mut middle = grid.values.len() / 2;
+        for (i, d) in depth.iter().enumerate() {
+            if *d > depth[middle] {
+                middle = i;
+            }
+        }
+        Ok(Some(
+            median_around(grid, middle)
+                .filter(|&v| v <= self.opts.threshold_max)
+                .unwrap_or(center)
+                .max(center),
+        ))
+    }
+    fn opened_lumen(
+        &self,
+        ctx: Option<&dyn Cancellation>,
+        grid: &SectionGrid,
+        section: &mut CprLumenSection,
+        quality: &CprSectionQuality,
+    ) -> Result<Option<Vec<bool>>, Error> {
+        let Some(found) = grow_lumen(ctx, grid, section)? else {
+            return Ok(None);
+        };
+        let (opts, plaque) = (&self.opts, &self.plaque);
+        let side = self.side as usize;
+        let seed = (side / 2) * side + side / 2;
+        let neck_mm = match plaque.wall.filter(|w| w.neck_mm > 0.0) {
+            Some(wall) => wall.neck_mm,
+            None if plaque.lumen_neck_mm > 0.0 => plaque.lumen_neck_mm,
+            None if quality.struts || quality.strut_ring_missed => CPR_STENT_NECK_MM,
+            None => super::cpr_wall::CPR_WALL_NECK_MM,
+        };
+        let neck = neck_mm * (1.0 / opts.pixel_spacing_mm);
+        let mut found = open_by_neck(&found, side, seed, neck);
+        let lower = if quality.center_value > 0.0 {
+            opts.threshold_min / quality.center_value
+        } else {
+            0.5
+        };
+        fill_holes_but_tissue(
+            &mut found,
+            side,
+            &grid.values,
+            opts.threshold_min,
+            tissue_radius(neck, lower, quality.strut_ring_missed),
+            seed,
+        );
+        Ok(Some(found))
+    }
     fn section(
         &self,
         ctx: Option<&dyn Cancellation>,
@@ -608,33 +668,16 @@ impl Measure<'_> {
             }
             _ => None,
         };
-        let Some(mut found) = grow_lumen(ctx, &grid, &mut section)? else {
+        let Some(found) = self.opened_lumen(ctx, &grid, &mut section, &quality)? else {
             return Ok((section, quality, None));
         };
         let side = self.side as usize;
         let seed = (side / 2) * side + side / 2;
         let pixel = opts.pixel_spacing_mm;
-        let in_stent = quality.struts || quality.strut_ring_missed;
-        let neck_mm = match plaque.wall.filter(|w| w.neck_mm > 0.0) {
-            Some(wall) => Some(wall.neck_mm),
-            None => in_stent.then_some(CPR_STENT_NECK_MM),
-        };
-        if let Some(neck_mm) = neck_mm {
-            let neck = neck_mm * (1.0 / pixel);
-            found = open_by_neck(&found, side, seed, neck);
-            let lower = if quality.center_value > 0.0 {
-                opts.threshold_min / quality.center_value
-            } else {
-                0.5
-            };
-            fill_holes_but_tissue(
-                &mut found,
-                side,
-                &grid.values,
-                opts.threshold_min,
-                tissue_radius(neck, lower, quality.strut_ring_missed),
-                seed,
-            );
+        for (i, inside) in found.iter().enumerate() {
+            if *inside && grid.available[i] && grid.values[i] < opts.threshold_min {
+                grid.score[i] = grid.score[i].abs();
+            }
         }
         let mut mask = found.clone();
         let mut cut = false;
@@ -829,20 +872,30 @@ fn analyze_edges(
     if !(range.0.is_finite() && range.1.is_finite() && range.0 <= range.1) {
         return Err(input());
     }
-    let mut centers: Vec<f64> = positions
-        .iter()
-        .filter(|arc| **arc >= range.0 - 1e-9 && **arc <= range.1 + 1e-9)
-        .filter_map(|arc| center_value_at(sample, path, *arc, opts.pixel_spacing_mm))
-        .filter(|v| *v >= opts.threshold_min && *v <= opts.threshold_max)
-        .collect();
-    let measure = Measure {
+    let mut measure = Measure {
         opts,
         plaque,
         side,
-        contrast: median(&mut centers).filter(|_| !plaque.ignore_calcium),
+        contrast: None,
         voxel,
         sample,
     };
+    let mut sampled = Vec::with_capacity(positions.len());
+    let mut references = Vec::new();
+    let separate = separate_reference(range, length);
+    for &arc in &positions {
+        poll(ctx)?;
+        let pair = measure.sample(ctx, path, arc)?;
+        if !plaque.ignore_calcium
+            && arc >= range.0 - 1e-9
+            && arc <= range.1 + 1e-9
+            && let Some(value) = measure.reference_value(ctx, &pair.1, separate)?
+        {
+            references.push(value);
+        }
+        sampled.push(pair);
+    }
+    measure.contrast = median(&mut references);
     let mut out = CprPlaqueProfile {
         profile: CprLumenProfile {
             options: opts,
@@ -859,11 +912,6 @@ fn analyze_edges(
         walls: Vec::with_capacity(positions.len()),
         holds_stent: false,
     };
-    let mut sampled = Vec::with_capacity(positions.len());
-    for &arc in &positions {
-        poll(ctx)?;
-        sampled.push(measure.sample(ctx, path, arc)?);
-    }
     let grids: Vec<&SectionGrid> = sampled.iter().map(|(_, g)| g).collect();
     let (rings, stented) = measure.rings(&grids, &positions, None);
     out.holds_stent = stented;
@@ -1109,7 +1157,11 @@ pub fn plaque_measurement_groups(
             list.extend([
                 m(
                     "Contrast",
-                    "Contrast of the reference at the centerline",
+                    if separate_reference(plaque.contrast_range_mm, plaque.profile.path_length_mm) {
+                        "Contrast inside the reference lumen"
+                    } else {
+                        "Contrast of the reference at the centerline"
+                    },
                     contrast,
                     contrast_units,
                 ),
@@ -1308,6 +1360,77 @@ mod tests {
         let y = (d * d + b * b - a * a) / (2.0 * d);
         a * a * (x / a).acos() + b * b * (y / b).acos()
             - 0.5 * ((a + b - d) * (d + a - b) * (d - a + b) * (d + a + b)).sqrt()
+    }
+    #[test]
+    fn opening_removes_a_thin_bridge_even_without_wall_or_calcium() {
+        let sample = |p: Vec3| {
+            let inside = p.x.hypot(p.y) <= 2.0
+                || (p.x - 3.5).hypot(p.y) <= 0.9
+                || ((1.5..=3.5).contains(&p.x) && p.y.abs() < 0.15);
+            Some(if inside { 400.0 } else { 40.0 })
+        };
+        let got = analyze(
+            &sample,
+            CprPlaqueOptions {
+                ignore_calcium: true,
+                ..Default::default()
+            },
+            &[],
+        );
+        for section in got.profile.sections {
+            assert!(
+                (section.area_mm2 - PI * 4.0).abs() < 0.3,
+                "{}",
+                section.area_mm2
+            );
+        }
+    }
+    #[test]
+    fn an_explicit_whole_path_still_uses_the_centerline_for_contrast() {
+        let sample = |p: Vec3| {
+            Some(if (p.x - 0.8).hypot(p.y) > 1.6 {
+                40.0
+            } else if p.x < 0.4 {
+                250.0
+            } else {
+                400.0
+            })
+        };
+        let path = straight(2.0);
+        let scan = |reference| {
+            analyze_cpr_plaque_with(
+                None,
+                &sample,
+                0.4,
+                Some(&path),
+                options(),
+                CprPlaqueOptions::default(),
+                reference,
+                &[],
+            )
+            .unwrap_or_else(|e| panic!("{e}"))
+        };
+        let whole = scan(None);
+        assert_eq!(whole.contrast, Some(250.0));
+        assert_eq!(whole, scan(Some((0.0, 2.0))));
+        let selected = scan(Some((1.0, 2.0)));
+        assert_eq!(selected.contrast, Some(400.0));
+        assert!(selected.quality.iter().all(|q| q.center_value == 250.0));
+    }
+    #[test]
+    fn a_large_bright_neighbour_across_a_thin_bridge_is_not_reference_contrast() {
+        let sample = |p: Vec3| {
+            Some(if (p.x - 3.0).hypot(p.y) <= 1.4 {
+                1200.0
+            } else if p.x.hypot(p.y) <= 1.0 || ((0.9..=3.0).contains(&p.x) && p.y.abs() < 0.15) {
+                400.0
+            } else {
+                40.0
+            })
+        };
+        let got = analyze(&sample, CprPlaqueOptions::default(), &[]);
+        assert_eq!(got.contrast, Some(400.0));
+        assert!(got.profile.sections.iter().all(|s| s.valid));
     }
     #[test]
     fn calcium_leaves_the_lumen_and_only_where_it_is() {

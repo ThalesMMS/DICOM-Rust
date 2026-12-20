@@ -43,6 +43,7 @@ pub enum ColorConversion {
     #[default]
     Guess,
     Photometric,
+    MarkerOrPhotometric,
     Always,
     Never,
 }

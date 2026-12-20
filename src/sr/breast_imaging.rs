@@ -1,4 +1,4 @@
-use super::template_catalog::{new_standard_template_registry, standard_template_key};
+use super::template_catalog::{standard_template_key, standard_templates};
 use super::template_registry::{TemplateValidationOptions, new_template_validator};
 use super::{
     CodedEntry, ContentItem, Document, Kind, Measurement, RELATIONSHIP_CONTAINS,
@@ -48,6 +48,7 @@ pub const FINDING_PROPERTIES: &[(Code<'static>, i64)] = &[
         Code::new("111008", "DCM", "Calcification Distribution"),
         6012,
     ),
+    (Code::new("111407", "DCM", "Implant finding"), 6072),
     (Code::new("246090004", "SCT", "Associated Finding"), 6056),
     (
         Code::new("129720009", "SCT", "Change since last mammogram"),
@@ -107,6 +108,7 @@ pub struct LinearSize {
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BreastFinding {
+    pub images: Vec<super::ImageReference>,
     pub finding: CodedEntry,
     pub laterality: Option<CodedEntry>,
     pub assessment: Option<BreastAssessment>,
@@ -239,9 +241,43 @@ fn property_row(concept: &CodedEntry) -> Option<(usize, i64)> {
         .position(|(c, _)| same(concept, *c))
         .map(|i| (i, FINDING_PROPERTIES[i].1))
 }
+const IMPLANT_TYPE: Code<'static> = Code::new("111405", "DCM", "Implant type");
+const LOCAL_DESCRIPTORS: [&str; 6] = [
+    "BR_ELAST",
+    "BR_ENH",
+    "BR_DIST",
+    "BR_PATTERN",
+    "BR_EARLY",
+    "BR_LATE",
+];
+fn local_descriptor(c: &CodedEntry) -> bool {
+    c.coding_scheme_designator == "99ISIX" && LOCAL_DESCRIPTORS.contains(&c.code_value.as_str())
+}
 fn finding_item(f: &BreastFinding) -> Result<ContentItem, SrError> {
-    check_member(CID_FINDING, &f.finding, "a finding")?;
+    if !(f.finding.coding_scheme_designator == "99ISIX"
+        && !f.finding.code_meaning.trim().is_empty()
+        && matches!(
+            f.finding.code_value.as_str(),
+            "focus" | "mr_mass" | "nme" | "non_enhancing" | "fat_containing"
+        ))
+    {
+        check_member(CID_FINDING, &f.finding, "a finding")?;
+    }
     let mut i = code_item(RELATIONSHIP_CONTAINS, FINDING, &f.finding);
+    let implant = same(&f.finding, Code::new("40388003", "SCT", "Implant"));
+    for p in &f.properties {
+        if same(&p.concept, IMPLANT_TYPE) {
+            if !implant {
+                return Err(invalid("implant type requires an implant finding"));
+            }
+            check_member(6059, &p.value, "implant type")?;
+            i.children.push(code_item(
+                RELATIONSHIP_HAS_CONCEPT_MOD,
+                IMPLANT_TYPE,
+                &p.value,
+            ));
+        }
+    }
     if let Some(side) = &f.laterality {
         i.children
             .push(laterality(side, "the laterality of a finding")?);
@@ -252,12 +288,38 @@ fn finding_item(f: &BreastFinding) -> Result<ContentItem, SrError> {
     }
     let mut rows = Vec::new();
     for p in &f.properties {
+        if same(&p.concept, IMPLANT_TYPE) {
+            continue;
+        }
+        if local_descriptor(&p.concept) {
+            if p.value.coding_scheme_designator != "99ISIX"
+                || p.value.code_value.is_empty()
+                || p.value.code_value.len() > 16
+                || p.value.code_meaning.trim().is_empty()
+            {
+                return Err(invalid("invalid local breast descriptor"));
+            }
+            rows.push((
+                FINDING_PROPERTIES.len(),
+                ContentItem {
+                    relationship_type: RELATIONSHIP_HAS_PROPERTIES.into(),
+                    value_type: value::CODE.into(),
+                    concept_name: p.concept.clone(),
+                    code: p.value.clone(),
+                    ..Default::default()
+                },
+            ));
+            continue;
+        }
         let Some((row, cid)) = property_row(&p.concept) else {
             return Err(invalid(format!(
                 "({}, {}) is not a property of a finding",
                 p.concept.code_value, p.concept.coding_scheme_designator
             )));
         };
+        if cid == 6072 && !implant {
+            return Err(invalid("implant property requires an implant finding"));
+        }
         check_member(cid, &p.value, &p.concept.code_meaning)?;
         let concept = FINDING_PROPERTIES[row].0;
         rows.push((
@@ -289,6 +351,15 @@ fn finding_item(f: &BreastFinding) -> Result<ContentItem, SrError> {
     i.children.extend(rows.into_iter().map(|(_, c)| c));
     i.children.extend(sizes);
     i.children.extend(rest.drain(..).map(|(_, c)| c));
+    for image in &f.images {
+        i.children.push(ContentItem {
+            value_type: value::IMAGE.into(),
+            relationship_type: super::RELATIONSHIP_INFERRED_FROM.into(),
+            concept_name: CodedEntry::new("121200", "DCM", "Illustration of ROI"),
+            image: image.clone(),
+            ..Default::default()
+        });
+    }
     Ok(i)
 }
 impl BreastImagingReport {
@@ -410,7 +481,46 @@ pub fn breast_imaging_dataset(doc: &Document) -> Result<Object, SrError> {
     Ok(dataset)
 }
 pub fn validate_breast_imaging_report(doc: &Document) -> Result<ValidationReport, SrError> {
-    let registry = new_standard_template_registry(&[4200])?;
+    use super::template_metadata::CodeKey;
+    use super::template_registry::{
+        TemplateRow, new_template_registry, reference_mode, requirement,
+    };
+    let (mut templates, groups) = standard_templates(&[4200])?;
+    let section = templates
+        .iter_mut()
+        .find(|t| t.key.identifier == "4206" && t.extensible)
+        .ok_or_else(|| invalid("missing extensible TID 4206"))?;
+    let finding = section
+        .rows
+        .iter_mut()
+        .flat_map(|r| &mut r.children)
+        .find(|r| r.rule_id == "TID4206:4")
+        .ok_or_else(|| invalid("missing breast finding row"))?;
+    let pos = finding
+        .children
+        .iter()
+        .position(|r| r.rule_id == "TID4206:30")
+        .unwrap_or(finding.children.len());
+    finding.children.insert(
+        pos,
+        TemplateRow {
+            rule_id: "ISIX:BreastDescriptor".into(),
+            relationship_types: vec![RELATIONSHIP_HAS_PROPERTIES.into()],
+            value_types: vec![value::CODE.into()],
+            reference_mode: reference_mode::BY_VALUE,
+            requirement: requirement::OPTIONAL,
+            concept_names: LOCAL_DESCRIPTORS
+                .iter()
+                .map(|name| CodeKey {
+                    code_value: (*name).into(),
+                    coding_scheme_designator: "99ISIX".into(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        },
+    );
+    let registry = new_template_registry(&templates, &groups)?;
     let validator = new_template_validator(
         Some(Arc::new(registry)),
         TemplateValidationOptions::default(),
@@ -464,14 +574,21 @@ fn read_finding(i: &ContentItem) -> BreastFinding {
         ..BreastFinding::default()
     };
     for c in &i.children {
-        if c.value_type == value::NUM && in_context_group(CID_LINEAR, &c.concept_name) {
+        if c.value_type == value::IMAGE && c.relationship_type == super::RELATIONSHIP_INFERRED_FROM
+        {
+            f.images.push(c.image.clone());
+        } else if c.value_type == value::NUM && in_context_group(CID_LINEAR, &c.concept_name) {
             if let Some(m) = &c.measurement {
                 f.sizes.push(LinearSize {
                     concept: c.concept_name.clone(),
                     millimetres: m.value,
                 });
             }
-        } else if c.value_type == value::CODE && property_row(&c.concept_name).is_some() {
+        } else if c.value_type == value::CODE
+            && (property_row(&c.concept_name).is_some()
+                || same(&c.concept_name, IMPLANT_TYPE)
+                || local_descriptor(&c.concept_name))
+        {
             f.properties.push(FindingProperty {
                 concept: c.concept_name.clone(),
                 value: c.code.clone(),

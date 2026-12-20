@@ -81,6 +81,7 @@ pub struct FrameOptions {
     pub big_endian: bool,
     pub window: Window,
     pub rescale: Rescale,
+    pub modality_lut: Option<Lut>,
     pub palette: Option<PaletteColorLut>,
 }
 impl Default for FrameOptions {
@@ -92,6 +93,7 @@ impl Default for FrameOptions {
                 slope: 1.0,
                 intercept: 0.0,
             },
+            modality_lut: None,
             palette: None,
         }
     }
@@ -109,6 +111,7 @@ pub struct NativeFrame {
     pub big_endian: bool,
     pub window: Window,
     pub rescale: Rescale,
+    pub modality_lut: Option<Lut>,
     pub palette: Option<PaletteColorLut>,
 }
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -119,6 +122,7 @@ pub struct EncapsulatedFrame {
     pub big_endian: bool,
     pub window: Window,
     pub rescale: Rescale,
+    pub modality_lut: Option<Lut>,
     pub palette: Option<PaletteColorLut>,
 }
 impl NativeFrame {
@@ -126,25 +130,12 @@ impl NativeFrame {
         sample_format(&self.metadata, self.big_endian)
     }
     pub fn image(&self) -> Result<FrameImage, FrameError> {
-        let md = &self.metadata;
-        let interleaved = !md.planar_configuration_present || md.planar_configuration == 0;
-        if md.samples_per_pixel == 3 && interleaved {
-            display::validate_color_photometric(
-                &md.photometric_interpretation,
-                EXPLICIT_VR_LITTLE_ENDIAN,
-            )
-            .map_err(|e| {
-                FrameError::new(
-                    FrameErrorKind::UnsupportedPhotometricInterpretation,
-                    Some(e.to_string()),
-                )
-            })?;
-        }
         render_image(
+            false,
             &self.data,
-            md,
+            &self.metadata,
             self.big_endian,
-            self.rescale,
+            (self.rescale, self.modality_lut.as_ref()),
             &self.window,
             self.palette.as_ref(),
         )
@@ -156,10 +147,11 @@ impl EncapsulatedFrame {
     }
     pub fn image(&self) -> Result<FrameImage, FrameError> {
         render_image(
+            true,
             &self.data,
             &self.metadata,
             self.big_endian,
-            self.rescale,
+            (self.rescale, self.modality_lut.as_ref()),
             &self.window,
             self.palette.as_ref(),
         )
@@ -198,6 +190,31 @@ impl Frame {
             self.native_frame()?.image()
         }
     }
+    pub fn image_with_window(&self, window: &Window) -> Result<FrameImage, FrameError> {
+        if self.encapsulated {
+            let f = self.encapsulated_frame()?;
+            render_image(
+                true,
+                &f.data,
+                &f.metadata,
+                f.big_endian,
+                (f.rescale, f.modality_lut.as_ref()),
+                window,
+                f.palette.as_ref(),
+            )
+        } else {
+            let f = self.native_frame()?;
+            render_image(
+                false,
+                &f.data,
+                &f.metadata,
+                f.big_endian,
+                (f.rescale, f.modality_lut.as_ref()),
+                window,
+                f.palette.as_ref(),
+            )
+        }
+    }
     pub fn stored_sample_data(&self) -> Result<(&[u8], SampleFormat), FrameError> {
         match (
             self.encapsulated,
@@ -225,6 +242,7 @@ pub fn new_native_frame(
             big_endian: opts.big_endian,
             window: opts.window,
             rescale: opts.rescale,
+            modality_lut: opts.modality_lut,
             palette: opts.palette,
         }),
         encapsulated_data: None,
@@ -246,6 +264,7 @@ pub fn new_encapsulated_frame(
             big_endian: opts.big_endian,
             window: opts.window,
             rescale: opts.rescale,
+            modality_lut: opts.modality_lut,
             palette: opts.palette,
         }),
     }
@@ -288,14 +307,46 @@ fn normalized_photometric(value: &str) -> String {
         .trim_matches([' ', '\0'])
         .to_owned()
 }
+impl FrameOptions {
+    pub fn image(
+        &self,
+        data: &[u8],
+        md: &Metadata,
+        encapsulated: bool,
+    ) -> Result<FrameImage, FrameError> {
+        render_image(
+            encapsulated,
+            data,
+            md,
+            self.big_endian,
+            (self.rescale, self.modality_lut.as_ref()),
+            &self.window,
+            self.palette.as_ref(),
+        )
+    }
+}
 fn render_image(
+    encapsulated: bool,
     data: &[u8],
     md: &Metadata,
     big_endian: bool,
-    rescale: Rescale,
+    rescale: (Rescale, Option<&Lut>),
     window: &Window,
     palette: Option<&PaletteColorLut>,
 ) -> Result<FrameImage, FrameError> {
+    let interleaved = !md.planar_configuration_present || md.planar_configuration == 0;
+    if !encapsulated && md.samples_per_pixel == 3 && interleaved {
+        display::validate_color_photometric(
+            &md.photometric_interpretation,
+            EXPLICIT_VR_LITTLE_ENDIAN,
+        )
+        .map_err(|e| {
+            FrameError::new(
+                FrameErrorKind::UnsupportedPhotometricInterpretation,
+                Some(e.to_string()),
+            )
+        })?;
+    }
     if md.rows == 0 || md.columns == 0 {
         return Err(FrameError::new(
             FrameErrorKind::InvalidFrameMetadata,
@@ -304,6 +355,20 @@ fn render_image(
     }
     let photometric = normalized_photometric(&md.photometric_interpretation);
     match md.samples_per_pixel {
+        1 if photometric == "PALETTE COLOR" && palette.is_some() => {
+            return display::render_color(&ColorFrame {
+                rows: i64::from(md.rows),
+                columns: i64::from(md.columns),
+                pixels: data,
+                photometric,
+                samples_per_pixel: 1,
+                planar_configuration: 0,
+                format: pixel_format(md, big_endian),
+                palette: palette.cloned(),
+            })
+            .map(FrameImage::Rgba)
+            .map_err(translate_color_render_error);
+        }
         1 => {
             return render_grayscale(data, md, &photometric, big_endian, rescale, window)
                 .map(FrameImage::Gray);
@@ -324,13 +389,19 @@ fn render_grayscale(
     md: &Metadata,
     photometric: &str,
     big_endian: bool,
-    rescale: Rescale,
+    rescale: (Rescale, Option<&Lut>),
     window: &Window,
 ) -> Result<GrayImage, FrameError> {
-    if md.bits_allocated != 8 && md.bits_allocated != 16 {
+    if !matches!(md.bits_allocated, 8 | 16 | 32) {
         return Err(FrameError::new(
             FrameErrorKind::UnsupportedBitsAllocated,
             Some(format!("BitsAllocated={}", md.bits_allocated)),
+        ));
+    }
+    if md.bits_allocated == 32 && md.pixel_representation > 1 {
+        return Err(FrameError::new(
+            FrameErrorKind::InvalidFrameMetadata,
+            Some(format!("PixelRepresentation={}", md.pixel_representation)),
         ));
     }
     if photometric != "MONOCHROME1" && photometric != "MONOCHROME2" {
@@ -354,9 +425,9 @@ fn render_grayscale(
         pixels: data,
         format: pixel_format(md, big_endian),
         modality: ModalityLut {
-            slope: rescale.slope,
-            intercept: rescale.intercept,
-            lut: None,
+            slope: rescale.0.slope,
+            intercept: rescale.0.intercept,
+            lut: rescale.1.cloned(),
         },
         voi: VoiLut {
             center: window.center,

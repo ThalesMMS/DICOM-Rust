@@ -156,7 +156,7 @@ pub(super) struct PacketBand {
     pub blocks: Vec<CodedBlock>,
     pub mb: i64,
 }
-pub(super) fn write_packet(out: &mut Vec<u8>, bands: &[PacketBand], ht: bool) {
+pub(super) fn write_packet(out: &mut Vec<u8>, bands: &[PacketBand], ht: bool, layer: i64) {
     let mut w = HeaderWriter::new();
     let empty = !bands
         .iter()
@@ -171,11 +171,11 @@ pub(super) fn write_packet(out: &mut Vec<u8>, bands: &[PacketBand], ht: bool) {
         if band.blocks.is_empty() {
             continue;
         }
-        let mut inclusion = vec![0i64; band.blocks.len()];
+        let mut inclusion = vec![layer; band.blocks.len()];
         let mut zero = vec![0i64; band.blocks.len()];
         for (i, block) in band.blocks.iter().enumerate() {
             if block.passes == 0 {
-                inclusion[i] = 1;
+                inclusion[i] = layer + 1;
                 zero[i] = band.mb;
                 continue;
             }
@@ -189,7 +189,7 @@ pub(super) fn write_packet(out: &mut Vec<u8>, bands: &[PacketBand], ht: bool) {
         let mut zero_tree = TagTree::new(band.cols, band.rows, &zero);
         for (i, block) in band.blocks.iter().enumerate() {
             let (x, y) = (i as i64 % band.cols, i as i64 / band.cols);
-            inclusion_tree.encode(&mut w, x, y, 1);
+            inclusion_tree.encode(&mut w, x, y, layer + 1);
             if block.passes == 0 {
                 continue;
             }

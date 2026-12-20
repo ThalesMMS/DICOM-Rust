@@ -489,7 +489,7 @@ fn distance_parabola_intersection(values: &[f64], q: usize, p: usize) -> f64 {
 pub fn dilate(mask: &RasterMask) -> RasterMask {
     let mut out = RasterMask::new(mask.columns, mask.rows);
     for (y, runs) in mask.runs.iter().enumerate() {
-        let mut expanded = expand_run_list(runs, mask.columns);
+        let mut expanded = expand_run_list(runs, mask.columns, 1);
         if y > 0 {
             expanded = union_run_lists(&expanded, &mask.runs[y - 1], mask.columns);
         }
@@ -500,10 +500,14 @@ pub fn dilate(mask: &RasterMask) -> RasterMask {
     }
     out
 }
-fn expand_run_list(runs: &[MaskRun], columns: i64) -> Vec<MaskRun> {
+fn expand_run_list(runs: &[MaskRun], columns: i64, amount: i64) -> Vec<MaskRun> {
     let mut out: Vec<MaskRun> = Vec::with_capacity(runs.len());
     for run in runs {
-        let (start, end) = clamp_span(run.start - 1, run.end + 1, columns);
+        let (start, end) = clamp_span(
+            run.start.saturating_sub(amount),
+            run.end.saturating_add(amount),
+            columns,
+        );
         if start >= end {
             continue;
         }
@@ -516,6 +520,49 @@ fn expand_run_list(runs: &[MaskRun], columns: i64) -> Vec<MaskRun> {
             continue;
         }
         out.push(MaskRun { start, end });
+    }
+    out
+}
+pub fn dilate_disc(mask: &RasterMask, radius: u8) -> RasterMask {
+    match radius {
+        0 => mask.clone(),
+        1 => dilate(mask),
+        _ => disc_filter(mask, i64::from(radius), true),
+    }
+}
+pub fn erode_disc(mask: &RasterMask, radius: u8) -> RasterMask {
+    match radius {
+        0 => mask.clone(),
+        1 => erode(mask),
+        _ => disc_filter(mask, i64::from(radius), false),
+    }
+}
+fn disc_filter(mask: &RasterMask, radius: i64, grow: bool) -> RasterMask {
+    let spans: Vec<_> = (1 - radius..radius)
+        .map(|dy| {
+            let width = (radius * radius - 1 - dy * dy).isqrt();
+            (dy, if grow { width } else { -width })
+        })
+        .collect();
+    let mut out = RasterMask::new(mask.columns, mask.rows);
+    for (y, target) in out.runs.iter_mut().enumerate() {
+        for (i, &(dy, amount)) in spans.iter().enumerate() {
+            let runs = mask.runs(y as i64 + dy);
+            if grow && runs.is_empty() {
+                continue;
+            }
+            let row = expand_run_list(runs, mask.columns, amount);
+            *target = if i == 0 {
+                row
+            } else if grow {
+                union_run_lists(target, &row, mask.columns)
+            } else {
+                intersect_run_lists(target, &row)
+            };
+            if !grow && target.is_empty() {
+                break;
+            }
+        }
     }
     out
 }

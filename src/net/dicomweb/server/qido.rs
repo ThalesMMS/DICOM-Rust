@@ -557,7 +557,7 @@ impl Inner {
             .map_err(|_| ServerError::Backend)?;
         Ok(format!("{location}/metadata"))
     }
-    fn send_spool(
+    pub(super) fn send_spool(
         &self,
         w: &mut ServerWriter<'_>,
         r: &Request,

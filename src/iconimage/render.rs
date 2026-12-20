@@ -39,6 +39,7 @@ fn normalize_window(window: &WindowLevel, fallback: &WindowLevel) -> WindowLevel
 pub(super) fn render_frame(frame: &Frame, window: &WindowLevel) -> Result<Image, Error> {
     let window = normalize_window(window, &frame.default_window);
     let opts = FrameOptions {
+        modality_lut: None,
         big_endian: frame.big_endian,
         window: Window {
             center: window.center,
@@ -68,17 +69,21 @@ pub(super) fn auto_window(frame: &Frame) -> Option<WindowLevel> {
     }
     let (columns, rows) = (usize::from(m.columns), usize::from(m.rows));
     let bytes = usize::from(m.bits_allocated / 8);
-    if columns == 0 || rows == 0 || (bytes != 1 && bytes != 2) {
+    if columns == 0 || rows == 0 || !matches!(m.bits_allocated, 8 | 16 | 32) {
         return None;
     }
     let signed = m.pixel_representation != 0;
-    let reader = StoredSampleReader::legacy(
-        i64::from(m.bits_allocated),
-        i64::from(m.bits_stored),
-        i64::from(m.high_bit),
-        signed,
-        frame.big_endian,
-    );
+    let bits = i64::from(m.bits_allocated);
+    let stored = i64::from(m.bits_stored);
+    let high = i64::from(m.high_bit);
+    let reader = if bits == 32 {
+        if m.pixel_representation > 1 || columns * rows > frame.pixels.len() / bytes {
+            return None;
+        }
+        StoredSampleReader::new(bits, stored, high, signed, frame.big_endian).ok()?
+    } else {
+        StoredSampleReader::legacy(bits, stored, high, signed, frame.big_endian)
+    };
     let (mut lo, mut hi, mut total) = (i64::MAX, i64::MIN, 0i64);
     for i in 0..rows * columns {
         let offset = i * bytes;

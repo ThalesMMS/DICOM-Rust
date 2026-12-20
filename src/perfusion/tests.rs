@@ -113,6 +113,14 @@ fn csvd_recovers_the_phantom_with_delays() {
     check_method(Method::Circular, 0.02, true);
 }
 #[test]
+fn corrected_ssvd_recovers_delayed_tissues() {
+    check_method(
+        Method::DelayCorrected,
+        Method::DelayCorrected.default_threshold(),
+        true,
+    );
+}
+#[test]
 fn ssvd_recovers_the_phantom_without_delay() {
     check_method(Method::Standard, 0.02, false);
 }

@@ -39,6 +39,7 @@ fn sample() -> BreastImagingReport {
                 laterality: left(),
             },
             findings: vec![BreastFinding {
+                images: vec![],
                 finding: c("129788004", "SCT", "Mammographic breast mass"),
                 laterality: Some(left()),
                 assessment: Some(BreastAssessment {

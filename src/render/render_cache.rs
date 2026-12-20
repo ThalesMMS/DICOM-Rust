@@ -140,13 +140,16 @@ pub struct Gray16 {
     pub height: usize,
     pub pixels: Vec<u16>,
 }
+fn needs_wide_plane(slice: &Frame) -> bool {
+    slice.metadata.bits_allocated == 32 && slice.metadata.bits_stored > 16
+}
 fn decode_cache_frame(slice: &Frame) -> Result<DecodedFrame, RenderError> {
     let slice = load_frame(Some(slice))?;
-    if !slice.preserve_modality_precision && slice.metadata.samples_per_pixel == 1 {
-        return decode_compact_grayscale_frame(&slice);
-    }
-    if !slice.preserve_modality_precision || slice.metadata.samples_per_pixel != 1 {
+    if slice.metadata.samples_per_pixel != 1 {
         return decode_slice_frame(&slice);
+    }
+    if !slice.preserve_modality_precision && !needs_wide_plane(&slice) {
+        return decode_compact_grayscale_frame(&slice);
     }
     let metadata = effective_frame_metadata(&slice);
     let (rows, cols) = (i64::from(metadata.rows), i64::from(metadata.columns));
@@ -929,7 +932,10 @@ pub fn render_frame_values(
     if decoded.rgba.is_some() {
         return Err(not_grayscale(&decoded.photometric));
     }
-    if decoded.grayscale.is_none() && !decoded.has_level_index() {
+    if decoded.grayscale.is_none()
+        && !decoded.has_level_index()
+        && !(needs_wide_plane(slice) && decoded.grayscale64.is_some())
+    {
         return Err(missing_grayscale());
     }
     let (w, h) = (decoded.cols as usize, decoded.rows as usize);

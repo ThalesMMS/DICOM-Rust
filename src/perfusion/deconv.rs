@@ -4,15 +4,22 @@ use crate::numeric::fft::{Complex, next_power_of_two, transform};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Method {
     Standard,
+    DelayCorrected,
     Circular,
     #[default]
     Oscillation,
 }
 impl Method {
-    pub const ALL: [Method; 3] = [Method::Oscillation, Method::Circular, Method::Standard];
+    pub const ALL: [Method; 4] = [
+        Method::Oscillation,
+        Method::Circular,
+        Method::Standard,
+        Method::DelayCorrected,
+    ];
     pub fn as_str(self) -> &'static str {
         match self {
             Method::Standard => "sSVD",
+            Method::DelayCorrected => "dc-sSVD",
             Method::Circular => "cSVD",
             Method::Oscillation => "oSVD",
         }
@@ -20,6 +27,7 @@ impl Method {
     pub fn default_threshold(self) -> f64 {
         match self {
             Method::Standard => 0.2,
+            Method::DelayCorrected => 0.02,
             _ => 0.1,
         }
     }
@@ -58,9 +66,17 @@ pub struct Deconvolver {
     threshold: f64,
     oscillation: f64,
     arterial_area: f64,
+    arrival: usize,
     inverse: Vec<f64>,
     arterial: Vec<Complex>,
     largest: f64,
+}
+fn arrival(curve: &[f64]) -> usize {
+    let cutoff = 0.005 * curve.iter().copied().fold(0., f64::max);
+    curve
+        .windows(2)
+        .position(|w| w[0] > cutoff && w[1] > cutoff)
+        .unwrap_or(0)
 }
 impl Deconvolver {
     pub fn new(
@@ -102,12 +118,13 @@ impl Deconvolver {
             threshold,
             oscillation,
             arterial_area,
+            arrival: arrival(aif),
             inverse: Vec::new(),
             arterial: Vec::new(),
             largest: 0.0,
         };
         match method {
-            Method::Standard => {
+            Method::Standard | Method::DelayCorrected => {
                 let mut a = vec![0.0; n * n];
                 for i in 0..n {
                     for j in 0..=i {
@@ -157,8 +174,14 @@ impl Deconvolver {
             return;
         }
         match self.method {
-            Method::Standard => {
+            Method::Standard | Method::DelayCorrected => {
                 let n = self.samples;
+                let lag = if self.method == Method::DelayCorrected {
+                    arrival(tissue).saturating_sub(self.arrival + 1)
+                } else {
+                    0
+                };
+                let tissue = &tissue[lag..];
                 out.values.clear();
                 for i in 0..n {
                     let row = &self.inverse[i * n..(i + 1) * n];
@@ -166,9 +189,13 @@ impl Deconvolver {
                         .push(row.iter().zip(tissue).map(|(a, b)| a * b).sum());
                 }
                 out.threshold = self.threshold;
-                let (max, at) = argmax(&out.values);
+                let (max, at) = argmax(&out.values[..n - lag]);
                 out.maximum = max;
-                out.tmax = at as f64 * self.dt;
+                out.tmax = (at + lag) as f64 * self.dt;
+                if lag > 0 {
+                    out.values.rotate_right(lag);
+                    out.values[..lag].fill(0.);
+                }
             }
             Method::Circular => {
                 self.spectrum_of(tissue, out);

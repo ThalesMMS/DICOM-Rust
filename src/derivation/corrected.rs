@@ -223,7 +223,22 @@ pub fn corrected_copy(
     opts: &CorrectedCopyOptions,
     uids: &mut UidMap,
 ) -> Result<(File, CopyIdentity), Error> {
-    if opts.corrections.is_empty() {
+    make_copy(source, opts, uids, true)
+}
+pub fn corrected_document(
+    source: &File,
+    opts: &CorrectedCopyOptions,
+    uids: &mut UidMap,
+) -> Result<(File, CopyIdentity), Error> {
+    make_copy(source, opts, uids, false)
+}
+fn make_copy(
+    source: &File,
+    opts: &CorrectedCopyOptions,
+    uids: &mut UidMap,
+    image: bool,
+) -> Result<(File, CopyIdentity), Error> {
+    if image && opts.corrections.is_empty() {
         return Err(invalid("a corrected copy needs a correction"));
     }
     let src = &source.dataset;
@@ -246,6 +261,9 @@ pub fn corrected_copy(
     let big_endian = file.transfer_syntax.big_endian;
     let obj: &mut Object = &mut file.dataset;
     let mut previous = Vec::new();
+    if !image && let Some(original) = obj.get(TAG_SOP_INSTANCE_UID) {
+        previous.push(original.clone());
+    }
     for tag in [TAG_STUDY_INSTANCE_UID, TAG_SERIES_INSTANCE_UID] {
         if tag == TAG_STUDY_INSTANCE_UID && !opts.new_study {
             continue;
@@ -307,7 +325,9 @@ pub fn corrected_copy(
             purpose: None,
         }],
     };
-    apply_derivation(Some(obj), &derivation)?;
+    if image {
+        apply_derivation(Some(obj), &derivation)?;
+    }
     let mut items = dio::sequence(obj, TAG_ORIGINAL_ATTRIBUTES_SEQUENCE)
         .iter()
         .map(|o| dio::data_set(o.elements().to_vec()))

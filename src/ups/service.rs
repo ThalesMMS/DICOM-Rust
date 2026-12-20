@@ -290,14 +290,18 @@ impl Service {
                 if let Err(e) = validate_set_element(element) {
                     return Err(status_error(OP, STATUS_INVALID_ATTRIBUTE_VALUE, e));
                 }
-                let Some(current) = data_set_element(&step.attributes, element.tag()) else {
+                let current = data_set_element(&step.attributes, element.tag());
+                let promotes_ascii = element.tag() == TAG_SPECIFIC_CHARACTER_SET
+                    && element.vr() == Vr::CS
+                    && element_string_value(element) == "ISO_IR 192";
+                if current.is_none() && !promotes_ascii {
                     return Err(status_error(
                         OP,
                         STATUS_NO_SUCH_ATTRIBUTE,
                         Kind::InvalidDataSet.into(),
                     ));
                 };
-                if current == element {
+                if current == Some(element) {
                     continue;
                 }
                 put_element(&mut step.attributes, element.clone());

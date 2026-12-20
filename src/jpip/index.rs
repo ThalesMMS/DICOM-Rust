@@ -202,6 +202,31 @@ impl PacketCursor<'_> {
     }
 }
 impl CodestreamIndex {
+    pub fn for_ht_precincts(data: &[u8], limits: IndexLimits) -> Result<Self, ChainError> {
+        let mut index = index_codestream(data, limits)?;
+        if !index.used_plt || !index.precincts {
+            return Err(malformed("missing or inconsistent HT packet lengths"));
+        }
+        let mut declared = false;
+        walk_segments(&data[..index.layout.main_header_end], &mut |s| {
+            if s.marker == 0xff50 {
+                let Some(prefix) = s.payload.get(..4) else {
+                    return Err(malformed("truncated CAP"));
+                };
+                let parts = u32::from_be_bytes(prefix.try_into().map_err(|_| malformed("CAP"))?);
+                if s.payload.len() != 4 + parts.count_ones() as usize * 2 {
+                    return Err(malformed("invalid CAP length"));
+                }
+                declared |= parts & 0x0002_0000 != 0;
+            }
+            Ok(())
+        })?;
+        index.ht |= declared;
+        if !index.ht {
+            return Err(malformed("missing HT capabilities"));
+        }
+        Ok(index)
+    }
     fn index_precincts(
         &mut self,
         params: &[HeaderParameters],
@@ -367,6 +392,17 @@ impl CodestreamIndex {
     }
     pub fn layers(&self) -> usize {
         self.layers
+    }
+    pub fn packet_ranges(&self) -> impl Iterator<Item = (u64, usize, std::ops::Range<usize>)> + '_ {
+        self.tiles.iter().flat_map(|tile| {
+            tile.precincts.iter().flat_map(|precinct| {
+                precinct
+                    .packets
+                    .iter()
+                    .enumerate()
+                    .map(move |(layer, span)| (precinct.id, layer, span.start..span.end))
+            })
+        })
     }
     pub fn data(&self) -> &[u8] {
         &self.data

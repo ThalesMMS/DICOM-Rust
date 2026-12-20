@@ -239,7 +239,8 @@ pub fn read_dataset(obj: Option<&Object>) -> Result<Dose, Error> {
         || (meta.bits_allocated != 16 && meta.bits_allocated != 32)
         || meta.bits_stored == 0
         || meta.bits_stored > meta.bits_allocated
-        || meta.high_bit.wrapping_add(1) < meta.bits_stored
+        || meta.high_bit >= meta.bits_allocated
+        || meta.high_bit + 1 < meta.bits_stored
         || meta.pixel_representation != representation
     {
         return Err(Error::new(

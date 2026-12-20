@@ -3,14 +3,12 @@
     warn(clippy::indexing_slicing, clippy::arithmetic_side_effects)
 )]
 use super::huffman::{BitReader, HuffTable, extend_difference, receive_extend, skip_marker_fill};
+use super::marker::{
+    DHT as MARKER_DHT, DRI as MARKER_DRI, EOI as MARKER_EOI, SOF3 as MARKER_SOF3,
+    SOI as MARKER_SOI, SOS as MARKER_SOS,
+};
 use super::{DecodedImage, Error, Metadata, diagnostic};
 use std::rc::Rc;
-const MARKER_SOI: u8 = 0xd8;
-const MARKER_EOI: u8 = 0xd9;
-const MARKER_SOF3: u8 = 0xc3;
-const MARKER_DHT: u8 = 0xc4;
-const MARKER_SOS: u8 = 0xda;
-const MARKER_DRI: u8 = 0xdd;
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Quirks {
     pub(crate) ignore_se: bool,
@@ -111,8 +109,14 @@ fn decode_frame_state(
     quirks: Quirks,
     pack_mono: bool,
 ) -> (Result<DecodedImage, Error>, Quirks) {
-    if data.len() < 4 || !data.starts_with(&[0xff, MARKER_SOI]) {
+    if !data.starts_with(&[0xff, MARKER_SOI]) {
         return (Err(Error::invalid("missing SOI")), Quirks::default());
+    }
+    if data.len() < 4 {
+        return (
+            Err(Error::invalid("truncated before SOF3")),
+            Quirks::default(),
+        );
     }
     let mut d = Decoder {
         data,
@@ -203,10 +207,18 @@ impl<'a> Decoder<'a> {
                     {
                         return Err(Error::invalid("duplicate or out-of-order DRI"));
                     }
-                    let &[hi, lo] = self.read_segment()? else {
+                    let &[hi, lo] = self
+                        .read_segment()
+                        .map_err(|_| Error::invalid("invalid DRI length"))?
+                    else {
                         return Err(Error::invalid("invalid DRI length"));
                     };
                     self.restart_interval = usize::from(u16::from_be_bytes([hi, lo]));
+                    if !self.restart_interval.is_multiple_of(self.frame.width) {
+                        return Err(Error::invalid(
+                            "DRI must be a multiple of the MCU row width",
+                        ));
+                    }
                     self.dri_at_scan_count = self.scan_count;
                 }
                 MARKER_SOS => {
@@ -327,9 +339,12 @@ impl<'a> Decoder<'a> {
                 self.selection_value
             )));
         }
+        if ahal >> 4 != 0 {
+            return Err(Error::unsupported("nonzero Ah in lossless SOS"));
+        }
         if se != 0 && self.quirks.ignore_se {
             self.seen.ignore_se = true;
-        } else if se != 0 || ahal >> 4 != 0 {
+        } else if se != 0 {
             return Err(Error::unsupported(
                 "unsupported SOS spectral/successive parameters",
             ));
@@ -429,6 +444,7 @@ impl<'a> Decoder<'a> {
         let mut restart_marker = 0xd0u8;
         let mut pixel_index = 0;
         for y in 0..height {
+            let row_in_interval = y - restart_start / width;
             for x in 0..width {
                 for component in components {
                     let difference = if quirks.category16_extra_bits {
@@ -444,16 +460,21 @@ impl<'a> Decoder<'a> {
                         component.table.decode_difference(reader)?
                     };
                     let plane = &mut image.planes[component.index];
-                    let mut prediction = predict(plane, x, y, width, predictor, default_prediction);
-                    if predictor == 6 && quirks.predictor6_overflow && x > 0 && y > 0 {
+                    let mut prediction = predict(
+                        &plane[restart_start..],
+                        x,
+                        row_in_interval,
+                        width,
+                        predictor,
+                        default_prediction,
+                    );
+                    if predictor == 6 && quirks.predictor6_overflow && x > 0 && row_in_interval > 0
+                    {
                         let overflowed = predict6_overflow(plane, x, y, width);
                         if (overflowed ^ prediction) & modulus_mask != 0 {
                             self.seen.predictor6_overflow = true;
                         }
                         prediction = overflowed;
-                    }
-                    if pixel_index == restart_start {
-                        prediction = default_prediction;
                     }
                     plane[pixel_index] = prediction.wrapping_add(difference) & modulus_mask;
                 }
@@ -549,7 +570,7 @@ fn decode_packed_run16(
     for o in dst.as_chunks_mut::<2>().0 {
         let difference = table.decode_difference(reader)?;
         prediction = prediction.wrapping_add(difference) & mask;
-        o.copy_from_slice(&((prediction << shift) as u16).to_le_bytes());
+        *o = ((prediction << shift) as u16).to_le_bytes();
     }
     Ok(prediction)
 }
@@ -747,4 +768,36 @@ fn parse_dht_segment(segment: &[u8], tables: &mut [Option<Rc<HuffTable>>; 4]) ->
         return Err(Error::invalid("empty DHT"));
     }
     Ok(())
+}
+#[cfg(test)]
+mod reference {
+    use super::*;
+    #[test]
+    fn predictor_neighbor_formulas_and_row_edges() {
+        let image = [32768, 30000, 28000, 35000, 0, 0];
+        assert_eq!(predict(&image, 1, 0, 3, 1, 32768), 32768);
+        assert_eq!(predict(&image, 2, 0, 3, 1, 32768), 30000);
+        assert_eq!(predict(&image, 1, 1, 3, 1, 32768), 35000);
+        for (initial, precision) in [(128, 8), (2048, 12), (32768, 16)] {
+            for sv in 1..=7 {
+                assert_eq!(predict(&[0], 0, 0, 1, sv, 1 << (precision - 1)), initial);
+                for y in 1..3 {
+                    let column = [65535, 0, 120];
+                    assert_eq!(predict(&column, 0, y, 1, sv, initial), column[y - 1]);
+                }
+                let plane = [100, 200, 150, 0];
+                let expected = [0, 150, 200, 100, 250, 200, 225, 175][sv];
+                assert_eq!(predict(&plane, 1, 1, 2, sv, initial), expected);
+                assert_eq!(predict(&plane, 0, 1, 2, sv, initial), 100);
+                assert_eq!(predict(&plane, 1, 0, 2, sv, initial), 100);
+            }
+        }
+        for (a, b, sv, want) in [(150, 201, 5, 200), (151, 200, 6, 225), (150, 201, 7, 175)] {
+            assert_eq!(predict_neighbors(a, b, 100, sv), want);
+        }
+        for sv in [8, usize::MAX] {
+            assert_eq!(predict(&[1, 2, 5, 0], 1, 1, 2, sv, 128), 5);
+            assert_eq!(predict(&[1, 2, 5, 0], 0, 1, 2, sv, 128), 1);
+        }
+    }
 }

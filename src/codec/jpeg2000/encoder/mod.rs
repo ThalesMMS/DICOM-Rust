@@ -25,6 +25,55 @@ const CODE_BLOCK_EXPONENT: i64 = 6;
 const CODE_BLOCK_SIZE: usize = 1 << CODE_BLOCK_EXPONENT;
 const MAX_AUTO_LEVELS: i64 = 5;
 const MIN_GUARD_BITS: i64 = 2;
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Quality {
+    #[default]
+    Lossless,
+    Medium,
+    HighCompression,
+}
+impl Quality {
+    pub fn target_ratio(self, rows: u16, columns: u16) -> u32 {
+        match self {
+            Self::Lossless => 0,
+            Self::Medium if u32::from(rows) * u32::from(columns) >= 1024 * 1024 => 8,
+            Self::Medium => 6,
+            Self::HighCompression => 16,
+        }
+    }
+    pub fn encoder_for_frame(self, frame: &[u8], m: &Metadata) -> Result<Encoder, Error> {
+        let ratio = self.target_ratio(m.rows, m.columns);
+        if ratio == 0 {
+            return Encoder::new(&Options {
+                transfer_syntax_uid: UID_LOSSLESS.into(),
+                ..Default::default()
+            });
+        }
+        let bytes = frame.len() / ratio as usize;
+        let (mut low, mut high) = (-8i32, 16i32);
+        let mut best = None;
+        while low <= high {
+            let exponent = low + (high - low) / 2;
+            let encoder = Encoder::new(&Options {
+                transfer_syntax_uid: UID_LOSSY.into(),
+                step_size: 2.0f64.powi(exponent),
+                allow_lossy: true,
+                ..Default::default()
+            })?;
+            let size = encoder.encode_frame(frame, m)?.data.len();
+            if size <= bytes {
+                best = Some(encoder);
+                high = exponent - 1;
+            } else {
+                if best.is_none() && exponent == 16 {
+                    best = Some(encoder);
+                }
+                low = exponent + 1;
+            }
+        }
+        best.ok_or_else(|| unsupported("compression ratio"))
+    }
+}
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Options {
     pub transfer_syntax_uid: String,
@@ -42,6 +91,74 @@ struct Coding {
     levels: i64,
     step: f64,
     annex_j: Option<Profile>,
+    layers: Option<Layers>,
+}
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Progression {
+    Lrcp,
+    Rlcp,
+    Rpcl,
+    Pcrl,
+    Cprl,
+}
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub struct Layers {
+    pub count: i64,
+    pub levels: Option<i64>,
+    pub order: Option<Progression>,
+}
+impl Default for Layers {
+    fn default() -> Self {
+        Self {
+            count: 1,
+            levels: None,
+            order: None,
+        }
+    }
+}
+impl Layers {
+    pub fn resolve(self, m: &Metadata, uid: &str) -> Result<Self, Error> {
+        if !matches!(
+            uid,
+            UID_LOSSLESS | UID_LOSSY | UID_HTJ2K | UID_HTJ2K_LOSSLESS | UID_HTJ2K_LOSSLESS_RPCL
+        ) {
+            return Err(unsupported("layered transfer syntax"));
+        }
+        if !(1..=32768).contains(&m.columns)
+            || !(1..=32768).contains(&m.rows)
+            || u64::from(m.columns) * u64::from(m.rows) * u64::from(m.samples_per_pixel)
+                > 64 * 1024 * 1024
+        {
+            return Err(unsupported("layered image dimensions"));
+        }
+        let rpcl = uid == UID_HTJ2K_LOSSLESS_RPCL;
+        let limit = auto_levels(m.columns as usize, m.rows as usize);
+        let levels = self.levels.unwrap_or_else(|| {
+            if rpcl {
+                auto_levels(m.columns as usize / 2, m.rows as usize / 2)
+            } else {
+                limit
+            }
+        });
+        if !(0..=limit).contains(&levels) || !(1..=levels + 1).contains(&self.count) {
+            return Err(unsupported("layers or decomposition levels"));
+        }
+        let order = self.order.unwrap_or(if rpcl {
+            Progression::Rpcl
+        } else {
+            Progression::Lrcp
+        });
+        if (rpcl && (self.count != 1 || order != Progression::Rpcl || levels == 0))
+            || (!rpcl && !matches!(order, Progression::Lrcp | Progression::Rlcp))
+        {
+            return Err(unsupported("packet progression"));
+        }
+        Ok(Self {
+            count: self.count,
+            levels: Some(levels),
+            order: Some(order),
+        })
+    }
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EncoderCapabilities {
@@ -82,6 +199,28 @@ struct Image {
     planes: Vec<Vec<i32>>,
 }
 impl Encoder {
+    pub fn layered(opts: &Options, layers: Layers, m: &Metadata) -> Result<Self, Error> {
+        let uid = opts.transfer_syntax_uid.trim_end_matches([' ', '\0']);
+        let mut profile = layers;
+        if opts.levels != 0 {
+            if profile.levels.is_some_and(|v| v != opts.levels) {
+                return Err(unsupported("conflicting decomposition levels"));
+            }
+            profile.levels = Some(opts.levels);
+        }
+        let resolved = profile.resolve(m, uid)?;
+        let mut encoder = if uid == UID_HTJ2K && opts.step_size == 0.0 && !opts.allow_lossy {
+            let mut lossless = opts.clone();
+            lossless.transfer_syntax_uid = UID_HTJ2K_LOSSLESS.to_string();
+            let mut encoder = Self::new(&lossless)?;
+            encoder.uid = uid.to_string();
+            encoder
+        } else {
+            Self::new(opts)?
+        };
+        encoder.coding.layers = Some(resolved);
+        Ok(encoder)
+    }
     pub fn new(opts: &Options) -> Result<Encoder, Error> {
         let uid = opts
             .transfer_syntax_uid
@@ -167,6 +306,9 @@ impl Encoder {
         }
     }
     pub fn encode_frame(&self, frame: &[u8], m: &Metadata) -> Result<EncodedFrame, Error> {
+        if let Some(profile) = self.coding.layers {
+            profile.resolve(m, &self.uid)?;
+        }
         let img = self.unpack(frame, m)?;
         let data = encode_image(&img, &self.coding)?;
         let mut encoded = EncodedFrame {
@@ -341,7 +483,10 @@ fn auto_levels(w: usize, h: usize) -> i64 {
 fn encode_image(img: &Image, c: &Coding) -> Result<Vec<u8>, Error> {
     let (w, h) = (img.width, img.height);
     let mut levels = auto_levels(w, h);
-    if c.levels > 0 {
+    let profile = c.layers.unwrap_or_default();
+    if let Some(explicit) = profile.levels {
+        levels = explicit;
+    } else if c.levels > 0 {
         let mut limit = 0;
         let mut side = w.min(h);
         while side >= 2 && limit < 32 {
@@ -457,9 +602,28 @@ fn encode_image(img: &Image, c: &Coding) -> Result<Vec<u8>, Error> {
         packets.push(per_comp);
     }
     let mut body = Vec::new();
-    for r in &packets {
-        for comp in r {
-            write_packet(&mut body, comp, c.ht);
+    let layers = profile.count as usize;
+    let mut emit = |resolution: usize, layer: usize| {
+        let selected = (resolution + layers).saturating_sub(nres);
+        for bands in &packets[resolution] {
+            if layer == selected {
+                write_packet(&mut body, bands, c.ht, layer as i64);
+            } else {
+                body.push(0);
+            }
+        }
+    };
+    if profile.order == Some(Progression::Rlcp) {
+        for res in 0..nres {
+            for layer in 0..layers {
+                emit(res, layer)
+            }
+        }
+    } else {
+        for layer in 0..layers {
+            for res in 0..nres {
+                emit(res, layer)
+            }
         }
     }
     Ok(assemble(
@@ -650,8 +814,13 @@ fn assemble(
     be16(&mut out, 0xFF52);
     be16(&mut out, 12);
     out.push(0);
-    out.push(if c.rpcl { 2 } else { 0 });
-    be16(&mut out, 1);
+    let layers = c.layers.unwrap_or_default();
+    out.push(if c.rpcl {
+        2
+    } else {
+        u8::from(layers.order == Some(Progression::Rlcp))
+    });
+    be16(&mut out, layers.count);
     out.push(if c.annex_j.is_some() {
         2
     } else if mct {

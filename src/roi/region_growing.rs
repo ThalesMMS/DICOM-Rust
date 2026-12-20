@@ -425,6 +425,16 @@ pub fn grow_confidence_connected(
     params: ConfidenceConnectedParams,
     options: &RegionGrowOptions,
 ) -> Result<ConfidenceConnectedResult, Error> {
+    grow_confidence_connected_with_progress(ctx, volume, seeds, params, options, &mut |_, _, _| {})
+}
+pub fn grow_confidence_connected_with_progress(
+    ctx: Option<&dyn Cancellation>,
+    volume: &RegionGrowVolume<'_>,
+    seeds: &[RegionGrowSeed],
+    params: ConfidenceConnectedParams,
+    options: &RegionGrowOptions,
+    progress: &mut dyn FnMut(i64, i64, i64),
+) -> Result<ConfidenceConnectedResult, Error> {
     let mut g = RegionGrower::new(ctx, volume, options)?;
     if seeds.is_empty() {
         return Err(Error::sentinel(ERR_REGION_GROW_NO_SEEDS));
@@ -524,7 +534,29 @@ pub fn grow_confidence_connected(
         )
     };
     let (mut lower, mut upper) = bounds(mean, variance);
-    let (mut masks, mut count) = g.fill(seeds, &mut in_interval(value_at, lower, upper), None)?;
+    let mut fill = |g: &mut RegionGrower<'_>, lower, upper| {
+        let pass = g.fills + 1;
+        let max = params.iterations + 1;
+        let mut accepted = 0;
+        let mut last = 0;
+        progress(pass, max, 0);
+        let mut report = |_: i64, _: i64, start: i64, end: i64| {
+            accepted += end - start;
+            if accepted - last >= 4096 {
+                progress(pass, max, accepted);
+                last = accepted;
+            }
+            false
+        };
+        let (masks, count) = g.fill(
+            seeds,
+            &mut in_interval(value_at, lower, upper),
+            Some(&mut report),
+        )?;
+        progress(pass, max, count);
+        Ok::<_, Error>((masks, count))
+    };
+    let (mut masks, mut count) = fill(&mut g, lower, upper)?;
     result.mean = mean;
     result.variance = variance;
     for _ in 0..params.iterations {
@@ -553,7 +585,7 @@ pub fn grow_confidence_connected(
             break;
         }
         (lower, upper) = bounds(region_mean, region_variance);
-        (masks, count) = g.fill(seeds, &mut in_interval(value_at, lower, upper), None)?;
+        (masks, count) = fill(&mut g, lower, upper)?;
         result.mean = region_mean;
         result.variance = region_variance;
         result.iterations += 1;

@@ -158,3 +158,29 @@ fn rotation_flip_area_and_both_units_match_the_reference_set() {
         }
     }
 }
+#[test]
+#[ignore = "set DICOM_RUST_DCMTK_GSPS to the output directory of tests/data/gsps_geometry/dcmtk.py"]
+fn dcmtk_written_states_match_product_rasters_exactly() {
+    let root = std::path::PathBuf::from(std::env::var_os("DICOM_RUST_DCMTK_GSPS").unwrap());
+    let pixels: Vec<u8> = (0..=255).collect();
+    for rotation in [0, 90, 180, 270] {
+        for flip in ["Y", "N"] {
+            let name = format!("{rotation}{flip}");
+            let data = std::fs::read(root.join(format!("{name}.dcm"))).unwrap();
+            let file = dicom_rust::object::read_file(&data)
+                .map_err(|(_, e)| e)
+                .unwrap();
+            let state = gsps::read(Some(&file.dataset)).unwrap();
+            let rendered = render(&pixels, 32, 8, &state, false);
+            let expected = std::fs::read(root.join(format!("{name}.pgm"))).unwrap();
+            let header = format!("P5\n{} {} 255\n", rendered.width, rendered.height);
+            assert_eq!(
+                expected
+                    .strip_prefix(header.as_bytes())
+                    .expect("PGM dimensions"),
+                rendered.pixels,
+                "{name}"
+            );
+        }
+    }
+}

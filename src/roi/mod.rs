@@ -40,6 +40,7 @@ pub mod measure_reslice;
 pub mod measure_subpixel;
 pub mod medial_thickness;
 pub mod mineral_density;
+pub mod outer_wall;
 pub mod pca_shape;
 pub mod pca_shape_levelset;
 pub(crate) mod pdqsort;

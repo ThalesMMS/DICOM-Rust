@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixed_font as font;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SheetOptions {
     pub max_pixels: i64,
@@ -41,7 +42,13 @@ pub fn film_size_mm(film_size_id: &str) -> Option<(f64, f64)> {
 fn density(value: &str) -> u8 {
     if value.trim() == "WHITE" { 255 } else { 0 }
 }
-fn sample(image: &Image, x: usize, y: usize, channel: usize) -> Option<u8> {
+fn sample(
+    image: &Image,
+    x: usize,
+    y: usize,
+    channel: usize,
+    lut: Option<&crate::display::Lut>,
+) -> Option<u8> {
     let columns = image.columns as usize;
     if image.color {
         let plane = columns * image.rows as usize;
@@ -50,15 +57,23 @@ fn sample(image: &Image, x: usize, y: usize, channel: usize) -> Option<u8> {
             .get(channel * plane + y * columns + x)
             .copied();
     }
-    let value = if image.bits > 8 {
+    let raw = if image.bits > 8 {
         let at = (y * columns + x) * 2;
         let low = *image.pixel_data.get(at)?;
         let high = *image.pixel_data.get(at + 1)?;
-        let v = u16::from_le_bytes([low, high]);
-        let shift = (image.bits - 8).clamp(0, 8) as u32;
-        (v >> shift).min(255) as u8
+        u16::from_le_bytes([low, high])
     } else {
-        *image.pixel_data.get(y * columns + x)?
+        u16::from(*image.pixel_data.get(y * columns + x)?)
+    };
+    let value = if let Some(lut) = lut {
+        let v = if image.photometric.trim() == "MONOCHROME1" {
+            ((1u16 << image.bits) - 1).saturating_sub(raw)
+        } else {
+            raw
+        };
+        return Some(lut.entry_byte(lut.lookup(i64::from(v))));
+    } else {
+        (raw >> (image.bits - 8).clamp(0, 8)).min(255) as u8
     };
     Some(if image.photometric.trim() == "MONOCHROME1" {
         255 - value
@@ -67,6 +82,27 @@ fn sample(image: &Image, x: usize, y: usize, channel: usize) -> Option<u8> {
     })
 }
 pub fn compose_sheet(film: &FilmBox, options: SheetOptions) -> Result<Sheet> {
+    compose_job_sheet(film, &[], options)
+}
+pub fn sheet_area(p: &FilmBoxPresentation, columns: i64, rows: i64) -> Result<ImageBoxArea> {
+    if columns < 1 || rows < 1 {
+        return Err(Kind::PhysicalGeometry.into());
+    }
+    let (mut w, mut h) = film_size_mm(&p.film_size_id).ok_or(Kind::PhysicalGeometry)?;
+    if p.film_orientation.trim() == "LANDSCAPE" {
+        std::mem::swap(&mut w, &mut h);
+    }
+    Ok(ImageBoxArea {
+        width_mm: w / columns as f64,
+        height_mm: h / rows as f64,
+        native_pixel_pitch_mm: 0.0,
+    })
+}
+pub fn compose_job_sheet(
+    film: &FilmBox,
+    luts: &[PresentationLutInstance],
+    options: SheetOptions,
+) -> Result<Sheet> {
     let invalid = |text: &str| Error::Wrapped(Kind::InvalidFilm, text.to_string());
     if film.columns <= 0 || film.rows <= 0 {
         return Err(invalid("the film box has no image display grid"));
@@ -116,6 +152,22 @@ pub fn compose_sheet(film: &FilmBox, options: SheetOptions) -> Result<Sheet> {
             width = (grid_h as f64 * w_mm / h_mm).ceil() as u64;
         }
     }
+    let mut bars = [0usize; 2];
+    for a in film
+        .annotation_boxes
+        .iter()
+        .filter(|a| !a.text.trim().is_empty())
+    {
+        let slot = match a.position {
+            1 => 0,
+            2 => 1,
+            _ => return Err(invalid("unsupported annotation position")),
+        };
+        bars[slot] = 17;
+        width = width.max(4 + a.text.chars().count() as u64 * 7);
+    }
+    let canvas_height = height;
+    height = height.saturating_add((bars[0] + bars[1]) as u64);
     if width.saturating_mul(height) > max_pixels {
         return Err(invalid("the sheet passes the pixel limit"));
     }
@@ -126,7 +178,7 @@ pub fn compose_sheet(film: &FilmBox, options: SheetOptions) -> Result<Sheet> {
     let mut pixels = vec![background; width * height * channels];
     let (left, top) = (
         (width - grid_w as usize) / 2,
-        (height - grid_h as usize) / 2,
+        bars[0] + (canvas_height as usize - grid_h as usize) / 2,
     );
     let cell_origin = |position: usize| {
         let (column, row) = (position % grid_columns, position / grid_columns);
@@ -153,7 +205,56 @@ pub fn compose_sheet(film: &FilmBox, options: SheetOptions) -> Result<Sheet> {
         if ib.position < 1 || ib.position as usize > grid_columns * grid_rows {
             return Err(invalid("an image box position is outside the grid"));
         }
-        let (columns, rows) = (image.columns as usize, image.rows as usize);
+        let uid = if ib.presentation_lut_uid.is_empty() {
+            &film.presentation.presentation_lut_uid
+        } else {
+            &ib.presentation_lut_uid
+        };
+        let lut = if uid.is_empty() {
+            None
+        } else {
+            if image.color {
+                return Err(invalid("a grayscale LUT cannot render a color box"));
+            }
+            let entry = luts
+                .iter()
+                .find(|l| &l.sop_instance_uid == uid)
+                .ok_or_else(|| invalid("missing Presentation LUT"))?;
+            Some(entry.lut.display_lut(
+                image.bits,
+                &film.presentation.native_print_density()?,
+                None,
+            )?)
+        };
+        let mut rect = [0., 0., 1., 1.];
+        let (columns, rows) = if ib.presentation.requested_width_mm != 0. {
+            let area = sheet_area(&film.presentation, film.columns, film.rows)?;
+            let plan = plan_image_box(
+                image.rows,
+                image.columns,
+                image.pixel_aspect_ratio,
+                &ib.presentation,
+                &area,
+                &film.presentation.magnification_type,
+                "FAIL",
+            )?;
+            rect = [
+                plan.source_left,
+                plan.source_top,
+                plan.source_right,
+                plan.source_bottom,
+            ];
+            let pitch = (cell.0 as f64 / area.width_mm).min(cell.1 as f64 / area.height_mm);
+            (
+                ((plan.accepted_width_mm * pitch).round() as usize).clamp(1, cell.0),
+                ((plan.accepted_height_mm * pitch).round() as usize).clamp(1, cell.1),
+            )
+        } else {
+            (image.columns as usize, image.rows as usize)
+        };
+        let source = |i: usize, n: usize, dim: usize, lo: f64, hi: f64| {
+            ((dim as f64 * (lo + (i as f64 + 0.5) * (hi - lo) / n as f64)) as usize).min(dim - 1)
+        };
         let (x0, y0) = cell_origin(ib.position as usize - 1);
         let (x0, y0) = (x0 + (cell.0 - columns) / 2, y0 + (cell.1 - rows) / 2);
         let reverse = ib.polarity.trim() == "REVERSE";
@@ -161,7 +262,9 @@ pub fn compose_sheet(film: &FilmBox, options: SheetOptions) -> Result<Sheet> {
             for x in 0..columns {
                 let at = ((y0 + y) * width + x0 + x) * channels;
                 for c in 0..channels {
-                    let v = sample(image, x, y, c)
+                    let sx = source(x, columns, image.columns as usize, rect[0], rect[2]);
+                    let sy = source(y, rows, image.rows as usize, rect[1], rect[3]);
+                    let v = sample(image, sx, sy, c, lut.as_ref())
                         .ok_or_else(|| invalid("an image has less pixel data than its size"))?;
                     pixels[at + c] = if reverse { 255 - v } else { v };
                 }
@@ -173,6 +276,34 @@ pub fn compose_sheet(film: &FilmBox, options: SheetOptions) -> Result<Sheet> {
             columns,
             rows,
         }));
+    }
+    let mut used = [false; 2];
+    for annotation in &film.annotation_boxes {
+        if annotation.text.trim().is_empty() {
+            continue;
+        }
+        let slot = match annotation.position {
+            1 => 0,
+            2 => 1,
+            _ => return Err(invalid("unsupported annotation position")),
+        };
+        if used[slot] {
+            return Err(invalid("duplicate annotation position"));
+        }
+        used[slot] = true;
+        let y0 = if slot == 0 { 0 } else { height - 17 };
+        pixels[y0 * width * channels..(y0 + 17) * width * channels].fill(0);
+        for (i, ch) in annotation.text.chars().enumerate() {
+            let index = font::glyph(ch) * 13;
+            for (row, bits) in font::GLYPHS[index..index + 13].iter().enumerate() {
+                for col in 0..6 {
+                    if bits & (1 << (5 - col)) != 0 {
+                        let at = ((y0 + 2 + row) * width + 2 + i * 7 + col) * channels;
+                        pixels[at..at + channels].fill(255);
+                    }
+                }
+            }
+        }
     }
     Ok(Sheet {
         color,

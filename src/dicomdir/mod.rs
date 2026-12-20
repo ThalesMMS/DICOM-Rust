@@ -24,13 +24,13 @@ pub use fileset::{
     ScanOptions, ScanReport, Statistics, ValidationReport, new_file_id, parse_file_id,
 };
 pub use profile::{Profile, ProfileError};
-pub use record_types::RecordType;
 use record_types::standard_file_record_type;
+pub use record_types::{RecordType, record_type_for_sop_class};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 pub use update::{
     FileSetUpdateMode, FileSetUpdateOptions, FileSetUpdateReport, parse_file_set,
-    parse_file_set_with_options, prepare_file_set_update,
+    parse_file_set_with_diagnostics, parse_file_set_with_options, prepare_file_set_update,
 };
 pub use writer::{PublicationGuard, WriteOptions, WriteReport, commit_dicomdir, write_dicomdir};
 pub(crate) const TAG_OFFSET_FIRST_ROOT_DIRECTORY_RECORD: Tag = Tag::new(0x0004, 0x1200);
@@ -49,17 +49,22 @@ pub struct Reference {
     pub typ: String,
 }
 pub fn references(obj: &Object) -> Vec<Reference> {
+    let mut refs = Vec::new();
+    visit_references(obj, |reference, _, _| refs.push(reference));
+    refs
+}
+pub fn visit_references(obj: &Object, mut visit: impl FnMut(Reference, &Object, &[&Object])) {
     let Some(records) = obj.get_sequence(TAG_DIRECTORY_RECORD_SEQUENCE) else {
-        return Vec::new();
+        return;
     };
     if !obj.has(TAG_OFFSET_FIRST_ROOT_DIRECTORY_RECORD) {
-        return flat_references(&records);
+        return flat_references(&records, &mut visit);
     }
     let Some(root_offset) = uint32_value(obj, TAG_OFFSET_FIRST_ROOT_DIRECTORY_RECORD) else {
-        return Vec::new();
+        return;
     };
     if root_offset == 0 {
-        return Vec::new();
+        return;
     }
     let mut by_offset: HashMap<u32, usize> = HashMap::new();
     let mut ambiguous: HashSet<u32> = HashSet::new();
@@ -81,12 +86,12 @@ pub fn references(obj: &Object) -> Vec<Reference> {
         }
     }
     if by_offset.is_empty() {
-        return flat_references(&records);
+        return flat_references(&records, &mut visit);
     }
-    let mut refs = Vec::new();
+    let mut ancestors = Vec::new();
     let mut visited: HashSet<u32> = HashSet::new();
-    let mut pending = vec![root_offset];
-    while let Some(offset) = pending.pop() {
+    let mut pending = vec![(root_offset, 0usize)];
+    while let Some((offset, depth)) = pending.pop() {
         if offset == 0 || !visited.insert(offset) {
             continue;
         }
@@ -96,22 +101,17 @@ pub fn references(obj: &Object) -> Vec<Reference> {
         let Some(record) = records.get(index) else {
             continue;
         };
+        ancestors.truncate(depth);
         if let Some(next) = uint32_value(record, TAG_OFFSET_NEXT_DIRECTORY_RECORD)
             && next != 0
         {
-            pending.push(next);
+            pending.push((next, depth));
         }
-        if let Some(lower) = uint32_value(record, TAG_OFFSET_LOWER_LEVEL_RECORD)
-            && lower != 0
-        {
-            pending.push(lower);
-        }
-        if !record_in_use(record) {
-            continue;
-        }
-        if let Some(r) = reference_from_record(record) {
-            refs.push(r);
-        } else if let Some(target) = uint32_value(record, TAG_MRDR_DIRECTORY_RECORD_OFFSET)
+        let active = record_in_use(record);
+        if active && let Some(r) = reference_from_record(record) {
+            visit(r, record, &ancestors);
+        } else if active
+            && let Some(target) = uint32_value(record, TAG_MRDR_DIRECTORY_RECORD_OFFSET)
             && target != 0
             && let Some(physical) = by_offset.get(&target).and_then(|&i| records.get(i))
             && record_in_use(physical)
@@ -121,17 +121,26 @@ pub fn references(obj: &Object) -> Vec<Reference> {
                 == RECORD_TYPE_MRDR
             && let Some(r) = reference_from_record_mrdr(record, physical)
         {
-            refs.push(r);
+            visit(r, record, &ancestors);
+        }
+        if let Some(lower) = uint32_value(record, TAG_OFFSET_LOWER_LEVEL_RECORD)
+            && lower != 0
+        {
+            if active {
+                ancestors.push(record);
+            }
+            pending.push((lower, ancestors.len()));
         }
     }
-    refs
 }
-fn flat_references(records: &[Object]) -> Vec<Reference> {
-    records
-        .iter()
-        .filter(|r| record_in_use(r))
-        .filter_map(reference_from_record)
-        .collect()
+fn flat_references(records: &[Object], visit: &mut impl FnMut(Reference, &Object, &[&Object])) {
+    for record in records {
+        if record_in_use(record)
+            && let Some(r) = reference_from_record(record)
+        {
+            visit(r, record, &[]);
+        }
+    }
 }
 fn reference_from_record(record: &Object) -> Option<Reference> {
     let file_id = referenced_file_id(record)?;

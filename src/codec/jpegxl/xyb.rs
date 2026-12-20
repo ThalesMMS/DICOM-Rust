@@ -44,7 +44,7 @@ pub(crate) fn decode_xyb(
         || m.depth.bits_per_sample != 8
         || m.orientation != 1
         || !m.extra_channels.is_empty()
-        || m.custom_opsin
+        || m.custom_opsin.is_some()
         || m.custom_tone
         || m.have_animation
         || m.have_preview
@@ -66,7 +66,18 @@ pub(crate) fn decode_xyb(
     br.guarded = true;
     let s = read_vardct_sections(br, codestream, f, offsets, sizes, true)?;
     let lf = s.xyb_dc()?;
-    s.render_xyb(&lf)
+    let mut image = s.render_xyb(&lf)?;
+    if m.colour.colour_space == super::codestream::COLOUR_SPACE_GREY {
+        image.samples = image
+            .samples
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|&[gray, _, _]| gray)
+            .collect();
+        image.channels = 1;
+    }
+    Ok(image)
 }
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 fn dct8_weights() -> &'static [[f64; 64]; 3] {

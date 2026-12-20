@@ -139,9 +139,10 @@ pub(crate) fn identification_elements(
     } else {
         dio::is(TAG_SERIES_NUMBER, &[])
     };
-    let mut elements = vec![
+    let elements = vec![
         series,
         dio::is(TAG_INSTANCE_NUMBER, &[instance]),
+        dio::cs(TAG_LATERALITY, &state.laterality),
         dio::cs(TAG_CONTENT_LABEL, label),
         dio::lo(TAG_CONTENT_DESCRIPTION, &state.content_description),
         dio::str_elem(TAG_PRESENTATION_CREATION_DATE, Vr::DA, &date),
@@ -152,10 +153,21 @@ pub(crate) fn identification_elements(
             &state.content_creator_name,
         ),
     ];
-    if !state.laterality.is_empty() {
-        elements.push(dio::cs(TAG_LATERALITY, &state.laterality));
-    }
     Ok(elements)
+}
+#[test]
+fn laterality_occurs_once_even_when_unknown() {
+    for side in ["", "R", "L"] {
+        let state = State {
+            laterality: side.into(),
+            ..Default::default()
+        };
+        let fields = identification_elements(&state, super::local_now).unwrap();
+        assert_eq!(
+            fields.iter().filter(|e| e.tag() == TAG_LATERALITY).count(),
+            1
+        );
+    }
 }
 pub(crate) fn read_identification(obj: &Object, state: &mut State) {
     state.series_number = dio::int(obj, TAG_SERIES_NUMBER);
@@ -319,6 +331,7 @@ pub(crate) fn normalized_justification(value: &str) -> String {
 }
 pub(crate) fn text_object_item(item: &GraphicAnnotation) -> DataSet {
     let mut elements = super::compound::compound_link_elements(item);
+    item.append_tracking(&mut elements);
     elements.push(dio::str_elem(
         TAG_UNFORMATTED_TEXT_VALUE,
         Vr::ST,

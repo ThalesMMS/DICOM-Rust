@@ -3,6 +3,7 @@ use super::vec3::Vec3;
 use super::volume::Volume;
 use super::vr_geometry::VrGeometry;
 use super::vr_labels::VrLabelMap;
+use super::vr_quality::{DEFAULT_VR_SPACING_FRACTION, VrQuality};
 use super::vr_scalpel::VrCutMask;
 use super::vr_transfer::{clamp_unit, finite};
 use super::window::WindowLevel;
@@ -278,6 +279,60 @@ pub struct VrClipPlaneView {
     pub cut: bool,
 }
 impl VrClip {
+    pub fn slab_depth_mm(&self, size: Vec3) -> Option<f64> {
+        if self.planes.len() < 2 || !size.finite() || size.x <= 0. || size.y <= 0. || size.z <= 0. {
+            return None;
+        }
+        let plane = |p: &ClipPlane| {
+            let n = Vec3::new(
+                p.normal.x / size.x,
+                p.normal.y / size.y,
+                p.normal.z / size.z,
+            );
+            let length = n.length();
+            if !length.is_finite() || length <= 0. || !p.d.is_finite() {
+                return None;
+            }
+            Some((n.scale(1. / length), p.d / length))
+        };
+        let mut closest = f64::INFINITY;
+        for (i, first) in self.planes.iter().enumerate() {
+            let Some((normal, d)) = plane(first) else {
+                continue;
+            };
+            for other in &self.planes[i + 1..] {
+                let Some((opposite, e)) = plane(other) else {
+                    continue;
+                };
+                if normal.dot(opposite) < -1. + 1e-12 && d + e > 0. {
+                    closest = closest.min(d + e);
+                }
+            }
+        }
+        closest.is_finite().then_some(closest)
+    }
+    pub fn fit_slab_sampling(&self, volume: &Volume, mut quality: VrQuality) -> VrQuality {
+        let Some(depth) = self.slab_depth_mm(volume.physical_size()) else {
+            return quality;
+        };
+        let spacing = volume
+            .col_spacing
+            .min(volume.row_spacing)
+            .min(volume.slice_spacing);
+        let fraction = if quality.spacing_fraction == 0. {
+            DEFAULT_VR_SPACING_FRACTION
+        } else {
+            quality.spacing_fraction
+        };
+        let limit = depth * 0.5 / spacing;
+        if fraction.is_finite() && limit > 0. && fraction > limit {
+            quality.spacing_fraction = limit;
+            quality.adaptive_step = Default::default();
+        } else if quality.adaptive_step.enabled() && fraction > 0. && limit >= fraction {
+            quality.adaptive_step.max = quality.adaptive_step.max.min(limit / fraction);
+        }
+        quality
+    }
     pub fn crop_box(&self) -> Option<(Vec3, Vec3)> {
         self.has_crop.then_some((self.crop_min, self.crop_max))
     }

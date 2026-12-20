@@ -85,20 +85,38 @@ pub(crate) fn single_vr(tag: Tag) -> Option<Vr> {
     }
     Some(values[0])
 }
+pub fn standard_keywords() -> impl Iterator<Item = (Tag, &'static str)> {
+    super::dict_names::STD_NAMES
+        .iter()
+        .map(|&(key, word, _)| (Tag::new((key >> 16) as u16, key as u16), word))
+}
 pub fn by_keyword(keyword: &str) -> Option<(Tag, &'static str)> {
     use std::collections::HashMap;
     use std::sync::OnceLock;
     static INDEX: OnceLock<HashMap<String, usize>> = OnceLock::new();
     let index = INDEX.get_or_init(|| {
         let mut m = HashMap::new();
-        for (i, e) in super::dict_names::STD_NAMES.iter().enumerate() {
-            m.entry(e.1.to_lowercase()).or_insert(i);
+        for (i, (_, word)) in standard_keywords().enumerate() {
+            m.entry(word.to_lowercase()).or_insert(i);
         }
         m
     });
     let i = *index.get(&keyword.to_lowercase())?;
     let (key, word, _) = super::dict_names::STD_NAMES[i];
     Some((Tag::new((key >> 16) as u16, key as u16), word))
+}
+pub fn by_legacy_keyword(keyword: &str) -> Option<(Tag, &'static str)> {
+    by_keyword(keyword).or_else(|| {
+        let canonical = match keyword.to_ascii_lowercase().as_str() {
+            "patientsname" => "PatientName",
+            "patientsbirthdate" => "PatientBirthDate",
+            "patientssex" => "PatientSex",
+            "referringphysiciansname" => "ReferringPhysicianName",
+            "performingphysiciansname" => "PerformingPhysicianName",
+            _ => return None,
+        };
+        by_keyword(canonical)
+    })
 }
 pub fn is_private_group(group: u16) -> bool {
     group >= 0x0009 && group != 0xFFFF && group & 1 != 0

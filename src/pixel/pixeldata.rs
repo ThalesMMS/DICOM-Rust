@@ -346,7 +346,7 @@ fn split_native_frames(
     big_endian: bool,
 ) -> Result<(Metadata, Vec<Vec<u8>>), PixelError> {
     let metadata = extract_metadata(obj)?;
-    let frames = split_native_frame_range(pixel, obj, big_endian, &metadata)?;
+    let frames = split_native_frame_range(pixel, obj, big_endian, &metadata, None)?;
     Ok((metadata, frames))
 }
 pub(super) fn split_native_frame_range(
@@ -354,6 +354,7 @@ pub(super) fn split_native_frame_range(
     obj: &Object,
     big_endian: bool,
     m: &Metadata,
+    only: Option<usize>,
 ) -> Result<Vec<Vec<u8>>, PixelError> {
     let PixelData::Native(raw) = *pixel else {
         return Err(PixelError::bare(PixelErrorKind::EncapsulatedPixelData));
@@ -405,10 +406,15 @@ pub(super) fn split_native_frame_range(
     }
     let count = m.number_of_frames as usize;
     let frame = frame as usize;
+    let range = match only {
+        Some(i) if i < count => i..i.saturating_add(1),
+        Some(_) => return Err(PixelError::bare(PixelErrorKind::Frame)),
+        None => 0..count,
+    };
     if m.bits_allocated == 1 && m.number_of_frames > 1 {
         let frame_bits = packed_frame_bits(m);
         if frame_bits % 8 != 0 {
-            return Ok((0..count)
+            return Ok(range
                 .map(|i| {
                     let mut out = vec![0u8; frame];
                     let at = (i as i64).saturating_mul(frame_bits);
@@ -420,7 +426,8 @@ pub(super) fn split_native_frame_range(
     }
     Ok(raw
         .chunks_exact(frame)
-        .take(count)
+        .skip(range.start)
+        .take(range.len())
         .map(<[u8]>::to_vec)
         .collect())
 }
@@ -787,8 +794,13 @@ pub(crate) fn decode_with_builtin_codec(
     let uid = transfer::normalize_uid(uid);
     #[cfg(feature = "jpeg-xl")]
     if jpegxl && is_jpeg_xl(uid) {
-        return crate::codec::jpegxl::dicom::decode_frames(pixel, obj, Some(uid))
-            .map_err(|e| PixelError::new(PixelErrorKind::Other, e.to_string()));
+        return crate::codec::jpegxl::dicom::decode_frames_with_color(
+            pixel,
+            obj,
+            Some(uid),
+            recovery.jpeg_color,
+        )
+        .map_err(|e| PixelError::new(PixelErrorKind::Other, e.to_string()));
     }
     decode_registered(uid, pixel, obj, recovery).map_err(|e| match e {
         Some(text) => PixelError::new(PixelErrorKind::Other, text),
@@ -957,15 +969,19 @@ fn decode_frames_in(
     if jpegxl {
         #[cfg(feature = "jpeg-xl")]
         if is_jpeg_xl(uid) {
-            return crate::codec::jpegxl::dicom::decode_frames(pixel, obj, Some(uid)).map_err(
-                |e| {
-                    let mut err = codec_decode_error(uid);
-                    if let crate::codec::jpegxl::dicom::DicomErrorKind::Pixel(kind) = e.kind {
-                        err.cause = Some(kind);
-                    }
-                    err
-                },
-            );
+            return crate::codec::jpegxl::dicom::decode_frames_with_color(
+                pixel,
+                obj,
+                Some(uid),
+                recovery.jpeg_color,
+            )
+            .map_err(|e| {
+                let mut err = codec_decode_error(uid);
+                if let crate::codec::jpegxl::dicom::DicomErrorKind::Pixel(kind) = e.kind {
+                    err.cause = Some(kind);
+                }
+                err
+            });
         }
         check_codec_availability_with_jpegxl(uid)?;
     } else if !registered_codec_uids().contains(&uid) {
@@ -982,7 +998,7 @@ fn decode_frames_in(
     )),
     allow(dead_code)
 )]
-pub(crate) fn to_codec_metadata(m: &Metadata) -> common::Metadata {
+pub fn to_codec_metadata(m: &Metadata) -> common::Metadata {
     common::Metadata {
         rows: m.rows,
         columns: m.columns,
@@ -1129,6 +1145,14 @@ fn decode_registered(
     ))]
     let cm = to_codec_metadata(&m);
     #[cfg(feature = "jpeg2000")]
+    if matches!(uid, jpeg2000::UID_PART2_LOSSLESS | jpeg2000::UID_PART2) {
+        let extended = obj.get(TAG_EXTENDED_OFFSET_TABLE).is_some()
+            || obj.get(TAG_EXTENDED_OFFSET_TABLE_LENGTHS).is_some();
+        return jpeg2000::decode_part2(&refs, offset_table, extended, &cm, uid)
+            .map(from_decoded)
+            .map_err(|e| Some(e.to_string()));
+    }
+    #[cfg(feature = "jpeg2000")]
     if is_jpeg2000(uid) {
         let jp2 = refs
             .first()
@@ -1234,7 +1258,8 @@ fn decode_deflated(fragments: &[Vec<u8>], offset_table: &[u8], m: &Metadata) -> 
         if stream.is_empty() {
             return Err(());
         }
-        let (data, err, consumed) = crate::object::inflate::inflate_raw(stream);
+        let ceiling = (size as u64).min(crate::object::inflate::DEFAULT_MAX_INFLATED_BYTES);
+        let (data, err, consumed) = crate::object::inflate::inflate_raw_limited(stream, ceiling);
         if data.len() > size || data.len() < size || !err.is(crate::object::Kind::Eof) {
             return Err(());
         }

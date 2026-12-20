@@ -1426,21 +1426,32 @@ pub(crate) fn decode_raw_datasets_text(
         },
     )
 }
-pub fn element_strings(dataset: &Dataset, tag: &str) -> Vec<String> {
+fn element_values<'a>(dataset: &'a Dataset, tag: &str) -> impl Iterator<Item = String> + 'a {
     let key = crate::textfmt::to_upper(trim_unicode_space(tag));
-    let Some((_, elem)) = dataset.iter().find(|(k, _)| *k == key) else {
-        return Vec::new();
-    };
-    elem.value
+    dataset
         .iter()
+        .find(|(k, _)| *k == key)
+        .into_iter()
+        .flat_map(|(_, elem)| &elem.value)
         .map(value_string)
+}
+pub fn element_strings(dataset: &Dataset, tag: &str) -> Vec<String> {
+    element_values(dataset, tag)
         .filter(|s| !s.is_empty())
         .collect()
 }
+#[cfg(feature = "dicomweb")]
+pub(crate) fn joined_element_values(dataset: &Dataset, tag: &str) -> String {
+    let values: Vec<_> = element_values(dataset, tag).collect();
+    if values.iter().all(String::is_empty) {
+        String::new()
+    } else {
+        values.join("\\")
+    }
+}
 pub fn element_string(dataset: &Dataset, tag: &str) -> String {
-    element_strings(dataset, tag)
-        .into_iter()
-        .next()
+    element_values(dataset, tag)
+        .find(|s| !s.is_empty())
         .unwrap_or_default()
 }
 fn value_string(v: &jsonwire::JAny) -> String {

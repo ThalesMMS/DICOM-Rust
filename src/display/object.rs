@@ -184,6 +184,9 @@ fn modality_lut_from(
 pub fn voi_from_object(obj: &Object, opts: LutOptions) -> (VoiLut, Option<ObjectError>) {
     voi_from(Some(obj), voi_input_signed(Some(obj), Some(obj)), opts)
 }
+fn valid_window_pair(function: VoiFunction, center: f64, width: f64) -> bool {
+    center.is_finite() && width.is_finite() && valid_window_width(function, width)
+}
 fn voi_from(
     obj: Option<&Object>,
     signed_input: bool,
@@ -200,7 +203,7 @@ fn voi_from(
         && let Some(&center) = centers.first()
         && let Ok(widths) = obj.get_floats(TAG_WINDOW_WIDTH)
         && let Some(&width) = widths.first()
-        && valid_window_width(out.function, width)
+        && valid_window_pair(out.function, center, width)
     {
         out.center = center;
         out.width = width;
@@ -350,7 +353,7 @@ pub fn vois_at(
         .get_strings(TAG_WINDOW_EXPLANATION)
         .unwrap_or_default();
     for (i, (&center, &width)) in centers.iter().zip(&widths).enumerate() {
-        if !valid_window_width(function, width) {
+        if !valid_window_pair(function, center, width) {
             continue;
         }
         out.push(VoiLut {
@@ -442,6 +445,10 @@ pub fn palette_from_object(
             green: Some(green),
             blue: Some(blue),
         })),
+        (None, None, None) => Ok(obj
+            .get_string(Tag::new(0x0028, 0x1199))
+            .and_then(|uid| super::StandardPalette::lookup(&uid))
+            .map(super::StandardPalette::table)),
         _ => Ok(None),
     }
 }

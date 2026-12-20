@@ -91,3 +91,5 @@ pub(crate) fn common_extended_negotiation_for(
         .cloned()
         .collect()
 }
+mod contexts;
+pub use contexts::StorageOffers;

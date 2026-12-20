@@ -10,6 +10,58 @@ const DWT_GAMMA: f64 = 0.882911075530934;
 const DWT_DELTA: f64 = 0.443506852043971;
 const DWT_LOW_SCALE: f64 = 1.230174104914001;
 const DWT_HIGH_SCALE: f64 = 1.625786440180958;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Boundary {
+    Symmetric,
+    Periodic,
+}
+pub fn inverse_53(low: &[i32], high: &[i32], odd: bool, boundary: Boundary) -> Result<Vec<i32>> {
+    let len = low.len().saturating_add(high.len());
+    let first = usize::from(odd);
+    if !(1..=1_048_576).contains(&len)
+        || low.len() != len.saturating_sub(first).div_ceil(2)
+        || (boundary == Boundary::Periodic && !len.is_multiple_of(2))
+    {
+        return Err(errorf("invalid 5/3 band dimensions"));
+    }
+    if low.iter().chain(high).any(|v| v.unsigned_abs() > (1 << 20)) {
+        return Err(errorf("5/3 coefficient out of range"));
+    }
+    let mut line = vec![0f32; len];
+    for (parity, band) in [(first, low), (first ^ 1, high)] {
+        for (v, &c) in line.iter_mut().skip(parity).step_by(2).zip(band) {
+            *v = c as f32;
+        }
+    }
+    match boundary {
+        Boundary::Symmetric => synthesize_1d(
+            &mut line,
+            first as i64,
+            len.saturating_add(first) as i64,
+            true,
+        ),
+        Boundary::Periodic => {
+            let last = len.saturating_sub(1);
+            for parity in [first, first ^ 1] {
+                for i in (parity..len).step_by(2) {
+                    let a = i.checked_sub(1).unwrap_or(last);
+                    let b = if i == last { 0 } else { i.saturating_add(1) };
+                    let Some((&l, &r)) = line.get(a).zip(line.get(b)) else {
+                        return Err(errorf("5/3 wrap outside line"));
+                    };
+                    if let Some(v) = line.get_mut(i) {
+                        *v += if parity == first {
+                            -((l + r + 2.) * 0.25).floor()
+                        } else {
+                            ((l + r) * 0.5).floor()
+                        };
+                    }
+                }
+            }
+        }
+    }
+    Ok(line.into_iter().map(|v| v.floor() as i32).collect())
+}
 #[derive(Debug, Clone, Default)]
 pub(super) struct SubbandGrid {
     pub x0: i64,

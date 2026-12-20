@@ -370,6 +370,12 @@ pub struct UidRemapper {
     fallback_counter: u64,
 }
 impl UidRemapper {
+    pub fn replacement(&self, original: &str) -> Option<&str> {
+        self.m.get(original).map(String::as_str)
+    }
+    pub fn mapping_count(&self) -> usize {
+        self.m.len()
+    }
     pub fn new() -> UidRemapper {
         UidRemapper::default()
     }

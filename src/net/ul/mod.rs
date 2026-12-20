@@ -86,7 +86,10 @@ pub use observability::{
 pub use outcome::PresentationContextOutcome;
 pub use pdu::*;
 #[cfg(feature = "net")]
-pub use reader::{ByteRead, parse_pdu_body, read_pdu, read_pdu_with_association_limit};
+pub use reader::{
+    ByteRead, parse_pdu_body, read_pdu, read_pdu_with_association_limit, receive_exact,
+    receive_message_pdu, validated_body_length, visit_pdata,
+};
 #[cfg(feature = "net")]
 pub use rules::{PresentationContextRule, RequestorRoles};
 #[cfg(feature = "net")]

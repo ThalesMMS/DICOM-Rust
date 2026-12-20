@@ -56,6 +56,7 @@ pub fn default_kos_rejection_limits() -> KosRejectionLimits {
 }
 #[derive(Clone, Debug, Default)]
 pub struct KosRejectionOptions {
+    pub omit_template_identification: bool,
     pub sop_instance_uid: String,
     pub study_instance_uid: String,
     pub series_instance_uid: String,
@@ -709,6 +710,16 @@ pub fn new_kos_rejection(
             inherit::inherit_modules::WITHOUT_FRAME_OF_REFERENCE,
         )
         .map_err(|e| SrError::msg(e.to_string()))?;
+    if !opts.omit_template_identification {
+        use crate::derivedio as dio;
+        dataset.put(dio::seq(
+            tg::CONTENT_TEMPLATE_SEQUENCE,
+            vec![dio::data_set(vec![
+                dio::cs(tg::MAPPING_RESOURCE, "DCMR"),
+                dio::cs(tg::TEMPLATE_IDENTIFIER, "2010"),
+            ])],
+        ));
+    }
     let mut final_budget = KosBudget::new(l);
     if dataset.len() as i64 > l.max_elements {
         return Err(kos_limit("output elements"));

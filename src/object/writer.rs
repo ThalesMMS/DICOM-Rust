@@ -2371,8 +2371,14 @@ pub fn write_file_with_sequence_limits(
     if opts.preamble.as_ref().is_some_and(|p| p.len() != 128) {
         return Err(invalid_preamble());
     }
-    let syntax = resolve_write_transfer_syntax(file, opts)?;
-    let level = serialization_level(&syntax, opts.deflate_level, &opts.padding)?;
+    let envelope = file.transfer_syntax.stored_only_rtv()
+        && file.dataset.is_empty()
+        && opts.meta_mode == file_meta_mode::CREATE;
+    let syntax = if envelope {
+        file.transfer_syntax
+    } else {
+        resolve_write_transfer_syntax(file, opts)?
+    };
     let meta = build_file_meta_elements(file, &syntax, opts)?;
     let mut encoded_meta = Out::default();
     let mut meta_writer = Writer::new(
@@ -2398,6 +2404,10 @@ pub fn write_file_with_sequence_limits(
     let mut out = preamble;
     out.extend_from_slice(b"DICM");
     out.extend_from_slice(&encoded_meta.data);
+    if envelope {
+        return Ok(out);
+    }
+    let level = serialization_level(&syntax, opts.deflate_level, &opts.padding)?;
     let prefix = out.len() as i64;
     out.extend(write_data_set_inner(
         &dataset,

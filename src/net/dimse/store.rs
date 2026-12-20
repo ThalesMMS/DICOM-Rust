@@ -189,7 +189,7 @@ impl<'a> StoreClient<'a> {
             return Err(fail(e));
         }
         if opts.affected_sop_class_uid.trim().is_empty() {
-            match dataset.get_uid(TAG_SOP_CLASS_UID) {
+            match dataset.bounded_uid(TAG_SOP_CLASS_UID) {
                 Some(u) if !u.is_empty() => opts.affected_sop_class_uid = u,
                 _ => {
                     return Err(fail(Error::new(
@@ -199,7 +199,7 @@ impl<'a> StoreClient<'a> {
             }
         }
         if opts.affected_sop_instance_uid.trim().is_empty() {
-            match dataset.get_uid(TAG_SOP_INSTANCE_UID) {
+            match dataset.bounded_uid(TAG_SOP_INSTANCE_UID) {
                 Some(u) if !u.is_empty() => opts.affected_sop_instance_uid = u,
                 _ => {
                     return Err(fail(Error::new(
@@ -375,6 +375,7 @@ impl<'a> StoreClient<'a> {
 }
 #[derive(Debug, Clone)]
 pub struct CStoreRequestContext {
+    pub original_rtv: Option<Arc<[u8]>>,
     pub request: CStoreRequest,
     pub presentation_context_id: u8,
     pub presentation_context: AcceptedContext,
@@ -478,9 +479,6 @@ pub(crate) fn validate_c_store_image_payload(
     dataset: &Object,
 ) -> Result<()> {
     const CT: &str = "1.2.840.10008.5.1.4.1.1.2";
-    if class_uid != CT {
-        return Ok(());
-    }
     if matches!(
         object::transfer::normalize_uid(syntax_uid),
         "1.2.840.10008.1.2.4.94"
@@ -491,6 +489,15 @@ pub(crate) fn validate_c_store_image_payload(
         return Ok(());
     }
     let pixels = dataset.get(Tag::PIXEL_DATA);
+    if class_uid != CT
+        && (pixels.is_none()
+            || !uiddict::lookup_storage_sop_class(class_uid)
+                .is_some_and(|s| s.category == uiddict::StorageCategory::Image)
+            || dataset.get_int(Tag::new(0x0028, 0x0010)).unwrap_or(0) <= 0
+            || dataset.get_int(Tag::new(0x0028, 0x0011)).unwrap_or(0) <= 0)
+    {
+        return Ok(());
+    }
     if pixels.is_none()
         && (!dataset.has(Tag::new(0x0028, 0x0010)) || !dataset.has(Tag::new(0x0028, 0x0011)))
     {
@@ -505,7 +512,11 @@ pub(crate) fn validate_c_store_image_payload(
             _ => {}
         }
     }
-    Err(Error::new("CT Image Storage requires non-empty Pixel Data"))
+    Err(Error::new(if class_uid == CT {
+        "CT Image Storage requires non-empty Pixel Data"
+    } else {
+        "declared image has empty Pixel Data"
+    }))
 }
 pub fn validate_c_store_data_set(
     affected_sop_class_uid: &str,
@@ -529,12 +540,33 @@ pub fn validate_c_store_data_set(
             crate::textfmt::quote(affected_sop_class_uid)
         )));
     }
-    if dataset.get_uid(TAG_SOP_CLASS_UID).as_deref() != Some(affected_sop_class_uid) {
-        return Err(Error::new("dataset SOP Class UID does not match request"));
+    let class = dataset.bounded_uid(TAG_SOP_CLASS_UID);
+    let instance = dataset.bounded_uid(TAG_SOP_INSTANCE_UID);
+    let refusal = |message, status| {
+        Error::new(message).with_detail(Detail::ScpStatus("C-STORE", status, String::new()))
+    };
+    let Some(class) = class.filter(|s| !s.is_empty()) else {
+        return Err(refusal(
+            "missing dataset SOP Class UID",
+            STATUS_C_STORE_CANNOT_UNDERSTAND,
+        ));
+    };
+    let Some(instance) = instance.filter(|s| !s.is_empty()) else {
+        return Err(refusal(
+            "missing dataset SOP Instance UID",
+            STATUS_C_STORE_CANNOT_UNDERSTAND,
+        ));
+    };
+    if class != affected_sop_class_uid {
+        return Err(refusal(
+            "dataset SOP Class UID does not match request",
+            STATUS_C_STORE_DATA_SET_DOES_NOT_MATCH,
+        ));
     }
-    if dataset.get_uid(TAG_SOP_INSTANCE_UID).as_deref() != Some(affected_sop_instance_uid) {
-        return Err(Error::new(
+    if instance != affected_sop_instance_uid {
+        return Err(refusal(
             "dataset SOP Instance UID does not match request",
+            STATUS_C_STORE_DATA_SET_DOES_NOT_MATCH,
         ));
     }
     validate_c_store_image_payload(affected_sop_class_uid, &pc.transfer_syntax_uid, dataset)
@@ -601,6 +633,7 @@ fn receive_storage_data_set(
     pc_id: u8,
     syntax: Syntax,
     opts: &StorageScpOptions,
+    original_rtv: &mut Option<Arc<[u8]>>,
 ) -> (Result<Object>, SpoolRelease) {
     let rctx = data_set_read_context(ctx, Some(assoc));
     let mut reader = PDataReader::typed(Some(rctx), Some(assoc), pc_id, false);
@@ -623,7 +656,37 @@ fn receive_storage_data_set(
         max_fragments: opts.max_pixel_data_fragments,
         ..Default::default()
     };
-    let (result, release) = if opts.spool_dir.is_empty() {
+    let (result, release) = if syntax.stored_only_rtv() {
+        let mut capture = || -> Result<Object> {
+            if opts.attribute_coercion.is_some() {
+                return Err(Error::sentinel(Kind::StoreInvalidOptions));
+            }
+            let mut bytes = Vec::new();
+            let mut buf = [0u8; 32768];
+            let limit = if read.max_total_bytes > 0 {
+                read.max_total_bytes.min(64 << 20)
+            } else {
+                64 << 20
+            };
+            loop {
+                let n = reader.read_bytes(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                if bytes.len() + n > limit as usize {
+                    return Err(Error::new(
+                        "RTV container exceeds storage limit".to_string(),
+                    ));
+                }
+                bytes.extend_from_slice(&buf[..n]);
+            }
+            let source = object::parser::source::MemFile::new(std::rc::Rc::from(bytes.as_slice()));
+            let dataset = object::read_data_set_with_options(Box::new(source), syntax, read)?;
+            *original_rtv = Some(bytes.into());
+            Ok(dataset)
+        };
+        (capture(), SpoolRelease::default())
+    } else if opts.spool_dir.is_empty() {
         (
             read_pdata_data_set(&mut reader, syntax, read),
             SpoolRelease::default(),
@@ -664,6 +727,7 @@ pub(crate) fn serve_storage_c_store(
     let pc = accepted_context_by_id(assoc, pc_id)?;
     let ctx_v = ctx.cloned().unwrap_or_default();
     let mut req_ctx = CStoreRequestContext {
+        original_rtv: None,
         request: req.clone(),
         presentation_context_id: pc_id,
         presentation_context: pc.clone(),
@@ -734,7 +798,8 @@ pub(crate) fn serve_storage_c_store(
         }
     }
     let mut comment = String::new();
-    let (received, release) = receive_storage_data_set(ctx, assoc, pc_id, syntax, opts);
+    let (received, release) =
+        receive_storage_data_set(ctx, assoc, pc_id, syntax, opts, &mut req_ctx.original_rtv);
     let status = match received {
         Err(err) => {
             if !should_drain_on_error(&err) {
@@ -743,16 +808,14 @@ pub(crate) fn serve_storage_c_store(
             storage_data_set_error_status(&err)
         }
         Ok(dataset) => {
-            if validate_c_store_data_set(
+            if let Err(err) = validate_c_store_data_set(
                 &req.affected_sop_class_uid,
                 &req.affected_sop_instance_uid,
                 &pc,
                 Some(&dataset),
-            )
-            .is_err()
-            {
+            ) {
                 req_ctx.data_set = Some(dataset);
-                STATUS_C_STORE_DATA_SET_DOES_NOT_MATCH
+                normalize_store_status(STATUS_C_STORE_DATA_SET_DOES_NOT_MATCH, Some(&err)).0
             } else if dataset.check_pixel_data_encoding(&syntax).is_err() {
                 req_ctx.data_set = Some(dataset);
                 STATUS_C_STORE_CANNOT_UNDERSTAND

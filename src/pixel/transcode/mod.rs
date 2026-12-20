@@ -37,7 +37,7 @@ pub use decompress::{
     LossyEvidence, LossyStateReport, detect_data_set_lossy_state, detect_lossy_state,
 };
 pub(crate) use encode::require_lossless_encoder;
-pub use encode::{EncoderCapabilities, EncoderCounter, EncoderRegistry, FrameEncoder};
+pub use encode::{EncoderCapabilities, EncoderCounter, EncoderRegistry, FrameEncoder, new_uid};
 pub use output::{IconAction, IconReport};
 pub use path::{
     DataSetPathOptions, DataSetPathReport, ERR_STREAMING_INELIGIBLE, PipelineOptions, durability,
@@ -321,6 +321,7 @@ pub enum DecoderRegistry {
     Builtin,
     BuiltinWithoutJpeg2000,
     BuiltinWithJpegXl,
+    BuiltinWithJpegColor(JpegColorConversion),
     Custom(&'static crate::pixel::codec_router::CodecRegistry),
 }
 impl DecoderRegistry {
@@ -332,7 +333,7 @@ impl DecoderRegistry {
             DecoderRegistry::BuiltinWithoutJpeg2000 => {
                 crate::pixel::pixeldata::check_builtin_codec_availability(uid)
             }
-            DecoderRegistry::BuiltinWithJpegXl => {
+            DecoderRegistry::BuiltinWithJpegXl | DecoderRegistry::BuiltinWithJpegColor(_) => {
                 crate::pixel::pixeldata::check_codec_availability_with_jpegxl(uid)
             }
         }
@@ -352,6 +353,9 @@ impl DecoderRegistry {
             ),
             DecoderRegistry::BuiltinWithJpegXl => {
                 super::pixeldata::decode_frames_with_jpegxl(uid, pixel, obj)
+            }
+            DecoderRegistry::BuiltinWithJpegColor(_) => {
+                self.decode_frames_with_recovery(uid, pixel, obj, &Default::default())
             }
             DecoderRegistry::BuiltinWithoutJpeg2000 if !self.decodes_frames_of(uid, pixel) => {
                 Err(self
@@ -381,6 +385,13 @@ impl DecoderRegistry {
             ),
             DecoderRegistry::BuiltinWithJpegXl => {
                 super::pixeldata::decode_frames_with_recovery_and_jpegxl(uid, pixel, obj, recovery)
+            }
+            DecoderRegistry::BuiltinWithJpegColor(jpeg_color) => {
+                let options = super::pixeldata::CodecRecovery {
+                    jpeg_color,
+                    ..*recovery
+                };
+                super::pixeldata::decode_frames_with_recovery_and_jpegxl(uid, pixel, obj, &options)
             }
             DecoderRegistry::BuiltinWithoutJpeg2000 if !self.decodes_frames_of(uid, pixel) => {
                 self.decode_frames(uid, pixel, obj)
@@ -615,6 +626,9 @@ pub(crate) fn canonical_source(uid: &str) -> Result<Syntax, Error> {
             PixelErrorKind::IncompatiblePixelData,
             "source transfer syntax is empty",
         ));
+    }
+    if crate::object::transfer::lookup(uid).is_some_and(|syntax| syntax.stored_only_rtv()) {
+        return Err(Error::unsupported("RTV metadata is storage only"));
     }
     registry_get(uid).ok_or_else(|| {
         Error::new(

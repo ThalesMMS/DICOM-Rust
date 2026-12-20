@@ -91,7 +91,11 @@ fn parse_edit(line: &str) -> Result<Edit, Error> {
     if op == Operation::Modify && !has_value {
         return Err(Error::new(Kind::Syntax, "modify needs path=value"));
     }
-    let path = parse(path_text)?;
+    let path = if op == Operation::Modify {
+        Path::parse_element(path_text)?
+    } else {
+        parse(path_text)?
+    };
     Ok(Edit {
         op,
         path,

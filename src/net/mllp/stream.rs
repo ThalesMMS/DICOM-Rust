@@ -134,7 +134,7 @@ impl ClientTls {
             name => name,
         };
         ClientTls {
-            config: profile.config.clone(),
+            config: profile.mllp_config(name),
             server_name: name.to_string(),
         }
     }

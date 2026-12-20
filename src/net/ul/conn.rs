@@ -262,6 +262,28 @@ impl Conn {
         }
     }
     #[cfg(feature = "tls")]
+    pub fn tls_client(
+        stream: TcpStream,
+        config: &super::tls_profile::TlsClientConfig,
+        ctx: &Ctx,
+    ) -> io::Result<Self> {
+        let conn = Self::new(stream)?;
+        conn.start_tls_client(&conn.peer_addr().to_string(), config, ctx)
+            .map_err(io::Error::other)?;
+        Ok(conn)
+    }
+    #[cfg(feature = "tls")]
+    pub fn tls_server(
+        stream: TcpStream,
+        config: &super::tls_profile::TlsServerConfig,
+        ctx: &Ctx,
+    ) -> io::Result<Self> {
+        let conn = Self::new(stream)?;
+        conn.start_tls_server(config, ctx)
+            .map_err(io::Error::other)?;
+        Ok(conn)
+    }
+    #[cfg(feature = "tls")]
     pub(crate) fn start_tls_client(
         &self,
         address: &str,
@@ -386,8 +408,7 @@ impl Conn {
             }
         }
     }
-    #[cfg_attr(not(feature = "dicomweb"), allow(dead_code))]
-    pub(crate) fn write_all_ctx(&self, data: &[u8], ctx: &Ctx) -> Result<()> {
+    pub fn write_all_ctx(&self, data: &[u8], ctx: &Ctx) -> Result<()> {
         self.write_counted(data, ctx).1
     }
     pub(crate) fn write_counted(&self, data: &[u8], ctx: &Ctx) -> (usize, Result<()>) {

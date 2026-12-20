@@ -193,6 +193,18 @@ impl Codec for RegistryCodec {
                 Some(codec) => codec.decode(cx, pixel, obj),
                 None => RegistryCodec::new(r.base(), &self.uid).decode(cx, pixel, obj),
             },
+            DecoderRegistry::BuiltinWithJpegColor(jpeg_color) => {
+                super::pixeldata::decode_with_builtin_codec(
+                    &self.uid,
+                    pixel,
+                    obj,
+                    &CodecRecovery {
+                        jpeg_color,
+                        ..cx.recovery
+                    },
+                    true,
+                )
+            }
             DecoderRegistry::BuiltinWithJpegXl => super::pixeldata::decode_with_builtin_codec(
                 &self.uid,
                 pixel,

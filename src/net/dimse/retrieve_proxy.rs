@@ -1136,6 +1136,14 @@ impl DimseLocator<'_> {
                     ui_element(TAG_SERIES_INSTANCE_UID, &[]),
                 ],
             )?;
+            if series.is_empty()
+                && self.model.find == STUDY_ROOT_FIND_SOP_CLASS_UID
+                && accepted_c_find_extended_negotiation(self.assoc, self.model.find)
+                    .relational_queries
+            {
+                out.extend(self.images(ctx, patient_id, study, None, &[])?);
+                continue;
+            }
             let series = uids_of(&series, TAG_SERIES_INSTANCE_UID);
             out.extend(self.series(ctx, patient_id, study, &series, &[])?);
         }
@@ -1152,38 +1160,62 @@ impl DimseLocator<'_> {
         let mut out = Vec::new();
         let wanted: Vec<&str> = sop_instance_uids.iter().map(String::as_str).collect();
         for uid in series {
-            let results = self.find(
-                ctx,
-                QUERY_RETRIEVE_LEVEL_IMAGE,
-                patient_id,
-                vec![
-                    ui_element(TAG_STUDY_INSTANCE_UID, &[study]),
-                    ui_element(TAG_SERIES_INSTANCE_UID, &[uid]),
-                    ui_element(TAG_SOP_INSTANCE_UID, &wanted),
-                    ui_element(TAG_SOP_CLASS_UID, &[]),
-                ],
-            )?;
-            for result in &results {
-                let class = result.get_uid(TAG_SOP_CLASS_UID).unwrap_or_default();
-                let instance = result.get_uid(TAG_SOP_INSTANCE_UID).unwrap_or_default();
-                if !is_valid_uid(instance.as_bytes())
-                    || (!class.is_empty() && !is_valid_uid(class.as_bytes()))
+            out.extend(self.images(ctx, patient_id, study, Some(uid), &wanted)?);
+        }
+        Ok(out)
+    }
+    fn images(
+        &mut self,
+        ctx: &Ctx,
+        patient_id: &str,
+        study: &str,
+        series: Option<&str>,
+        wanted: &[&str],
+    ) -> Result<Vec<DimseLocatedInstance>> {
+        let mut out = Vec::new();
+        let keys = vec![
+            ui_element(TAG_STUDY_INSTANCE_UID, &[study]),
+            ui_element(TAG_SERIES_INSTANCE_UID, series.as_slice()),
+            ui_element(TAG_SOP_INSTANCE_UID, wanted),
+            ui_element(TAG_SOP_CLASS_UID, &[]),
+        ];
+        let results = self.find(ctx, QUERY_RETRIEVE_LEVEL_IMAGE, patient_id, keys.clone())?;
+        for result in &results {
+            let uid = match series {
+                Some(uid) => uid.to_owned(),
+                None if valid_retrieve_inventory_match(
+                    result,
+                    QUERY_RETRIEVE_LEVEL_IMAGE,
+                    &keys,
+                ) =>
                 {
+                    single_identifier_value(result, TAG_SERIES_INSTANCE_UID, "Series Instance UID")?
+                }
+                None => {
                     return Err(Error::new(
-                        "dicom dimse: upstream C-FIND response lacks a valid SOP Instance UID",
+                        "dicom dimse: inconsistent relational C-FIND inventory",
                     ));
                 }
-                out.push(DimseLocatedInstance {
-                    instance: RetrieveInstance {
-                        sop_class_uid: class,
-                        sop_instance_uid: instance,
-                        study_instance_uid: study.to_string(),
-                        series_instance_uid: uid.clone(),
-                        transfer_syntax_uid: String::new(),
-                    },
-                    patient_id: patient_id.to_string(),
-                });
+            };
+            let class = result.get_uid(TAG_SOP_CLASS_UID).unwrap_or_default();
+            let instance = result.get_uid(TAG_SOP_INSTANCE_UID).unwrap_or_default();
+            if !is_valid_uid(instance.as_bytes())
+                || (!class.is_empty() && !is_valid_uid(class.as_bytes()))
+            {
+                return Err(Error::new(
+                    "dicom dimse: upstream C-FIND response lacks a valid SOP Instance UID",
+                ));
             }
+            out.push(DimseLocatedInstance {
+                instance: RetrieveInstance {
+                    sop_class_uid: class,
+                    sop_instance_uid: instance,
+                    study_instance_uid: study.to_string(),
+                    series_instance_uid: uid,
+                    transfer_syntax_uid: String::new(),
+                },
+                patient_id: patient_id.to_string(),
+            });
         }
         Ok(out)
     }
@@ -1200,7 +1232,23 @@ impl DimseRetrieveSource {
         options.calling_ae_title = self.options.calling_ae_title.clone();
         options.contexts = contexts;
         options.role_selections = roles;
-        options.extended_negotiation = Vec::new();
+        let relational = options.contexts.len() == 1
+            && options.contexts[0].abstract_syntax_uid == STUDY_ROOT_FIND_SOP_CLASS_UID
+            && options.extended_negotiation.iter().any(|item| {
+                item.sop_class_uid == STUDY_ROOT_FIND_SOP_CLASS_UID
+                    && parse_c_find_extended_negotiation(&item.data)
+                        .is_ok_and(|p| p.relational_queries)
+            });
+        options.extended_negotiation.clear();
+        if relational {
+            options.extended_negotiation.push(
+                CFindExtendedNegotiation {
+                    relational_queries: true,
+                    ..Default::default()
+                }
+                .item(STUDY_ROOT_FIND_SOP_CLASS_UID),
+            );
+        }
         options.common_extended_negotiation = Vec::new();
         options.asynchronous_operations_window = None;
         ul::dial_context(ctx, self.options.address.trim(), options)

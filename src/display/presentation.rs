@@ -1,6 +1,6 @@
 use super::transform::Image;
 use super::voi::{clamp, nearest};
-use super::{DisplayError, Frame, FrameFault, Lut, VoiByteMapper};
+use super::{DisplayError, Frame, Lut, VoiByteMapper};
 use crate::fmath;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gray16Image {
@@ -34,12 +34,6 @@ impl VoiByteMapper {
     }
 }
 pub fn render_gray16(frame: &Frame<'_>) -> Result<Gray16Image, DisplayError> {
-    if frame.format.bits_allocated != 8 && frame.format.bits_allocated != 16 {
-        return Err(DisplayError::frame(
-            "BitsAllocated",
-            FrameFault::UnsupportedBitsAllocated,
-        ));
-    }
     let values = super::decode_modality(frame)?;
     let reader = frame.format.reader();
     let mapper = super::frame_voi_mapper(&frame.voi, &frame.modality, &reader);

@@ -113,3 +113,120 @@ fn each_frame_of_a_multi_frame_file_renders() {
     }
     assert!(render_frame(&f, 2).is_err(), "no third frame");
 }
+#[test]
+fn indexed_native_frames_match_full_extraction_including_packed_bits() {
+    use dicom_rust::pixel::extract::{extract_frame, extract_frames};
+    use dicom_rust::pixel::frame_reader::decode_file_frame;
+    for (bits, syntax, bytes) in [
+        (1, EXPLICIT_LE, vec![0x57, 0x36, 0x41, 0x03]),
+        (8, EXPLICIT_BE, (0..28).collect()),
+        (16, EXPLICIT_LE, (0..54).collect()),
+    ] {
+        let mut ds = image(3, 3, 1, 8, 8);
+        ds.put(text(0x0028, 0x0008, Vr::IS, "3"));
+        ds.put(us(0x0028, 0x0100, &[bits]));
+        ds.put(us(0x0028, 0x0101, &[bits]));
+        ds.put(us(0x0028, 0x0102, &[bits - 1]));
+        ds.put(raw(0x7FE0, 0x0010, Vr::OW, bytes));
+        let f = write_and_read(ds, syntax).1;
+        let all = extract_frames(&f).unwrap();
+        for index in [2, 0, 1] {
+            let single = extract_frame(&f, index).unwrap().unwrap();
+            assert_eq!(single, all[index as usize]);
+            let (_, data, _) = decode_file_frame(&f, index, None).unwrap();
+            assert_eq!(data, single.native_frame().unwrap().data);
+        }
+        for index in [-1, 3] {
+            assert!(decode_file_frame(&f, index, None).is_err());
+            assert!(extract_frame(&f, index).unwrap().is_none());
+        }
+    }
+}
+#[test]
+fn plane_conversion_and_window_match_scalar_samples() {
+    use dicom_rust::display::*;
+    let bytes: Vec<_> = (0..=u16::MAX).flat_map(u16::to_le_bytes).collect();
+    for (allocated, bits, high, signed, big_endian) in [
+        (8, 7, 7, true, false),
+        (8, 8, 7, false, false),
+        (16, 12, 14, true, true),
+        (16, 12, 11, false, false),
+        (16, 16, 15, true, false),
+        (16, 16, 15, false, true),
+        (32, 31, 31, true, true),
+    ] {
+        let reader = StoredSampleReader::new(allocated, bits, high, signed, big_endian).unwrap();
+        let n = bytes.len() / reader.width();
+        let mut frame = Frame {
+            pixels: &bytes,
+            rows: 256,
+            columns: (n / 256) as i64,
+            format: PixelFormat {
+                bits_allocated: allocated,
+                bits_stored: bits,
+                high_bit: high,
+                signed,
+                big_endian,
+            },
+            ..Frame::default()
+        };
+        let stored: Vec<_> = bytes
+            .chunks_exact(reader.width())
+            .map(|b| reader.value(b))
+            .collect();
+        if allocated == 16 {
+            let mut out = vec![0i16; n];
+            let result = decode_stored_into(&mut out, &frame);
+            let valid = stored
+                .iter()
+                .take_while(|&&v| i16::try_from(v).is_ok())
+                .count();
+            assert_eq!(result.is_ok(), valid == n);
+            assert!(
+                out[..valid]
+                    .iter()
+                    .zip(&stored)
+                    .all(|(&o, &s)| i64::from(o) == s)
+            );
+            assert!(out[valid..].iter().all(|&v| v == 0));
+        }
+        for (slope, intercept, function, width) in [
+            (1., -1024., VoiFunction::Linear, 400.),
+            (-1.137, 0.3, VoiFunction::LinearExact, 128.5),
+            (0., 2.5, VoiFunction::Linear, 1.),
+            (1., 0., VoiFunction::Sigmoid, 63.),
+        ] {
+            frame.modality = ModalityLut {
+                slope,
+                intercept,
+                lut: None,
+            };
+            frame.voi = VoiLut {
+                center: 40.,
+                width,
+                function,
+                ..Default::default()
+            };
+            let reference: Vec<_> = stored.iter().map(|&v| frame.modality.apply(v)).collect();
+            assert_eq!(decode_modality(&frame).unwrap(), reference);
+            let mut out = vec![0.; n + 1];
+            decode_modality_f32_into(&frame, &mut out).unwrap();
+            assert_eq!(out[n], 0.);
+            assert!(
+                out.iter()
+                    .zip(&reference)
+                    .all(|(&v, &r)| v.to_bits() == (r as f32).to_bits())
+            );
+            if allocated <= 16 {
+                let image = render_gray(&frame).unwrap();
+                assert!(
+                    image
+                        .pixels
+                        .iter()
+                        .zip(&reference)
+                        .all(|(&o, &r)| o == frame.voi.window_byte(r))
+                );
+            }
+        }
+    }
+}

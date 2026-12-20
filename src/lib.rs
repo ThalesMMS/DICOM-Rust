@@ -33,6 +33,7 @@ pub mod encapdoc;
 pub mod encapimage;
 #[cfg(feature = "render")]
 pub mod fitmap;
+pub mod fixed_font;
 #[doc(hidden)]
 pub mod fmath;
 pub mod gsps;
@@ -61,6 +62,7 @@ pub mod microscopy;
 pub mod mpps;
 #[cfg(feature = "render")]
 pub mod mrdiffusion;
+pub mod mrprotocol;
 pub mod multiframe;
 pub mod net;
 #[cfg(feature = "render")]
@@ -109,11 +111,13 @@ pub mod seriesderive;
 pub mod siemens;
 #[cfg(feature = "render")]
 pub mod spatialreg;
+pub mod spectralct;
 pub mod spectroscopy;
 #[cfg(feature = "codes")]
 pub mod sr;
 #[cfg(feature = "render")]
 pub mod surfaceseg;
+pub mod t1fit;
 #[doc(hidden)]
 pub mod textfmt;
 #[cfg(feature = "render")]

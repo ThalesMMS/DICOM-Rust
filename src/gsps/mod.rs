@@ -157,6 +157,8 @@ pub(crate) const TAG_LUT_DATA: Tag = t(0x0028, 0x3006);
 pub(crate) const TAG_PRESENTATION_LUT_SHAPE: Tag = t(0x2050, 0x0020);
 const TAG_GRAPHIC_ANNOTATION_SEQUENCE: Tag = t(0x0070, 0x0001);
 pub(crate) const TAG_GRAPHIC_LAYER: Tag = t(0x0070, 0x0002);
+const TAG_TRACKING_ID: Tag = t(0x0062, 0x0020);
+const TAG_TRACKING_UID: Tag = t(0x0062, 0x0021);
 pub(crate) const TAG_ANCHOR_POINT_ANNOTATION_UNITS: Tag = t(0x0070, 0x0004);
 const TAG_GRAPHIC_ANNOTATION_UNITS: Tag = t(0x0070, 0x0005);
 const TAG_TEXT_OBJECT_SEQUENCE: Tag = t(0x0070, 0x0008);
@@ -218,6 +220,8 @@ impl Point2D {
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GraphicAnnotation {
+    pub tracking_id: String,
+    pub tracking_uid: String,
     pub layer_name: String,
     pub group_index: i64,
     pub text: String,
@@ -238,6 +242,14 @@ pub struct GraphicAnnotation {
     pub(crate) malformed_compound_link: bool,
 }
 impl GraphicAnnotation {
+    fn append_tracking(&self, fields: &mut Vec<Element>) {
+        if !self.tracking_id.is_empty() {
+            fields.push(dio::str_elem(TAG_TRACKING_ID, Vr::UT, &self.tracking_id));
+        }
+        if !self.tracking_uid.is_empty() {
+            fields.push(dio::ui(TAG_TRACKING_UID, &self.tracking_uid));
+        }
+    }
     pub(crate) fn compound_graphic_id_present(&self) -> bool {
         self.has_compound_graphic_id || self.compound_graphic_id != 0
     }
@@ -1314,6 +1326,7 @@ fn graphic_annotation_sequence(items: &[GraphicAnnotation]) -> Element {
                     graphic_elements.push(dio::cs(TAG_GRAPHIC_FILLED, flip_value(item.filled)));
                 }
                 graphic_elements.extend(compound_link_elements(item));
+                item.append_tracking(&mut graphic_elements);
                 graphics.push(dio::data_set(graphic_elements));
             }
         }
@@ -1462,6 +1475,8 @@ fn read_text_objects(item: &Object, layer: &str) -> Vec<GraphicAnnotation> {
     for text_item in dio::sequence(item, TAG_TEXT_OBJECT_SEQUENCE) {
         let mut annotation = GraphicAnnotation {
             layer_name: layer.into(),
+            tracking_id: dio::clean_string(&text_item, TAG_TRACKING_ID),
+            tracking_uid: dio::clean_uid(&text_item, TAG_TRACKING_UID),
             text: dio::clean_string(&text_item, TAG_UNFORMATTED_TEXT_VALUE),
             anchor_units: normalized_annotation_units(&dio::clean_string(
                 &text_item,
@@ -1485,6 +1500,8 @@ fn read_graphic_objects(item: &Object, layer: &str) -> Vec<GraphicAnnotation> {
     for graphic_item in dio::sequence(item, TAG_GRAPHIC_OBJECT_SEQUENCE) {
         let mut annotation = GraphicAnnotation {
             layer_name: layer.into(),
+            tracking_id: dio::clean_string(&graphic_item, TAG_TRACKING_ID),
+            tracking_uid: dio::clean_uid(&graphic_item, TAG_TRACKING_UID),
             graphic_type: normalized_graphic_type_or_polyline(&dio::clean_string(
                 &graphic_item,
                 TAG_GRAPHIC_TYPE,

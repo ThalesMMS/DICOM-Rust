@@ -169,7 +169,13 @@ impl FrameEncoder {
                 ..EncoderCapabilities::default()
             },
             #[cfg(feature = "jpeg2000")]
-            FrameEncoder::Jpeg2000(e) => j2k_capabilities(e.capabilities()),
+            FrameEncoder::Jpeg2000(e) => {
+                let mut caps = j2k_capabilities(e.capabilities());
+                if caps.lossless {
+                    caps.output_planar_configurations = vec![0];
+                }
+                caps
+            }
             #[cfg(feature = "jpeg2000")]
             FrameEncoder::Jpeg2000Part2(e) => j2k_capabilities(e.capabilities()),
             #[cfg(feature = "jpeg-xl")]
@@ -179,6 +185,7 @@ impl FrameEncoder {
                 pixel_representations: vec![0, 1],
                 samples_per_pixel: vec![1, 3],
                 photometric_interpretations: strs(&["MONOCHROME1", "MONOCHROME2", "RGB"]),
+                output_planar_configurations: vec![0],
                 lossless: true,
                 supports_multi_frame: true,
                 backend: jpegxl::dicom::BACKEND.into(),
@@ -302,19 +309,7 @@ fn deflate_frame(frame: &[u8], m: &Metadata, level: i32) -> Result<Vec<u8>, ()> 
     if size <= 0 || frame.len() as i64 != size || frame.is_empty() {
         return Err(());
     }
-    let chunk = 256 << 10;
-    let ends: Vec<usize> = (1..)
-        .map(|i: usize| i.saturating_mul(chunk))
-        .take_while(|e| *e < frame.len())
-        .collect();
-    let mut out = crate::deflater::compress_chunks(frame, &ends, level).map_err(|_| ())?;
-    if out.len() % 2 != 0 {
-        out.push(0);
-    }
-    if out.len() as u64 > 0xFFFF_FFFE {
-        return Err(());
-    }
-    Ok(out)
+    crate::codec::deflated::encode(frame, level).map_err(|_| ())
 }
 #[cfg(any(
     feature = "jpeg",
@@ -714,7 +709,23 @@ pub(super) fn encode_frame(
     frame: &[u8],
 ) -> Result<Encoded, Error> {
     let started = std::time::Instant::now();
-    let encoded = r.encoder.encode(frame, m);
+    let encoded = if m.samples_per_pixel == 3
+        && m.planar_configuration_present
+        && m.planar_configuration == 1
+        && normalized_photometric(&m.photometric_interpretation) == "RGB"
+        && r.caps.lossless
+        && r.caps.output_planar_configurations == [0]
+    {
+        let interleaved = super::output::reorder_frame(frame, m, 0)?;
+        let mut layout = m.clone();
+        layout.planar_configuration = 0;
+        r.encoder.encode(&interleaved, &layout).map(|mut output| {
+            output.planar = Some(0);
+            output
+        })
+    } else {
+        r.encoder.encode(frame, m)
+    };
     if let Some(counter) = r.counter {
         counter.add(started);
     }
@@ -1200,7 +1211,7 @@ pub(crate) fn validate_uid_root(root: &str) -> Result<(), Error> {
     }
     Ok(())
 }
-pub(crate) fn new_uid(root: &str) -> Result<String, Error> {
+pub fn new_uid(root: &str) -> Result<String, Error> {
     validate_uid_root(root)?;
     if root.is_empty() {
         return Ok(crate::deid::uid::new_uid());

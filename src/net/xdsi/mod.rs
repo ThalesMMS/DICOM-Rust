@@ -17,7 +17,7 @@ pub use manifest::{Manifest, ManifestOptions, build_manifest, parse_manifest};
 pub use metadata::{Code, PublicationMetadata};
 pub use registry::{
     APPROVED, DocumentEntry, DocumentResult, FIND_DOCUMENTS, QueryResult, STATUS_FAILURE,
-    STATUS_PARTIAL, STATUS_SUCCESS,
+    STATUS_PARTIAL, STATUS_SUCCESS, manifest_query_xml,
 };
 use std::fmt;
 #[derive(Clone, Debug, PartialEq, Eq)]

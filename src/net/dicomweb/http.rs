@@ -279,6 +279,8 @@ pub struct ConnectionPool {
 }
 struct PoolState {
     idle: Vec<(String, Stream, Instant)>,
+    attempts: u64,
+    reused: u64,
     max_idle_per_host: usize,
     idle_timeout: Duration,
 }
@@ -302,6 +304,8 @@ impl ConnectionPool {
         ConnectionPool {
             inner: Arc::new(std::sync::Mutex::new(PoolState {
                 idle: Vec::new(),
+                attempts: 0,
+                reused: 0,
                 max_idle_per_host,
                 idle_timeout,
             })),
@@ -312,19 +316,28 @@ impl ConnectionPool {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    pub(crate) fn idle_connections(&self) -> usize {
-        self.state().idle.len()
+    pub fn idle_connections(&self) -> usize {
+        let mut state = self.state();
+        let timeout = state.idle_timeout;
+        state.idle.retain(|(_, _, since)| since.elapsed() < timeout);
+        state.idle.len()
+    }
+    pub fn request_counts(&self) -> (u64, u64) {
+        let state = self.state();
+        (state.attempts, state.reused)
     }
     pub fn close_idle_connections(&self) {
         self.state().idle.clear();
     }
     fn take(&self, key: &str) -> Option<Stream> {
         let mut state = self.state();
+        state.attempts = state.attempts.saturating_add(1);
         let timeout = state.idle_timeout;
         state.idle.retain(|(_, _, since)| since.elapsed() < timeout);
         while let Some(i) = state.idle.iter().rposition(|(k, _, _)| k == key) {
             let (_, stream, _) = state.idle.remove(i);
             if idle_stream_open(&stream) {
+                state.reused = state.reused.saturating_add(1);
                 return Some(stream);
             }
         }
@@ -607,7 +620,12 @@ impl ByteRead for Body {
             return (0, None);
         }
         match self.step(buf) {
-            Ok(n) => (n, None),
+            Ok(n) => {
+                if matches!(self.framing, Framing::Length(0)) && self.keep.is_some() {
+                    self.release();
+                }
+                (n, None)
+            }
             Err(e) => {
                 if matches!(e, ReadErr::Eof) && self.keep.is_some() {
                     self.release();
@@ -905,6 +923,13 @@ pub(crate) fn round_trip(
     request: &mut HttpRequest,
     ctx: &Ctx,
 ) -> Result<HttpResponse, TransportError> {
+    round_trip_body(request, ctx, None)
+}
+fn round_trip_body(
+    request: &mut HttpRequest,
+    ctx: &Ctx,
+    length: Option<u64>,
+) -> Result<HttpResponse, TransportError> {
     if let Some(e) = ctx_error(ctx) {
         return Err(transport(e));
     }
@@ -912,7 +937,7 @@ pub(crate) fn round_trip(
     if let Some(pool) = &pool
         && let Some(stream) = pool.take(&pool_key(request.url))
     {
-        match exchange(request, ctx, stream, Some(pool), true) {
+        match exchange(request, ctx, stream, Some(pool), true, length) {
             Ok(response) => return Ok(response),
             Err(Exchange::Failed(e)) => return Err(e),
             Err(Exchange::Stale) => {
@@ -923,7 +948,7 @@ pub(crate) fn round_trip(
         }
     }
     let stream = connect(request.url, request.https, request.identity, ctx)?;
-    match exchange(request, ctx, stream, pool.as_ref(), false) {
+    match exchange(request, ctx, stream, pool.as_ref(), false, length) {
         Ok(response) => Ok(response),
         Err(Exchange::Failed(e)) => Err(e),
         Err(Exchange::Stale) => Err(TransportError::Other),
@@ -935,6 +960,7 @@ fn exchange(
     mut stream: Stream,
     pool: Option<&ConnectionPool>,
     reused: bool,
+    length: Option<u64>,
 ) -> Result<HttpResponse, Exchange> {
     let mut head = format!(
         "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: dicom-rust\r\n",
@@ -957,7 +983,9 @@ fn exchange(
             crate::dicomjson::sizedparse::base64_encode(credentials.as_bytes())
         ));
     }
-    if request.body.is_some() {
+    if let Some(n) = length {
+        head.push_str(&format!("Content-Length: {n}\r\n"));
+    } else if request.body.is_some() {
         head.push_str("Transfer-Encoding: chunked\r\n");
     }
     if pool.is_none() {
@@ -976,7 +1004,12 @@ fn exchange(
         let mut chunk = vec![0u8; 32 << 10];
         loop {
             let (n, err) = body.read(&mut chunk);
-            if n > 0 {
+            if n > 0 && length.is_some() {
+                written = write_all(&mut stream, ctx, &chunk[..n]);
+                if written.is_err() {
+                    break;
+                }
+            } else if n > 0 {
                 let mut frame = format!("{n:x}\r\n").into_bytes();
                 frame.extend_from_slice(&chunk[..n]);
                 frame.extend_from_slice(b"\r\n");
@@ -988,7 +1021,9 @@ fn exchange(
             match err {
                 None => {}
                 Some(ReadErr::Eof) => {
-                    written = write_all(&mut stream, ctx, b"0\r\n\r\n");
+                    if length.is_none() {
+                        written = write_all(&mut stream, ctx, b"0\r\n\r\n");
+                    }
                     break;
                 }
                 Some(_) => {
@@ -1604,6 +1639,101 @@ pub fn http_get(
         url,
         headers: headers.to_vec(),
         body: None,
+        https: Some(&options.https),
+        identity: options.identity.as_ref(),
+    };
+    let response = round_trip(&mut request, ctx)?;
+    Ok(GetResponse {
+        status_code: response.status_code,
+        status: response.status,
+        header: response.header,
+        content_length: response.content_length,
+        body: ResponseBody(response.body),
+    })
+}
+pub fn http_post_reader(
+    ctx: &Ctx,
+    url: &Url,
+    headers: &[(String, String)],
+    options: &GetOptions,
+    input: impl Read,
+    length: u64,
+) -> Result<GetResponse, GetError> {
+    struct Fixed<R> {
+        source: R,
+        remaining: u64,
+    }
+    impl<R: Read> ByteRead for Fixed<R> {
+        fn read(&mut self, buf: &mut [u8]) -> (usize, Option<ReadErr>) {
+            if self.remaining == 0 {
+                return (0, Some(ReadErr::Eof));
+            }
+            let amount = self.remaining.min(buf.len() as u64) as usize;
+            match self.source.read(&mut buf[..amount]) {
+                Ok(0) | Err(_) => (0, Some(ReadErr::UnexpectedEof)),
+                Ok(n) => {
+                    self.remaining -= n as u64;
+                    (n, None)
+                }
+            }
+        }
+    }
+    if url.user.is_some()
+        || headers.iter().any(|(key, value)| {
+            key.is_empty()
+                || !key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+                || matches!(
+                    key.to_ascii_lowercase().as_str(),
+                    "host"
+                        | "content-length"
+                        | "transfer-encoding"
+                        | "connection"
+                        | "expect"
+                        | "upgrade"
+                        | "trailer"
+                        | "te"
+                )
+                || value.chars().any(char::is_control)
+        })
+    {
+        return Err(GetError::Other);
+    }
+    let mut body = Fixed {
+        source: input,
+        remaining: length,
+    };
+    let mut request = HttpRequest {
+        method: "POST",
+        url,
+        headers: headers.to_vec(),
+        body: Some(&mut body),
+        https: Some(&options.https),
+        identity: options.identity.as_ref(),
+    };
+    let response = round_trip_body(&mut request, ctx, Some(length))?;
+    Ok(GetResponse {
+        status_code: response.status_code,
+        status: response.status,
+        header: response.header,
+        content_length: response.content_length,
+        body: ResponseBody(response.body),
+    })
+}
+pub fn http_post_bytes(
+    ctx: &Ctx,
+    url: &Url,
+    headers: &[(String, String)],
+    options: &GetOptions,
+    data: &[u8],
+) -> Result<GetResponse, GetError> {
+    let mut body = SliceReader::new(data);
+    let mut request = HttpRequest {
+        method: "POST",
+        url,
+        headers: headers.to_vec(),
+        body: Some(&mut body),
         https: Some(&options.https),
         identity: options.identity.as_ref(),
     };

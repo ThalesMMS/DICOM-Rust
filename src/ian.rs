@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod strict;
 use crate::net::dimse::{
     self, AssociationScpOptions, NormalizedClient, NormalizedOperationOptions, NormalizedRequest,
     NormalizedResponse, NormalizedScpOptions, NormalizedScpResult, NormalizedStatusFields,
@@ -11,6 +12,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::{Arc, Mutex};
+pub use strict::validate_strict;
 pub const SOP_CLASS_UID: &str = "1.2.840.10008.5.1.4.33";
 pub const MODALITY_PERFORMED_PROCEDURE_STEP_SOP_CLASS_UID: &str = "1.2.840.10008.3.1.2.3.3";
 pub const AVAILABILITY_ONLINE: &str = "ONLINE";

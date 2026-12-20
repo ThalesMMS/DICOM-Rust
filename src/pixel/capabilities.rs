@@ -224,6 +224,7 @@ pub fn transfer_syntax_capability(uid: &str) -> Option<SyntaxCapability> {
     let syntax = transfer::default_registry().get(transfer::normalize_uid(uid))?;
     Some(capability(&syntax, &builtin_encoders()))
 }
+pub const CODEC_PACKAGE_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn codec_features_built() -> Vec<&'static str> {
     let mut out = Vec::new();
     if cfg!(feature = "jpeg") {

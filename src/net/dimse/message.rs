@@ -6,6 +6,20 @@ use super::pdata::*;
 use crate::net::telemetry::{CommandObservation, Direction};
 use crate::net::ul::{self, AcceptedContext, Association, Ctx, Pdu};
 use crate::object::{self, Element, Object, ReadFileOptions, Syntax};
+pub fn send_checked_command_set(
+    ctx: Option<&Ctx>,
+    assoc: &Association,
+    pc_id: u8,
+    elements: &[Element],
+) -> Result<()> {
+    if !assoc.accepted_contexts.iter().any(|pc| pc.id == pc_id) {
+        return Err(Error::classified(
+            Kind::PresentationContextMismatch,
+            format!("unaccepted presentation context {pc_id}"),
+        ));
+    }
+    send_command_set(ctx, assoc, pc_id, elements)
+}
 pub(crate) fn observe_command(
     assoc: &Association,
     direction: Direction,
@@ -157,6 +171,13 @@ pub(crate) fn receive_storage_command_or_release(
     ctx: Option<&Ctx>,
     assoc: &Association,
 ) -> Result<Option<(u8, Object)>> {
+    receive_observed_command(ctx, assoc, &mut |_| {})
+}
+pub(crate) fn receive_observed_command(
+    ctx: Option<&Ctx>,
+    assoc: &Association,
+    observe: &mut dyn FnMut(super::AssociationPhase),
+) -> Result<Option<(u8, Object)>> {
     assemble_command(
         ctx.cloned(),
         assoc,
@@ -164,15 +185,20 @@ pub(crate) fn receive_storage_command_or_release(
         |c| {
             let values = assoc.take_pdata_carryover(c)?;
             if !values.is_empty() {
+                observe(super::AssociationPhase::ReadingCommand);
                 return Ok(Some(values));
             }
             let pdu = assoc.receive(c)?;
             match pdu {
                 Pdu::ReleaseRq => {
+                    observe(super::AssociationPhase::Releasing);
                     assoc.write_pdu(&Pdu::ReleaseRp)?;
                     Ok(None)
                 }
-                Pdu::PData(p) => Ok(Some(p.values)),
+                Pdu::PData(p) => {
+                    observe(super::AssociationPhase::ReadingCommand);
+                    Ok(Some(p.values))
+                }
                 other => Err(ul::unexpected_pdu_error(
                     &other,
                     "waiting for P-DATA-TF or A-RELEASE-RQ",
@@ -360,7 +386,7 @@ pub fn receive_data_set(
 ) -> Result<Object> {
     receive_data_set_limits(ctx, assoc, pc_id, syntax, 0, 0, 0).map(|(o, _)| o)
 }
-pub(crate) fn receive_identifier_data_set(
+pub fn receive_identifier_data_set(
     ctx: Option<&Ctx>,
     assoc: &Association,
     pc_id: u8,

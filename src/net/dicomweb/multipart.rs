@@ -241,6 +241,10 @@ impl<'a> MultipartReader<'a> {
             part: PartState::default(),
         }
     }
+    pub fn next_part_content_type(&mut self) -> Result<String, ReadErr> {
+        self.next_part()
+            .map(|header| header.get("Content-Type").to_owned())
+    }
     pub(crate) fn next_part(&mut self) -> Result<Header, ReadErr> {
         if self.phase == Phase::Preamble {
             self.read_first_delimiter()?;

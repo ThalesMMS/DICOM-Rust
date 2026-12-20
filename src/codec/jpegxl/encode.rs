@@ -8,6 +8,9 @@ use super::modular::{
 };
 use super::{Error, ErrorKind, Image, LosslessOptions, MAX_IMAGE_PIXELS, limit};
 pub(crate) fn write_size_header(w: &mut BitWriter, width: usize, height: usize) {
+    write_dimensions(w, width, height, false);
+}
+pub(super) fn write_dimensions(w: &mut BitWriter, width: usize, height: usize, compact: bool) {
     w.bool(false);
     w.u32(
         height as u32,
@@ -16,6 +19,10 @@ pub(crate) fn write_size_header(w: &mut BitWriter, width: usize, height: usize) 
         bits_off(18, 1),
         bits_off(30, 1),
     );
+    if compact && width == height {
+        w.write(3, 1);
+        return;
+    }
     w.write(3, 0);
     w.u32(
         width as u32,
@@ -199,13 +206,16 @@ pub(crate) fn flatten_tree(root: &TNode) -> (MaTree, Vec<&TNode>) {
     }
     (t, order)
 }
-pub(crate) fn write_tree(w: &mut BitWriter, order: &[&TNode]) {
+pub(crate) fn write_tree(w: &mut BitWriter, order: &[&TNode]) -> Result<(), Error> {
     let mut ts = TokenStream::default();
     for n in order {
         if n.prop < 0 {
             ts.add(1, 0);
             ts.add(2, u32::from(n.pred));
-            ts.add(3, pack_signed(n.offset as i32));
+            ts.add(
+                3,
+                pack_signed(i32::try_from(n.offset).map_err(|_| super::corrupt("tree offset"))?),
+            );
             ts.add(4, 0);
             ts.add(5, 0);
             continue;
@@ -214,8 +224,8 @@ pub(crate) fn write_tree(w: &mut BitWriter, order: &[&TNode]) {
         ts.add(0, pack_signed(n.split));
     }
     let enc = EntropyEncoder::build(6, &[&ts]);
-    enc.write_header(w);
-    enc.write_stream(w, &ts.tokens);
+    enc.write_header(w)?;
+    enc.write_stream(w, &ts.tokens)
 }
 struct ModularStream {
     tokens: TokenStream,
@@ -314,6 +324,13 @@ fn forward_ycocg(r: &mut [i32], g: &mut [i32], b: &mut [i32]) {
     }
 }
 pub fn encode_lossless(img: &Image, opts: LosslessOptions) -> Result<Vec<u8>, Error> {
+    encode_modular_image(img, opts, false)
+}
+pub(super) fn encode_modular_image(
+    img: &Image,
+    opts: LosslessOptions,
+    compact: bool,
+) -> Result<Vec<u8>, Error> {
     let mut bits = opts.bits_per_sample;
     if bits == 0 {
         bits = img.bits_per_sample;
@@ -441,13 +458,13 @@ pub fn encode_lossless(img: &Image, opts: LosslessOptions) -> Result<Vec<u8>, Er
     let mut lf = BitWriter::default();
     lf.bool(true);
     lf.bool(true);
-    write_tree(&mut lf, &order);
-    enc.write_header(&mut lf);
+    write_tree(&mut lf, &order)?;
+    enc.write_header(&mut lf)?;
     write_group_header(&mut lf, true, &transforms);
-    enc.write_stream(&mut lf, &global.tokens.tokens);
+    enc.write_stream(&mut lf, &global.tokens.tokens)?;
     let mut cs = BitWriter::default();
     cs.write(16, 0x0AFF);
-    write_size_header(&mut cs, img.width, img.height);
+    write_dimensions(&mut cs, img.width, img.height, compact);
     write_image_metadata(&mut cs, bits, img.channels == 1);
     cs.zero_pad();
     write_frame_header(&mut cs, fs);
@@ -458,7 +475,7 @@ pub fn encode_lossless(img: &Image, opts: LosslessOptions) -> Result<Vec<u8>, Er
         for g in &groups {
             let mut gw = BitWriter::default();
             write_group_header(&mut gw, true, &[]);
-            enc.write_stream(&mut gw, &g.tokens.tokens);
+            enc.write_stream(&mut gw, &g.tokens.tokens)?;
             sections.push(gw.into_bytes());
         }
     }

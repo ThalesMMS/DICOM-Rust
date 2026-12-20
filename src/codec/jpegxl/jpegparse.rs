@@ -169,6 +169,7 @@ pub(crate) fn parse_jpeg(b: &[u8]) -> Result<ParsedJpeg, Error> {
     let mut sof_marker = 0u8;
     let mut pos = 2;
     let mut slot_table: HashMap<u32, usize> = HashMap::new();
+    let mut selectors = Vec::new();
     let mut dc_dec: [HuffDecoder; 4] = Default::default();
     let mut ac_dec: [HuffDecoder; 4] = Default::default();
     let mut saw_sof = false;
@@ -250,8 +251,8 @@ pub(crate) fn parse_jpeg(b: &[u8]) -> Result<ParsedJpeg, Error> {
                             *slot = v;
                         }
                     }
-                    if slot_table.contains_key(&tq) {
-                        return Err(not_reversible("redefined quantization table"));
+                    if j.quant.len() == 3 {
+                        return Err(not_reversible("more than three quantization tables"));
                     }
                     slot_table.insert(tq, j.quant.len());
                     j.quant.push(q);
@@ -365,7 +366,7 @@ pub(crate) fn parse_jpeg(b: &[u8]) -> Result<ParsedJpeg, Error> {
                 }
                 let (mut max_h, mut max_v) = (1, 1);
                 for &[id, hv, tq] in entries {
-                    let mut comp = JpegComponent {
+                    let comp = JpegComponent {
                         id: u32::from(id),
                         h_samp: usize::from(hv >> 4),
                         v_samp: usize::from(hv & 15),
@@ -374,10 +375,7 @@ pub(crate) fn parse_jpeg(b: &[u8]) -> Result<ParsedJpeg, Error> {
                     if !(1..=2).contains(&comp.h_samp) || !(1..=2).contains(&comp.v_samp) {
                         return Err(not_reversible("sampling factors"));
                     }
-                    let Some(&qi) = slot_table.get(&u32::from(tq)) else {
-                        return Err(not_reversible("component quantization table undefined"));
-                    };
-                    comp.quant_idx = qi as u32;
+                    selectors.push(Some(u32::from(tq)));
                     max_h = max_h.max(comp.h_samp);
                     max_v = max_v.max(comp.v_samp);
                     j.components.push(comp);
@@ -431,6 +429,15 @@ pub(crate) fn parse_jpeg(b: &[u8]) -> Result<ParsedJpeg, Error> {
                     let Some(idx) = j.components.iter().rposition(|c| c.id == id) else {
                         return Err(not_reversible("scan component"));
                     };
+                    if let Some(tq) = selectors.get_mut(idx).and_then(Option::take) {
+                        let Some(&qi) = slot_table.get(&tq) else {
+                            return Err(not_reversible("component quantization table undefined"));
+                        };
+                        let Some(comp) = j.components.get_mut(idx) else {
+                            return Err(not_reversible("scan component"));
+                        };
+                        comp.quant_idx = qi as u32;
+                    }
                     *slot = JpegScanComponent {
                         comp_idx: idx as u32,
                         dc_tbl: u32::from(t >> 4),
@@ -473,8 +480,8 @@ pub(crate) fn parse_jpeg(b: &[u8]) -> Result<ParsedJpeg, Error> {
     if !saw_sof || j.scans.is_empty() {
         return Err(not_reversible("no image data"));
     }
-    if j.quant.len() > 3 {
-        return Err(not_reversible("more than three quantization tables"));
+    if selectors.iter().any(Option::is_some) {
+        return Err(not_reversible("incomplete component scans"));
     }
     if pad_bits.contains(&0) {
         j.has_zero_padding = true;

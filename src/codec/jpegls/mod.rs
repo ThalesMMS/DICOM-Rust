@@ -8,10 +8,11 @@ mod encoder;
 mod framing;
 mod loco;
 pub use crate::codec::common::{DecodedFrames, Metadata};
-use crate::textfmt;
-use decoder::FrameHeader;
 pub use encoder::{Encoder, EncoderCapabilities, EncoderOptions, InterleaveMode};
 use std::fmt;
+pub mod interval;
+use crate::textfmt;
+use decoder::FrameHeader;
 pub const UID: &str = "1.2.840.10008.1.2.4.80";
 pub const UID_NEAR_LOSSLESS: &str = "1.2.840.10008.1.2.4.81";
 const MAX_FRAME_BYTES: u64 = 512 << 20;
@@ -283,11 +284,11 @@ impl Codec {
         decoder::decode_native_scan(
             entropy,
             &header,
-            &header.preset,
             &mut output,
             region,
             0,
             bytes_per_sample,
+            || true,
         )?;
         Ok(DecodedFrames {
             rows: region.height() as usize,
@@ -403,11 +404,11 @@ impl Codec {
             decoder::decode_native_scan(
                 scan.entropy,
                 &header,
-                &header.preset,
                 &mut native,
                 whole,
                 component,
                 bytes_per_sample,
+                || true,
             )?;
         }
         if header.hp_transform != 0 {

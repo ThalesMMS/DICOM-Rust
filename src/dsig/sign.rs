@@ -114,10 +114,30 @@ impl SigningKey {
             }
             SigningKey::P521(key) => {
                 let sig: p521::ecdsa::Signature =
-                    key.sign_prehash(&padded(66)).map_err(|e| e.to_string())?;
+                    key.sign_prehash(mac).map_err(|e| e.to_string())?;
                 Ok(sig.to_der().as_bytes().to_vec())
             }
         }
+    }
+}
+#[test]
+fn p521_signatures_verify_against_the_original_digest() {
+    use p521::ecdsa::{Signature, VerifyingKey, signature::hazmat::PrehashVerifier};
+    let key = p521::ecdsa::SigningKey::from_slice(&[1; 66]).unwrap();
+    let public = VerifyingKey::from(&key);
+    let signer = SigningKey::P521(Box::new(key));
+    for algorithm in [
+        MacAlgorithm::Md5,
+        MacAlgorithm::Sha1,
+        MacAlgorithm::Ripemd160,
+        MacAlgorithm::Sha256,
+        MacAlgorithm::Sha384,
+        MacAlgorithm::Sha512,
+    ] {
+        let digest = algorithm.digest(b"synthetic DICOM signature test");
+        let der = signer.sign(&digest, algorithm).unwrap();
+        let signature = Signature::from_der(&der).unwrap();
+        public.verify_prehash(&digest, &signature).unwrap();
     }
 }
 pub struct SignOptions {

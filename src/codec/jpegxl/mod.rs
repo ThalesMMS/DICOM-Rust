@@ -5,6 +5,7 @@
 mod bitio;
 pub mod brotli;
 mod brotli_tables;
+pub mod checked;
 mod codestream;
 mod container;
 pub mod dicom;
@@ -19,6 +20,8 @@ mod lossy;
 mod modular;
 mod recompress;
 mod reconstruct;
+#[cfg(test)]
+mod reference;
 mod render;
 mod transforms;
 mod vardct;

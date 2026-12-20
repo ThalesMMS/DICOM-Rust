@@ -98,7 +98,79 @@ fn system_now() -> ZonedTime {
     )
 }
 pub fn write(doc: &Document) -> Result<File, Error> {
+    write_volume(doc, None)
+}
+pub fn write_synthetic_mr(doc: &Document, b: f64) -> Result<File, Error> {
+    if doc.quantity.value != "SYNTH_DWI"
+        || doc.modality != "MR"
+        || !b.is_finite()
+        || b < 0.
+        || doc
+            .frames
+            .iter()
+            .any(|f| f.sources.is_empty() || f.values.iter().any(|&v| v.is_infinite() || v < 0.))
+    {
+        return Err(Error::wrap(
+            Kind::InvalidObject,
+            "expected referenced nonnegative synthetic MR signals and b-value".to_string(),
+        ));
+    }
+    write_volume(doc, Some(b))
+}
+fn signal_slope(maximum: f32, padding: bool) -> f64 {
+    if !maximum.is_finite() || maximum <= 0. {
+        return 1.;
+    }
+    let limit = if padding { 65534. } else { 65535. };
+    let peak = f64::from(maximum);
+    let mut slope = 1.;
+    if peak < 100. {
+        for candidate in [0.1, 0.01, 0.001, 0.0001] {
+            if peak <= limit * candidate {
+                slope = candidate;
+            }
+        }
+    }
+    while peak > limit * slope {
+        slope *= 10.;
+    }
+    slope
+}
+fn stored_signal(signal: f32, slope: f64) -> u16 {
+    if signal.is_finite() {
+        (f64::from(signal) / slope).round() as u16
+    } else {
+        0
+    }
+}
+fn mr_attributes() -> Vec<Element> {
+    vec![
+        dio::cs(Tag::new(0x0008, 0x9205), "MONOCHROME"),
+        dio::cs(Tag::new(0x0008, 0x9206), "VOLUME"),
+        dio::cs(Tag::new(0x0008, 0x9207), "NONE"),
+        dio::cs(Tag::new(0x0008, 0x9208), "MAGNITUDE"),
+        dio::cs(Tag::new(0x0008, 0x9209), "DIFFUSION"),
+    ]
+}
+fn write_volume(doc: &Document, diffusion: Option<f64>) -> Result<File, Error> {
+    let mr = diffusion.is_some();
+    let class = if mr {
+        "1.2.840.10008.5.1.4.1.1.4.1"
+    } else {
+        PARAMETRIC_MAP_STORAGE
+    };
     doc.validate()?;
+    let (maximum, padding) = if mr {
+        doc.frames
+            .iter()
+            .flat_map(|frame| &frame.values)
+            .fold((0_f32, false), |(peak, missing), &v| {
+                (peak.max(v), missing || v.is_nan())
+            })
+    } else {
+        (0., false)
+    };
+    let slope = signal_slope(maximum, padding);
     let identification = doc
         .identification
         .elements(DEFAULT_CONTENT_LABEL)
@@ -116,7 +188,11 @@ pub fn write(doc: &Document) -> Result<File, Error> {
         }
     }
     let modality = or_default(&doc.modality, "MR");
-    let contrast = or_default(&doc.derived_pixel_contrast, "QUANTITY");
+    let contrast = if mr {
+        "DIFFUSION"
+    } else {
+        or_default(&doc.derived_pixel_contrast, "QUANTITY")
+    };
     let qualification = or_default(&doc.content_qualification, "RESEARCH");
     let image_type: Vec<String> = ["DERIVED", "PRIMARY", "VOLUME", contrast]
         .iter()
@@ -128,7 +204,7 @@ pub fn write(doc: &Document) -> Result<File, Error> {
     );
     let first = doc.frames[0].geometry;
     let mut elements = vec![
-        dio::ui(dio::TAG_SOP_CLASS_UID, PARAMETRIC_MAP_STORAGE),
+        dio::ui(dio::TAG_SOP_CLASS_UID, class),
         dio::ui(dio::TAG_SOP_INSTANCE_UID, &doc.sop_instance_uid),
         dio::ui(dio::TAG_STUDY_INSTANCE_UID, &doc.study_instance_uid),
         dio::ui(dio::TAG_SERIES_INSTANCE_UID, &doc.series_instance_uid),
@@ -147,7 +223,7 @@ pub fn write(doc: &Document) -> Result<File, Error> {
         dio::is(dio::TAG_NUMBER_OF_FRAMES, &[doc.frames.len() as i64]),
         dio::us(dio::TAG_SAMPLES_PER_PIXEL, &[1]),
         dio::cs(dio::TAG_PHOTOMETRIC_INTERPRETATION, "MONOCHROME2"),
-        dio::us(dio::TAG_BITS_ALLOCATED, &[32]),
+        dio::us(dio::TAG_BITS_ALLOCATED, &[if mr { 16 } else { 32 }]),
         dio::seq(TAG_ACQUISITION_CONTEXT_SEQ, Vec::new()),
         dio::seq(
             TAG_DIMENSION_ORGANIZATION_SEQ,
@@ -163,52 +239,86 @@ pub fn write(doc: &Document) -> Result<File, Error> {
         ),
         dio::seq(
             TAG_SHARED_FUNCTIONAL_GROUPS,
-            vec![dio::data_set(vec![
-                dio::seq(
-                    TAG_PIXEL_MEASURES_SEQ,
-                    vec![dio::data_set(pixel_measures(doc))],
-                ),
-                dio::seq(
-                    TAG_PLANE_ORIENTATION_SEQ,
-                    vec![dio::data_set(vec![dio::ds(
-                        TAG_IMAGE_ORIENTATION_PATIENT,
-                        &[
-                            first.row_dir.x,
-                            first.row_dir.y,
-                            first.row_dir.z,
-                            first.col_dir.x,
-                            first.col_dir.y,
-                            first.col_dir.z,
-                        ],
-                    )])],
-                ),
-                dio::seq(TAG_REAL_WORLD_VALUE_MAPPING_SEQ, vec![doc.mapping_item()]),
-                dio::seq(
-                    TAG_PARAMETRIC_MAP_FRAME_TYPE,
-                    vec![dio::data_set(vec![dio::strings(
-                        TAG_FRAME_TYPE,
-                        Vr::CS,
-                        &image_type,
-                    )])],
-                ),
-                dio::seq(
-                    TAG_FRAME_ANATOMY_SEQ,
-                    vec![dio::data_set(vec![
-                        dio::cs(TAG_FRAME_LATERALITY, "U"),
+            vec![dio::data_set({
+                let mut groups = vec![
+                    dio::seq(
+                        TAG_PIXEL_MEASURES_SEQ,
+                        vec![dio::data_set(pixel_measures(doc))],
+                    ),
+                    dio::seq(
+                        TAG_PLANE_ORIENTATION_SEQ,
+                        vec![dio::data_set(vec![dio::ds(
+                            TAG_IMAGE_ORIENTATION_PATIENT,
+                            &[
+                                first.row_dir.x,
+                                first.row_dir.y,
+                                first.row_dir.z,
+                                first.col_dir.x,
+                                first.col_dir.y,
+                                first.col_dir.z,
+                            ],
+                        )])],
+                    ),
+                    dio::seq(
+                        Tag::new(0x0028, 0x9145),
+                        vec![dio::data_set(vec![
+                            dio::ds(Tag::new(0x0028, 0x1052), &[0.]),
+                            dio::ds(Tag::new(0x0028, 0x1053), &[slope]),
+                            dio::lo(Tag::new(0x0028, 0x1054), "US"),
+                        ])],
+                    ),
+                    {
+                        let mut attrs = vec![dio::strings(TAG_FRAME_TYPE, Vr::CS, &image_type)];
+                        if mr {
+                            attrs.extend(mr_attributes());
+                        }
                         dio::seq(
-                            TAG_ANATOMIC_REGION_SEQ,
-                            vec![code_item(&Code::new("38266002", "SCT", "Entire body"))],
-                        ),
-                    ])],
-                ),
-            ])],
+                            if mr {
+                                Tag::new(0x0018, 0x9226)
+                            } else {
+                                TAG_PARAMETRIC_MAP_FRAME_TYPE
+                            },
+                            vec![dio::data_set(attrs)],
+                        )
+                    },
+                    dio::seq(
+                        TAG_FRAME_ANATOMY_SEQ,
+                        vec![dio::data_set(vec![
+                            dio::cs(TAG_FRAME_LATERALITY, "U"),
+                            dio::seq(
+                                TAG_ANATOMIC_REGION_SEQ,
+                                vec![code_item(&Code::new("38266002", "SCT", "Entire body"))],
+                            ),
+                        ])],
+                    ),
+                ];
+                if !mr {
+                    groups.push(dio::seq(
+                        TAG_REAL_WORLD_VALUE_MAPPING_SEQ,
+                        vec![doc.mapping_item()],
+                    ));
+                }
+                groups
+            })],
         ),
     ];
     let description = trim_unicode_space(&doc.series_description);
     if !description.is_empty() {
         elements.push(dio::lo(TAG_SERIES_DESCRIPTION, description));
     }
-    elements.extend(identification);
+    if mr {
+        elements.extend(mr_attributes());
+        elements.extend([
+            dio::us(Tag::new(0x0028, 0x0101), &[16]),
+            dio::us(Tag::new(0x0028, 0x0102), &[15]),
+            dio::us(Tag::new(0x0028, 0x0103), &[0]),
+        ]);
+        if padding || stored_signal(maximum, slope) < u16::MAX {
+            elements.push(dio::us(Tag::new(0x0028, 0x0120), &[65535]));
+        }
+    } else {
+        elements.extend(identification);
+    }
     let mut per_frame = Vec::with_capacity(doc.frames.len());
     let mut pixels = Vec::with_capacity(doc.frames.len() * (doc.rows * doc.columns) as usize * 4);
     let mut references: Vec<&Reference> = Vec::new();
@@ -258,9 +368,30 @@ pub fn write(doc: &Document) -> Result<File, Error> {
                 .map_err(|e| Error::wrap(Kind::InvalidObject, format!("frame {}: {e}", i + 1)))?;
             items.push(dio::seq(TAG_DERIVATION_IMAGE_SEQ, vec![item]));
         }
+        if let Some(b) = diffusion {
+            items.push(dio::seq(
+                Tag::new(0x0018, 0x9117),
+                vec![dio::data_set(vec![
+                    dio::fd(Tag::new(0x0018, 0x9087), &[b]),
+                    dio::cs(
+                        Tag::new(0x0018, 0x9075),
+                        if b == 0. { "NONE" } else { "ISOTROPIC" },
+                    ),
+                ])],
+            ));
+        }
         per_frame.push(dio::data_set(items));
         for v in &frame.values {
-            pixels.extend_from_slice(&v.to_bits().to_le_bytes());
+            if mr {
+                let stored = if v.is_nan() {
+                    u16::MAX
+                } else {
+                    stored_signal(*v, slope)
+                };
+                pixels.extend_from_slice(&stored.to_le_bytes());
+            } else {
+                pixels.extend_from_slice(&v.to_bits().to_le_bytes());
+            }
         }
     }
     elements.push(dio::seq(TAG_PER_FRAME_FUNCTIONAL_GROUPS, per_frame));
@@ -285,12 +416,16 @@ pub fn write(doc: &Document) -> Result<File, Error> {
             ])],
         ));
     }
-    elements.push(dio::raw(TAG_FLOAT_PIXEL_DATA, Vr::OF, pixels));
+    elements.push(if mr {
+        dio::raw(Tag::new(0x7fe0, 0x0010), Vr::OW, pixels)
+    } else {
+        dio::raw(TAG_FLOAT_PIXEL_DATA, Vr::OF, pixels)
+    });
     let mut dataset = dio::object(elements);
     doc.common
         .apply(&mut dataset, inherit_modules::ALL)
         .map_err(Error::other)?;
-    dio::file(PARAMETRIC_MAP_STORAGE, &doc.sop_instance_uid, Some(dataset)).map_err(Error::other)
+    dio::file(class, &doc.sop_instance_uid, Some(dataset)).map_err(Error::other)
 }
 impl Document {
     fn validate(&self) -> Result<(), Error> {
@@ -483,4 +618,19 @@ fn pointer_element(tag: Tag, value: Tag) -> Element {
     raw.extend_from_slice(&value.group.to_le_bytes());
     raw.extend_from_slice(&value.element.to_le_bytes());
     dio::raw(tag, Vr::AT, raw)
+}
+#[cfg(test)]
+mod tests {
+    use super::{signal_slope, stored_signal};
+    #[test]
+    fn ordinary_synthetic_signals_round_and_saturate() {
+        for max in [100., 2500., 65535., 0., f32::NAN] {
+            assert_eq!(signal_slope(max, false), 1.);
+        }
+        let values = [0., 0.4, 0.5, 159.6, 70000., -3., f32::NAN, f32::INFINITY];
+        assert_eq!(
+            values.map(|v| stored_signal(v, 1.)),
+            [0, 0, 1, 160, 65535, 0, 0, 0]
+        );
+    }
 }

@@ -101,6 +101,8 @@ struct Decoder<'a> {
     n_comp: usize,
     baseline: bool,
     progressive: bool,
+    checked: bool,
+    scanned: [bool; 4],
     jfif: bool,
     adobe_valid: bool,
     adobe_transform: u8,
@@ -112,8 +114,9 @@ struct Decoder<'a> {
     tmp: [u8; 2 * BLOCK_SIZE],
 }
 type Result<T> = std::result::Result<T, Error>;
-pub(crate) fn decode(stream: &[u8]) -> Result<Image> {
+pub(crate) fn decode(stream: &[u8], checked: bool) -> Result<Image> {
     let mut d = Decoder::new(stream);
+    d.checked = checked;
     d.decode(false)
         .and_then(|img| img.ok_or(Error::Format("missing SOF marker")))
 }
@@ -144,6 +147,8 @@ impl<'a> Decoder<'a> {
             n_comp: 0,
             baseline: false,
             progressive: false,
+            checked: false,
+            scanned: [false; 4],
             jfif: false,
             adobe_valid: false,
             adobe_transform: 0,
@@ -693,6 +698,8 @@ impl<'a> Decoder<'a> {
         }
         if self.progressive {
             self.reconstruct_progressive_image()?;
+        } else if self.checked && !self.scanned.iter().take(self.n_comp).all(|&seen| seen) {
+            return Err(Error::Format("missing sequential component"));
         }
         if let Some(img) = self.img1.take() {
             return Ok(Some(Image::Gray(img)));
@@ -920,6 +927,15 @@ impl<'a> Decoder<'a> {
             }
             if ah != 0 && ah != al + 1 {
                 return Err(Error::Format("bad successive approximation values"));
+            }
+        } else if self.checked {
+            if self.tmp[n as usize - 3..n as usize] != [0, 63, 0] {
+                return Err(Error::Format("invalid sequential scan parameters"));
+            }
+            for component in &scan[..n_comp] {
+                if std::mem::replace(&mut self.scanned[component.comp_index], true) {
+                    return Err(Error::Format("duplicate sequential component"));
+                }
             }
         }
         let (h0, v0) = (self.comp[0].h, self.comp[0].v);

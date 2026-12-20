@@ -176,6 +176,7 @@ pub fn read(dataset: Option<&Object>, frame_index: i64) -> Result<Frame, Error> 
     ];
     for reader in readers {
         if let Some(mut frame) = reader(dataset, frame_index)? {
+            qualified_direction(dataset, &mut frame);
             frame.frame_index = frame_index;
             return Ok(frame);
         }
@@ -296,6 +297,90 @@ fn read_siemens_mr_header(dataset: &Object, _: i64) -> Found {
     Ok(Some(frame))
 }
 const GE_FLAG_OFFSET: f64 = 1_000_000_000.0;
+fn qualified_direction(dataset: &Object, frame: &mut Frame) {
+    if frame.b_value <= 0.0
+        || (frame.direction_frame == direction_frame::PATIENT
+            && (frame.has_direction
+                || frame.source != source::STANDARD_ATTRIBUTES
+                || !matches!(frame.directionality.as_str(), "" | "DIRECTIONAL")
+                || dataset.has(TAG_DIFFUSION_GRADIENT_DIR_SEQ)
+                || dataset.has(TAG_DIFFUSION_GRADIENT_ORIENT)))
+    {
+        return;
+    }
+    let field = |g, e| upper_string(dataset, Tag::new(g, e));
+    if field(8, 0x16) != "1.2.840.10008.5.1.4.1.1.4"
+        || field(0x18, 0x5100) != "HFS"
+        || field(0x18, 0x1312) != "COL"
+        || !matches!(field(0x10, 0x2210).as_str(), "" | "BIPED")
+        || !dataset
+            .get_strings(Tag::new(8, 8))
+            .is_some_and(|v| matches!(v.as_slice(),[a,b,..] if a=="ORIGINAL" && b=="PRIMARY"))
+    {
+        return;
+    }
+    let ge = match (
+        upper_string(dataset, TAG_MANUFACTURER).as_str(),
+        field(8, 0x1090).as_str(),
+    ) {
+        ("GE MEDICAL SYSTEMS", "SIGNA PIONEER") => true,
+        ("PHILIPS", "INGENIA ELITION X") => false,
+        _ => return,
+    };
+    let versions = dataset
+        .get_strings(Tag::new(0x18, 0x1020))
+        .unwrap_or_default();
+    if (ge && versions != ["28", "LX", "MR29.1_EA_2039.g"])
+        || (!ge && versions != ["5.7.1", "5.7.1.2"])
+    {
+        return;
+    }
+    if frame.source != source::STANDARD_ATTRIBUTES
+        && frame.source != if ge { source::GE } else { source::PHILIPS }
+    {
+        return;
+    }
+    let Ok(Some(private)) = (if ge {
+        read_ge(dataset, 0)
+    } else {
+        read_philips(dataset, 0)
+    }) else {
+        return;
+    };
+    if private.b_value != frame.b_value || !private.has_direction {
+        return;
+    }
+    let Ok(iop) = numbers(dataset, Tag::new(0x20, 0x37), Vr::DS) else {
+        return;
+    };
+    let [a, b, c, d, e, f] = iop[..] else {
+        return;
+    };
+    let n = [b * f - c * e, c * d - a * f, a * e - b * d];
+    if (a * a + b * b + c * c - 1.).abs() > 1e-5
+        || (d * d + e * e + f * f - 1.).abs() > 1e-5
+        || (a * d + b * e + c * f).abs() > 1e-5
+        || n[2] < 0.98
+        || a <= 0.
+        || e <= 0.
+    {
+        return;
+    }
+    let norm = private.direction.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if (norm - 1.).abs() > 0.001 {
+        return;
+    }
+    let [x, y, z] = private.direction.map(|v| v / norm);
+    frame.direction = if ge {
+        std::array::from_fn(|i| -x * iop[i] - y * iop[i + 3] + z * n[i])
+    } else {
+        [x, y, z]
+    };
+    frame.has_direction = true;
+    frame.direction_frame = direction_frame::PATIENT;
+    frame.source = private.source;
+    frame.tag = private.tag;
+}
 fn read_ge(dataset: &Object, _: i64) -> Found {
     let Some(tag) = private_tag(dataset, 0x0043, GE_PARM_CREATOR, 0x39) else {
         return Ok(None);

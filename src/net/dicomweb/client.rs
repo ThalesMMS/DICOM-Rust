@@ -17,6 +17,8 @@ use crate::textfmt::quote;
 use crate::transfer;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+pub mod interactive;
+mod staging;
 pub(super) const ACCEPT_DICOM_JSON: &str = "application/dicom+json, application/json;q=0.9";
 const ACCEPT_DICOM: &str = "application/dicom, multipart/related; type=\"application/dicom\"";
 const DEFAULT_MAX_METADATA_PARTS: i64 = 10_000;
@@ -289,7 +291,15 @@ impl RetrySettings {
     }
 }
 pub(super) fn retry_after(header: &Header) -> Option<i64> {
-    let value = trim_space(header.get("Retry-After"));
+    retry_after_at(header.get("Retry-After"), std::time::SystemTime::now())
+}
+pub fn retry_after_date(when: std::time::SystemTime) -> String {
+    chrono::DateTime::<chrono::Utc>::from(when)
+        .format("%a, %d %b %Y %H:%M:%S GMT")
+        .to_string()
+}
+pub fn retry_after_at(value: &str, now: std::time::SystemTime) -> Option<i64> {
+    let value = trim_space(value);
     if value.is_empty() {
         return None;
     }
@@ -306,7 +316,9 @@ pub(super) fn retry_after(header: &Header) -> Option<i64> {
     ]
     .iter()
     .find_map(|format| chrono::NaiveDateTime::parse_from_str(value, format).ok())?;
-    let delay = when.and_utc().signed_duration_since(chrono::Utc::now());
+    let delay = when
+        .and_utc()
+        .signed_duration_since(chrono::DateTime::<chrono::Utc>::from(now));
     Some(delay.num_nanoseconds().unwrap_or(i64::MAX).max(0))
 }
 #[derive(Clone, Default)]
@@ -467,6 +479,39 @@ pub struct FramePart {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RetrieveOptions {
     pub transfer_syntax_uids: Vec<String>,
+}
+impl RetrieveOptions {
+    pub fn for_codec_family(preferred: &str) -> Option<Self> {
+        if !crate::object::is_valid_uid(preferred.as_bytes())
+            || !response::web_service_transfer_syntax_allowed(preferred)
+        {
+            return None;
+        }
+        let mut transfer_syntax_uids = vec![preferred.to_owned()];
+        for (lossless, general) in [
+            (
+                transfer::JPEG_2000_LOSSLESS_ONLY.uid,
+                transfer::JPEG_2000.uid,
+            ),
+            (
+                transfer::JPEG_LS_LOSSLESS.uid,
+                transfer::JPEG_LS_NEAR_LOSSLESS.uid,
+            ),
+        ] {
+            if preferred == lossless {
+                transfer_syntax_uids.push(general.into_owned());
+            } else if preferred == general {
+                transfer_syntax_uids.push(lossless.into_owned());
+            }
+        }
+        Some(Self {
+            transfer_syntax_uids,
+        })
+    }
+    pub fn object_preferences(&self) -> Vec<super::server::media::MediaPreference> {
+        let accepts = retrieve_object_accepts(self);
+        super::server::media::parse_media_preferences(&accepts[0], "application/dicom")
+    }
 }
 pub struct PartStream<'r> {
     pub frame_number: i64,

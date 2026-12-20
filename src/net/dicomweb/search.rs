@@ -1,6 +1,6 @@
 use super::mimeheader::trim_space;
 use super::urlrules::Values;
-use crate::dicomjson::{Dataset, element_string, element_strings};
+use crate::dicomjson::{Dataset, element_string, joined_element_values};
 const CUSTOM_KEYWORD_REQUIRED: &str = "dicomweb: custom DICOM field keyword is required";
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StudySearchCriteria {
@@ -250,7 +250,7 @@ pub fn study_matches_from_datasets(datasets: &[Dataset]) -> Vec<StudyMatch> {
             body_part_examined: element_string(d, "00180015"),
             work_list_status: element_string(d, "00400020"),
             study_instance_uid: element_string(d, "0020000D"),
-            modalities: element_strings(d, "00080061").join("\\"),
+            modalities: joined_element_values(d, "00080061"),
         })
         .collect()
 }

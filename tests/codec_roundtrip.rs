@@ -114,6 +114,14 @@ fn round_trip(
             "{target}: encapsulated"
         );
     }
+    if im.frames > 1 {
+        use dicom_rust::pixel::extract::{extract_frame, extract_frames};
+        let all = extract_frames(&read).expect("batch decode");
+        for (index, expected) in all.iter().enumerate() {
+            let frame = extract_frame(&read, index as i64).expect("indexed decode");
+            assert_eq!(frame.as_ref(), Some(expected), "{target} frame {index}");
+        }
+    }
     let decode = DecompressOptions {
         registry: Some(DecoderRegistry::BuiltinWithJpegXl),
         ..DecompressOptions::default()

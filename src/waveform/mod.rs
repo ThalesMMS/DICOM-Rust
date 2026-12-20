@@ -5,6 +5,7 @@ mod audio;
 mod index;
 mod layout;
 mod parse;
+pub mod segment;
 pub use audio::{MAX_AUDIO_RANGE_FRAMES, is_audio_storage_sop_class};
 pub use layout::{
     AmplitudeScale, GridLine, GridLineKind, GridText, GridTextKind, LayoutOptions, RasterLayout,

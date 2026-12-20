@@ -6,8 +6,31 @@ pub const MEASUREMENT_REPORT_TEMPLATE: &str = "1500";
 const MAX_ITEMS: usize = 200_000;
 const MAX_DEPTH: usize = 64;
 const MAX_CONCEPTS: usize = 32;
+#[derive(Clone, Debug, PartialEq)]
+pub struct NumericFinding {
+    pub concept: CodedEntry,
+    pub value: f64,
+    pub unit: CodedEntry,
+}
+fn finding(item: &Object, concept: &CodedEntry) -> Option<NumericFinding> {
+    let mut decoder = Decoder::default();
+    let (m, _, _) = super::read::read_measurement(&mut decoder, item)?;
+    if decoder.err.is_some()
+        || !m.value.is_finite()
+        || concept.code_value.trim().is_empty()
+        || m.units.code_value.trim().is_empty()
+    {
+        return None;
+    }
+    Some(NumericFinding {
+        concept: concept.clone(),
+        value: m.value,
+        unit: m.units,
+    })
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReportCoverage {
+    pub findings: Vec<NumericFinding>,
     pub template_identifier: String,
     pub mapping_resource: String,
     pub title: CodedEntry,
@@ -54,6 +77,8 @@ pub fn measurement_report_coverage(obj: &Object, report: &MeasurementReport) -> 
             .trim()
             .to_string();
     }
+    let vascular = matches!(coverage.template_identifier.as_str(), "3900" | "3906")
+        && matches!(coverage.mapping_resource.as_str(), "" | "DCMR");
     let mut concepts: Vec<CodedEntry> = Vec::new();
     let mut walked = 0usize;
     let mut stack: Vec<(Object, usize)> = obj
@@ -73,7 +98,17 @@ pub fn measurement_report_coverage(obj: &Object, report: &MeasurementReport) -> 
             .get_string(tg::VALUE_TYPE)
             .is_some_and(|v| v.trim() == value::NUM)
         {
-            concepts.push(decode_code(&mut dec, Some(&item), tg::CONCEPT_NAME_CODE_SEQ).0);
+            let concept = decode_code(
+                &mut Decoder::default(),
+                Some(&item),
+                tg::CONCEPT_NAME_CODE_SEQ,
+            )
+            .0;
+            if vascular && let Some(row) = finding(&item, &concept) {
+                coverage.findings.push(row);
+            } else {
+                concepts.push(concept);
+            }
         }
         if depth >= MAX_DEPTH {
             coverage.truncated |= item.has(tg::CONTENT_SEQUENCE);
@@ -88,13 +123,17 @@ pub fn measurement_report_coverage(obj: &Object, report: &MeasurementReport) -> 
             stack.push((child, depth + 1));
         }
     }
-    coverage.numeric_items = concepts.len();
+    coverage.read_numeric_items = coverage.findings.len();
+    coverage.numeric_items = concepts.len() + coverage.read_numeric_items;
     let mut read: Vec<(String, String)> = report
         .groups
         .iter()
         .flat_map(|g| g.measurements.iter())
         .map(|m| key(&m.concept_name))
         .collect();
+    if vascular {
+        read.clear();
+    }
     for concept in concepts {
         let k = key(&concept);
         if let Some(at) = read.iter().position(|r| *r == k) {
@@ -232,5 +271,49 @@ mod tests {
             .map(|c| (c.coding_scheme_designator.as_str(), c.code_value.as_str()))
             .collect();
         assert_eq!(unread, [("LN", "8867-4")]);
+    }
+    #[test]
+    fn vascular_documents_retain_values_units_and_private_codes() {
+        for (tid, code, scheme, meaning, number, unit) in [
+            ("3900", "8867-4", "LN", "Heart rate", 72.0, "/min"),
+            ("3906", "V17", "99TEST", "Synthetic velocity", -17.5, "cm/s"),
+        ] {
+            let mut obj = written();
+            obj.put(derivedio::seq(
+                tg::CONTENT_TEMPLATE_SEQUENCE,
+                vec![derivedio::data_set(vec![
+                    derivedio::cs(tg::MAPPING_RESOURCE, "DCMR"),
+                    derivedio::cs(tg::TEMPLATE_IDENTIFIER, tid),
+                ])],
+            ));
+            let item = derivedio::data_set(vec![
+                derivedio::cs(tg::RELATIONSHIP_TYPE, "CONTAINS"),
+                derivedio::cs(tg::VALUE_TYPE, "NUM"),
+                code_sequence(
+                    tg::CONCEPT_NAME_CODE_SEQ,
+                    &CodedEntry::new(code, scheme, meaning),
+                ),
+                derivedio::seq(
+                    tg::MEASURED_VALUE_SEQ,
+                    vec![derivedio::data_set(vec![
+                        derivedio::ds(tg::NUMERIC_VALUE, &[number]),
+                        code_sequence(
+                            tg::MEASUREMENT_UNITS_CODE,
+                            &CodedEntry::new(unit, "UCUM", unit),
+                        ),
+                    ])],
+                ),
+            ]);
+            obj.put(derivedio::seq(tg::CONTENT_SEQUENCE, vec![item]));
+            let report = read_measurement_report(Some(&obj)).unwrap();
+            assert!(report.groups.is_empty());
+            let coverage = measurement_report_coverage(&obj, &report);
+            assert!(coverage.complete());
+            assert_eq!(coverage.findings.len(), 1);
+            let row = &coverage.findings[0];
+            assert_eq!(row.concept, CodedEntry::new(code, scheme, meaning));
+            assert_eq!(row.value, number);
+            assert_eq!(row.unit.code_value, unit);
+        }
     }
 }

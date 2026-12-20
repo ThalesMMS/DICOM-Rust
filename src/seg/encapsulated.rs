@@ -117,13 +117,17 @@ pub fn read_context(
                         ));
                     }
                 }
-                "1.2.840.10008.1.2.5" => {
+                "1.2.840.10008.1.2.5" | "1.2.840.10008.1.2.4.80" | "1.2.840.10008.1.2.4.90" => {
                     if doc.segmentation_type != SEGMENTATION_TYPE_FRACTIONAL
                         && doc.segmentation_type != SEGMENTATION_TYPE_LABEL_MAP
                     {
                         return Err(Error::wrap(
                             Kind::UnsupportedPixelData,
-                            "RLE profile requires FRACTIONAL or LABELMAP",
+                            if source.uid == "1.2.840.10008.1.2.5" {
+                                "RLE profile requires FRACTIONAL or LABELMAP"
+                            } else {
+                                "lossless JPEG profile requires FRACTIONAL or LABELMAP"
+                            },
                         ));
                     }
                 }

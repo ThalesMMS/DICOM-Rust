@@ -8,7 +8,7 @@ use crate::object::{Object, Tag, Value};
 pub use ascconv::{MAX_PROTOCOL_SLICES, Protocol, ProtocolEntry, ProtocolSlice, parse_ascconv};
 pub use csa::{
     CsaElement, CsaFormat, CsaHeader, CsaLimits, CsaScrubReport, encode_csa, parse_csa,
-    parse_csa_with_limits, scrub_csa,
+    parse_csa_with_limits, scrub_csa, scrub_structured_csa,
 };
 pub use embedded::{
     EmbeddedDataset, EmbeddedDatasetLimits, EmbeddedError, EmbeddedKind, embedded_dataset,

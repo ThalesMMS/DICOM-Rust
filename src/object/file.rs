@@ -44,6 +44,73 @@ pub struct ReadFileOptions {
     pub limits: Limits,
 }
 impl ReadFileOptions {
+    pub fn intact_pixel_prefix(&self, bytes: &[u8]) -> Option<usize> {
+        let end = self.complete_top_level_pixel_end(bytes)?;
+        bytes.get(end..)?.starts_with(&[0; 8]).then_some(end)
+    }
+    pub fn complete_top_level_pixel_end(&self, bytes: &[u8]) -> Option<usize> {
+        let options = ReadFileOptions {
+            skip_pixel_data: true,
+            allow_missing_meta_element_group_length: true,
+            limits: self.limits,
+            max_element_bytes: self.max_element_bytes,
+            max_total_bytes: self.max_total_bytes,
+            max_pixel_data_bytes: self.max_pixel_data_bytes,
+            max_sequence_depth: self.max_sequence_depth,
+            max_elements: self.max_elements,
+            max_fragments: self.max_fragments,
+            ..Default::default()
+        };
+        let file = MemFile::new(Rc::from(bytes));
+        let header = read_part10_header_mem(&file, &options).ok()?;
+        if header.transfer_syntax.deflated {
+            return None;
+        }
+        let mut reader = Reader::new(
+            Box::new(file),
+            Some((i64::try_from(bytes.len()).ok()?, header.data_set_offset)),
+            header.transfer_syntax,
+            options.parser_reader_options(header.data_set_offset),
+        );
+        let mut depth = 0usize;
+        let mut pixel_sequence = false;
+        let mut pixel_items = 0usize;
+        loop {
+            let token = reader.next().ok()?;
+            match token.kind {
+                TokenKind::Element if depth == 0 && token.tag() == Tag::PIXEL_DATA => {
+                    if token.header?.length == 0 {
+                        return None;
+                    }
+                    break;
+                }
+                TokenKind::StartSequence | TokenKind::StartPixelSequence => {
+                    if depth == 0 {
+                        pixel_sequence = token.kind == TokenKind::StartPixelSequence;
+                    }
+                    depth += 1;
+                }
+                TokenKind::Element if depth == 1 && pixel_sequence => {
+                    let len = token.header?.length;
+                    if (pixel_items == 0 && len % 4 != 0) || (pixel_items != 0 && len == 0) {
+                        return None;
+                    }
+                    pixel_items += 1;
+                }
+                TokenKind::EndSequence => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 && pixel_sequence {
+                        if pixel_items < 2 {
+                            return None;
+                        }
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        usize::try_from(reader.position()).ok()
+    }
     pub(super) fn parser_reader_options(&self, base_offset: i64) -> ReaderOptions {
         let limits = if self.allow_incomplete_pixel_data {
             Limits {
@@ -434,6 +501,12 @@ pub(super) fn read_part10_header(
     file: &MemFile,
     opts: &ReadFileOptions,
 ) -> Result<(Vec<u8>, Object, Syntax, i64)> {
+    let (preamble, meta, dataset_offset) = read_part10_envelope(file, opts)?;
+    let syntax = resolve_file_meta_transfer_syntax(&meta).map_err(wrap_file_meta_error)?;
+    file.seek(dataset_offset as usize);
+    Ok((preamble, meta, syntax, dataset_offset))
+}
+fn read_part10_envelope(file: &MemFile, opts: &ReadFileOptions) -> Result<(Vec<u8>, Object, i64)> {
     let mut prefix = [0u8; PREAMBLE_LENGTH + 4];
     let mut f = file.clone();
     let (_, err) = if opts.max_total_bytes > 0 {
@@ -460,14 +533,7 @@ pub(super) fn read_part10_header(
     }
     let (meta, dataset_offset) = read_file_meta_elements(file, (PREAMBLE_LENGTH + 4) as i64, opts)
         .map_err(wrap_file_meta_error)?;
-    let syntax = resolve_file_meta_transfer_syntax(&meta).map_err(wrap_file_meta_error)?;
-    file.seek(dataset_offset as usize);
-    Ok((
-        prefix[..PREAMBLE_LENGTH].to_vec(),
-        meta,
-        syntax,
-        dataset_offset,
-    ))
+    Ok((prefix[..PREAMBLE_LENGTH].to_vec(), meta, dataset_offset))
 }
 pub(super) fn resolve_file_meta_transfer_syntax(meta: &Object) -> Result<Syntax> {
     let Some(uid) = meta.get_default_string(TAG_TRANSFER_SYNTAX_UID) else {
@@ -483,7 +549,7 @@ pub(super) fn resolve_file_meta_transfer_syntax(meta: &Object) -> Result<Syntax>
             &format!(": {}", crate::textfmt::quote(uid)),
         ));
     };
-    if !syntax.supported {
+    if !syntax.supported && !syntax.stored_only_rtv() {
         let name = if syntax.name.is_empty() {
             String::new()
         } else {
@@ -884,6 +950,16 @@ pub struct Part10Header {
     pub meta: Object,
     pub transfer_syntax: Syntax,
     pub data_set_offset: i64,
+}
+impl Part10Header {
+    pub fn declared_syntax_uid(prefix: &[u8], opts: &ReadFileOptions) -> Result<String> {
+        let file = MemFile::new(Rc::from(prefix));
+        let (_, meta, _) = read_part10_envelope(&file, opts)?;
+        meta.get_default_string(TAG_TRANSFER_SYNTAX_UID)
+            .map(|s| transfer::normalize_uid(&s).to_owned())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| Error::sentinel(Kind::MissingTransferSyntax))
+    }
 }
 pub fn read_part10_header_mem(file: &MemFile, opts: &ReadFileOptions) -> Result<Part10Header> {
     let (preamble, meta, transfer_syntax, data_set_offset) = read_part10_header(file, opts)?;

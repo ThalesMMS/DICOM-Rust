@@ -89,7 +89,7 @@ impl VoiByteMapper {
     }
 }
 pub(crate) fn nearest(x: f64) -> i64 {
-    fmath::f64_to_i64((x + 0.5).floor())
+    (x + 0.5).floor() as i64
 }
 pub(super) fn scale_to_byte(value: f64, min_value: f64, span: f64) -> u8 {
     if span <= 0.0 {

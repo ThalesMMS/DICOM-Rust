@@ -431,3 +431,32 @@ fn the_report_lists_the_sections_with_struts_told_and_missed() {
     assert_eq!(value(&stretch, "StrutRingMissedSections"), private(1.0));
     assert_eq!(value(&stretch, "LimitedByRing"), private(1.0));
 }
+#[test]
+fn bright_struts_do_not_define_the_patent_area() {
+    let mut areas = Vec::new();
+    for inner in [1.85_f64, 1.0] {
+        let section = Section::new(0.25, &|x, y| {
+            let r = x.hypot(y);
+            if r <= inner {
+                400.0
+            } else if (r - 2.0).abs() <= 0.15 {
+                2500.0
+            } else {
+                50.0
+            }
+        });
+        let got = stretch_of(&section);
+        let truth = PI * inner.powi(2);
+        println!(
+            "bright {inner} {:?} {:?}",
+            got.holds_stent, got.profile.sections[0].area_mm2
+        );
+        assert!(got.holds_stent);
+        for (q, s) in got.quality.iter().zip(&got.profile.sections) {
+            assert!(q.struts && q.limited() && s.valid);
+            assert!((s.area_mm2 - truth).abs() < 0.30 * truth);
+        }
+        areas.push(got.profile.sections[0].area_mm2);
+    }
+    assert!(areas[1] < 0.6 * areas[0]);
+}

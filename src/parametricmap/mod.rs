@@ -15,7 +15,9 @@ use crate::roi::{RasterMask, stats_2d};
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Mutex;
-pub use write::{DEFAULT_CONTENT_LABEL, Document, DocumentFrame, Identification, write};
+pub use write::{
+    DEFAULT_CONTENT_LABEL, Document, DocumentFrame, Identification, write, write_synthetic_mr,
+};
 pub const PARAMETRIC_MAP_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.30";
 const GO_NAN: f64 = f64::from_bits(0x7FF8_0000_0000_0001);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -471,7 +473,20 @@ fn read_dataset_impl(
             "missing identity or FrameOfReferenceUID",
         ));
     }
+    let check_float_width = |expected: i64| {
+        if obj.has(dio::TAG_BITS_ALLOCATED) {
+            let bits = dio::int(obj, dio::TAG_BITS_ALLOCATED);
+            if bits != expected {
+                return Err(Error::wrap(
+                    Kind::InvalidObject,
+                    format!("floating Pixel Data Bits Allocated {bits}, want {expected}"),
+                ));
+            }
+        }
+        Ok(())
+    };
     if let Some(element) = obj.get(TAG_FLOAT_PIXEL_DATA) {
+        check_float_width(32)?;
         let length = i64::from(element_length(element));
         if length != voxels * 4 {
             return Err(Error::wrap(
@@ -484,6 +499,7 @@ fn read_dataset_impl(
             out.float_raw = read_pixel_payload(element, length)?;
         }
     } else if let Some(element) = obj.get(TAG_DOUBLE_FLOAT_PIXEL_DATA) {
+        check_float_width(64)?;
         let length = i64::from(element_length(element));
         if length != voxels * 8 {
             return Err(Error::wrap(

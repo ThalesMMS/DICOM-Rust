@@ -201,6 +201,43 @@ pub struct CropRegion {
     pub width: i64,
     pub height: i64,
 }
+impl CropRegion {
+    pub fn clipped(self, columns: i64, rows: i64) -> Self {
+        let axis = |start: i64, length: i64, limit: i64| {
+            let limit = limit.max(0);
+            let first = start.clamp(0, limit);
+            let end = start.saturating_add(length).clamp(first, limit);
+            (first, end - first)
+        };
+        let (column, width) = axis(self.column, self.width, columns);
+        let (row, height) = axis(self.row, self.height, rows);
+        Self {
+            column,
+            row,
+            width,
+            height,
+        }
+    }
+}
+pub fn crop_to_bounds(src: &File, selection: CropRegion) -> Result<(File, GeometricReport), Error> {
+    if src.transfer_syntax.encapsulated || src.transfer_syntax.deflated {
+        return Err(Error::bare(ErrorKind::GeometricProfile));
+    }
+    let dimension = |tag| {
+        src.dataset
+            .get_int(tag)
+            .map_err(|_| profile_err("image dimensions"))
+    };
+    let crop = selection.clipped(dimension(dio::TAG_COLUMNS)?, dimension(dio::TAG_ROWS)?);
+    transform_image(
+        Some(src),
+        &GeometricOptions {
+            crop: Some(crop),
+            ..Default::default()
+        },
+        None,
+    )
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GeometricLimits {
     pub max_input_pixels: i64,

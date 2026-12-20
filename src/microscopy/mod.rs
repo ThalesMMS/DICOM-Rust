@@ -5,6 +5,7 @@ use crate::object::{File, Object, Tag, Value, Vr};
 use std::fmt;
 mod annotation_render;
 mod annotations;
+pub mod builder;
 mod color;
 mod concatenation;
 mod image;
@@ -12,6 +13,7 @@ mod loader;
 mod mosaic;
 mod rect;
 mod source;
+pub mod survey;
 mod tiles;
 mod viewport;
 mod webclient;
@@ -318,6 +320,56 @@ fn squared_distance(bounds: Rect, x: i64, y: i64) -> i64 {
     dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
 }
 impl Level {
+    pub fn calibrated_matrix(
+        origin: Option<SlidePoint>,
+        directions: &[f64],
+        spacing: [Option<f64>; 2],
+        dimensions: [i64; 2],
+    ) -> Option<Self> {
+        let origin = origin?;
+        let [Some(dx), Some(dy)] = spacing else {
+            return None;
+        };
+        let orientation: [f64; 6] = directions.try_into().ok()?;
+        let [a, b, c, d, e, f] = orientation;
+        let [width, height] = dimensions;
+        if width <= 0
+            || height <= 0
+            || !finite_positive(dx)
+            || !finite_positive(dy)
+            || ![
+                origin.x,
+                origin.y,
+                origin.z,
+                dx * width as f64,
+                dy * height as f64,
+            ]
+            .iter()
+            .all(|v| v.is_finite())
+            || !directions.iter().all(|v| v.is_finite())
+            || (a * a + b * b + c * c - 1.).abs() > 1e-6
+            || (d * d + e * e + f * f - 1.).abs() > 1e-6
+            || (a * d + b * e + c * f).abs() > 1e-6
+        {
+            return None;
+        }
+        Some(Self {
+            origin,
+            orientation,
+            pixel_spacing_x: dx,
+            pixel_spacing_y: dy,
+            matrix_width: width,
+            matrix_height: height,
+            ..Default::default()
+        })
+    }
+    pub fn extent_mm(&self) -> Option<[f64; 2]> {
+        let values = [
+            self.matrix_width as f64 * self.pixel_spacing_x,
+            self.matrix_height as f64 * self.pixel_spacing_y,
+        ];
+        (self.calibrated() && values.into_iter().all(finite_positive)).then_some(values)
+    }
     pub fn matrix_bounds(&self) -> Rect {
         Rect::new(0, 0, self.matrix_width, self.matrix_height)
     }
@@ -577,7 +629,15 @@ impl Instance {
         }
         let missing = || Error::bare(Kind::MissingOpticalPath);
         if !l.implicit_tiling {
-            return match l.tiles.get(frame as usize - 1) {
+            let tile = if l.frame_count as usize == l.tiles.len() {
+                l.tiles.get(frame as usize - 1)
+            } else {
+                l.tiles
+                    .binary_search_by_key(&frame, |tile| tile.frame_number)
+                    .ok()
+                    .and_then(|at| l.tiles.get(at))
+            };
+            return match tile {
                 Some(tile) if !tile.optical_path.is_empty() => Ok(tile.optical_path.clone()),
                 _ => Err(missing()),
             };
@@ -700,7 +760,9 @@ impl Pyramid {
     }
 }
 pub fn read(file: &File) -> Result<Instance, Error> {
-    let root = &file.dataset;
+    read_metadata(&file.dataset)
+}
+fn read_metadata(root: &Object) -> Result<Instance, Error> {
     let sop_class = derivedio::clean_uid(root, TAG_SOP_CLASS_UID);
     if sop_class != VL_WHOLE_SLIDE_MICROSCOPY_IMAGE_STORAGE
         && sop_class != CONFOCAL_MICROSCOPY_TILED_PYRAMIDAL_STORAGE

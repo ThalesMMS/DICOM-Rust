@@ -181,13 +181,20 @@ pub fn project_find_response(
     let Some(query) = query else {
         return Err(Error::new("dicom dimse: nil C-FIND Identifier"));
     };
+    project_find_response_elements(query.elements(), candidate, retrieve_ae_title, unsupported)
+}
+pub fn project_find_response_elements(
+    keys: &[Element],
+    candidate: Option<&Object>,
+    retrieve_ae_title: &str,
+    unsupported: &[Tag],
+) -> Result<Object> {
     let mut response = Object::new();
     let mut seen: HashSet<Tag> = HashSet::new();
     let unsupported_keys: HashSet<Tag> = unsupported.iter().copied().collect();
-    for element in query.elements() {
+    for element in keys {
         let tag = element.tag();
-        seen.insert(tag);
-        if tag == TAG_MWL_SPECIFIC_CHARACTER_SET {
+        if !seen.insert(tag) || tag == TAG_MWL_SPECIFIC_CHARACTER_SET {
             continue;
         }
         if tag == TAG_QUERY_RETRIEVE_LEVEL {

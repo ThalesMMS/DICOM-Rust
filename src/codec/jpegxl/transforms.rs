@@ -421,7 +421,12 @@ fn inv_squeeze(img: &mut ModularImage, ps: &[SqueezeParams]) -> Result<(), Error
             {
                 return Err(fault());
             }
-            if avg.w < res.w || avg.h < res.h {
+            let (low, high, aligned) = if p.horizontal {
+                (avg.w, res.w, avg.h == res.h)
+            } else {
+                (avg.h, res.h, avg.w == res.w)
+            };
+            if !aligned || low < high || low > high.saturating_add(1) {
                 return Err(corrupt("squeeze dimensions"));
             }
             if p.horizontal {

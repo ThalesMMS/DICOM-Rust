@@ -102,7 +102,7 @@ fn read_document_pixels_report(
     }
 }
 pub fn read_header(obj: &Object) -> Result<Document, Error> {
-    let doc = read_document_header(obj)?;
+    let mut doc = read_document_header(obj)?;
     if doc.segments.is_empty() || doc.segments.len() > 65535 {
         return Err(invalid("invalid segment count"));
     }
@@ -111,6 +111,50 @@ pub fn read_header(obj: &Object) -> Result<Document, Error> {
         if segment.number < 1 || segment.number > 65535 || !seen.insert(segment.number) {
             return Err(invalid("invalid/duplicate segment number"));
         }
+    }
+    let count = per_frame_count(obj);
+    let spatial = spatial_dimension_value_index(obj);
+    doc.frames.reserve(count);
+    for i in 0..count {
+        let item = obj.sequence_item_at(TAG_PER_FRAME_FUNCTIONAL_GROUPS, i as i64);
+        let k = i as i64;
+        let mut frame = read_frame_item(obj, item.as_ref(), k, spatial, &doc.geometry);
+        let g = &mut frame.geometry;
+        g.rows = doc.rows;
+        g.columns = doc.columns;
+        if let Some(m) = obj.functional_group_item(k, TAG_PIXEL_MEASURES_SEQUENCE).0
+            && let Ok((row, col, status)) = m.spacing_pair(TAG_PIXEL_SPACING)
+            && status != spacing_values::ABSENT
+            && row.is_finite()
+            && col.is_finite()
+            && row > 0.
+            && col > 0.
+        {
+            g.row_spacing = row;
+            g.col_spacing = col;
+        }
+        let floats = |outer, inner, n| {
+            obj.functional_group_item(k, outer)
+                .0?
+                .get_floats(inner)
+                .ok()
+                .filter(|v| v.len() == n && v.iter().all(|x| x.is_finite()))
+        };
+        if let Some(p) = floats(TAG_PLANE_POSITION_SEQUENCE, TAG_IMAGE_POSITION_PATIENT, 3) {
+            g.origin = Vec3::new(p[0], p[1], p[2]);
+            if let Some(o) = floats(
+                TAG_PLANE_ORIENTATION_SEQUENCE,
+                TAG_IMAGE_ORIENTATION_PATIENT,
+                6,
+            ) {
+                g.row_dir = Vec3::new(o[0], o[1], o[2]);
+                g.col_dir = Vec3::new(o[3], o[4], o[5]);
+                g.normal = g.row_dir.cross(g.col_dir).normalize();
+            }
+        } else {
+            g.origin = Vec3::ZERO;
+        }
+        doc.frames.push(frame);
     }
     Ok(doc)
 }
@@ -432,7 +476,7 @@ fn read_frames_layout(
         items.into_iter().map(Some).collect()
     };
     let data = native_pixels(obj);
-    let report = pixel_data_coverage(doc, items.len() as i64, data.len() as i64);
+    let report = pixel_data_coverage(doc, items.len() as i64, &data);
     let frames = if doc.sop_class_uid == LABEL_MAP_SEGMENTATION_STORAGE {
         read_label_map_frames(&data, obj, doc, &items)
     } else if doc.segmentation_type == SEGMENTATION_TYPE_FRACTIONAL {
@@ -442,13 +486,14 @@ fn read_frames_layout(
         let stride = if continuous_binary {
             bits
         } else {
-            binary_frame_bit_stride(bits, items.len() as i64, data.len() as i64)
+            binary_frame_bit_stride(bits, items.len() as i64, &data)
         };
         read_binary_frames(&data, obj, doc, &items, stride)
     };
     (frames, report)
 }
-fn pixel_data_coverage(doc: &Document, frame_count: i64, data_bytes: i64) -> ReadReport {
+fn pixel_data_coverage(doc: &Document, frame_count: i64, data: &[u8]) -> ReadReport {
+    let data_bytes = data.len() as i64;
     let pixels = doc.rows * doc.columns;
     let mut report = ReadReport {
         pixel_data_bytes: data_bytes,
@@ -470,7 +515,7 @@ fn pixel_data_coverage(doc: &Document, frame_count: i64, data_bytes: i64) -> Rea
     };
     let frame_bits = pixels * sample_bits;
     let stride = if sample_bits == 1 {
-        binary_frame_bit_stride(pixels, frame_count, data_bytes)
+        binary_frame_bit_stride(pixels, frame_count, data)
     } else {
         frame_bits
     };
@@ -561,11 +606,18 @@ pub(crate) fn read_packed_binary_mask(
     }
     mask
 }
-fn binary_frame_bit_stride(bits_per_frame: i64, frame_count: i64, data_bytes: i64) -> i64 {
+fn binary_frame_bit_stride(bits_per_frame: i64, frame_count: i64, data: &[u8]) -> i64 {
     let bytes_per_frame = (bits_per_frame + 7) / 8;
     let legacy_bytes = bytes_per_frame * frame_count;
     let continuous_bytes = (bits_per_frame * frame_count + 7) / 8;
-    if bits_per_frame % 8 != 0 && data_bytes == legacy_bytes && legacy_bytes != continuous_bytes {
+    let padded = continuous_bytes % 2 != 0
+        && data.len() as i64 == continuous_bytes + 1
+        && data.last() == Some(&0);
+    if bits_per_frame % 8 != 0
+        && data.len() as i64 == legacy_bytes
+        && legacy_bytes != continuous_bytes
+        && !padded
+    {
         return bytes_per_frame * 8;
     }
     bits_per_frame

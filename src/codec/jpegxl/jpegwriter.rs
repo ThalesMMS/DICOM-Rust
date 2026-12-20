@@ -351,6 +351,10 @@ impl Serializer<'_> {
             self.out.push((q.precision << 4 | q.index) as u8);
             for &nat in &JPEG_NATURAL_ORDER {
                 let v = q.values.get(nat).copied().unwrap_or(0);
+                let maximum = if q.precision == 0 { 255 } else { 65535 };
+                if q.precision > 1 || !(1..=maximum).contains(&v) {
+                    return Err(corrupt("invalid JPEG quantization value"));
+                }
                 if q.precision != 0 {
                     self.out.push((v >> 8) as u8);
                 }
@@ -368,6 +372,9 @@ impl Serializer<'_> {
         };
         self.scan_index = self.scan_index.saturating_add(1);
         let n = s.num_components as usize;
+        if n == 0 {
+            return Err(corrupt("empty scan component list"));
+        }
         let Some(scan_components) = s.components.get(..n) else {
             return Err(corrupt("scan component count"));
         };
@@ -375,6 +382,9 @@ impl Serializer<'_> {
         self.out
             .extend_from_slice(&[0xFF, 0xDA, (length >> 8) as u8, length as u8, n as u8]);
         for c in scan_components {
+            if c.ac_tbl > 3 || c.dc_tbl > 3 {
+                return Err(corrupt("invalid scan Huffman table"));
+            }
             let Some(component) = j.components.get(c.comp_idx as usize) else {
                 return Err(corrupt("scan component"));
             };
@@ -744,4 +754,16 @@ fn encode_refinement(
         }
     }
     true
+}
+#[cfg(test)]
+mod reference {
+    use super::*;
+    #[test]
+    fn empty_huffman_table_is_not_an_end_sentinel() {
+        let mut h = JpegHuffmanCode::default();
+        assert!(build_huff_table(&h).is_none());
+        h.counts[1] = 1;
+        h.values.push(256);
+        assert!(build_huff_table(&h).is_some());
+    }
 }

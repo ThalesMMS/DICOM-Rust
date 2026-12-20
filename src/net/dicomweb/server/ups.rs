@@ -1,11 +1,9 @@
-use super::super::mimeheader::parse_media_type;
+use std::io::Read;
+mod metadata;
 use super::super::types::valid_ae_title;
 use super::super::urlrules;
 use super::http::{Request, ResponseWriter};
-use super::media::{
-    DICOM_JSON, MetadataRepresentation, best_matching_media_preference,
-    parse_metadata_accept_header, select_metadata_representation,
-};
+use super::media::{DICOM_JSON, MetadataRepresentation, select_metadata_representation};
 use super::qido::{
     DatasetYield, SearchBackend, SearchFilter, SearchLevel, SearchRequest, SearchResult,
     valid_attribute_identifier,
@@ -17,8 +15,8 @@ use super::{
 };
 use crate::dicomjson::{self, Dataset};
 use crate::net::ul::Ctx;
-use crate::object::{Object, Tag, Value};
-use std::io::Read;
+use crate::object::{Object, Tag};
+pub use metadata::decode_workitems;
 pub const GLOBAL_WORKITEM_SUBSCRIPTION_UID: &str = "1.2.840.10008.5.1.4.34.5";
 pub const FILTERED_GLOBAL_WORKITEM_SUBSCRIPTION_UID: &str = "1.2.840.10008.5.1.4.34.5.1";
 pub const UPS_EVENT_SOP_CLASS_UID: &str = "1.2.840.10008.5.1.4.34.6.4";
@@ -139,25 +137,13 @@ fn safe_warning_text(text: &str) -> String {
 fn unsupported_media() -> ServerError {
     ServerError::status(415, "unsupported_media_type", ServerError::Unsupported)
 }
-fn require_dicom_json_response(r: &Request) -> Result<(), ServerError> {
+fn workitem_representation(r: &Request) -> Result<MetadataRepresentation, ServerError> {
     let accept = request_accept_header(r);
-    let accept = accept.trim();
-    if accept.is_empty() {
-        return Ok(());
+    if accept.trim().is_empty() {
+        return Ok(MetadataRepresentation::Json);
     }
-    if select_metadata_representation(accept) == Some(MetadataRepresentation::Json) {
-        return Ok(());
-    }
-    let prefs = parse_metadata_accept_header(accept);
-    if matches!(best_matching_media_preference(&prefs, DICOM_JSON, "1.2.840.10008.1.2.1", false), Some(p) if p.quality > 0.0)
-    {
-        return Ok(());
-    }
-    Err(ServerError::status(
-        406,
-        "not_acceptable",
-        ServerError::Unsupported,
-    ))
+    select_metadata_representation(&accept)
+        .ok_or_else(|| ServerError::status(406, "not_acceptable", ServerError::Unsupported))
 }
 fn workitem_subscription_filters(raw_query: &str) -> Result<Vec<SearchFilter>, ServerError> {
     let mut filters = Vec::new();
@@ -320,62 +306,11 @@ impl Inner {
             }
             return Ok(None);
         }
-        let mt = parse_media_type(r.header.get("Content-Type")).map_err(|_| unsupported_media())?;
-        if !mt.media_type.eq_ignore_ascii_case(DICOM_JSON) {
+        if r.header.values("Content-Type").len() != 1 {
             return Err(unsupported_media());
         }
-        for (key, value) in &mt.params {
-            if key != "charset" || !value.eq_ignore_ascii_case("utf-8") {
-                return Err(unsupported_media());
-            }
-        }
-        let mut raw = trimmed;
-        if raw[0] == b'[' {
-            let items = decode_raw_array(raw).ok_or(ServerError::InvalidRequest)?;
-            if items.len() != 1 {
-                return Err(ServerError::InvalidRequest);
-            }
-            raw = items[0];
-        }
-        let l = &self.limits;
-        let opts = dicomjson::UnmarshalOptions {
-            transfer_syntax: Some(crate::object::transfer::EXPLICIT_VR_LITTLE_ENDIAN),
-            limits: dicomjson::Limits {
-                max_json_bytes: raw.len() as i64,
-                max_inline_binary_bytes: l.max_metadata_bytes,
-                max_total_binary_bytes: l.max_metadata_bytes,
-                max_sequence_depth: l.max_json_depth,
-                max_elements: l.max_json_values,
-                max_sequence_items: l.max_json_values,
-            },
-            ..dicomjson::UnmarshalOptions::default()
-        };
-        let workitem = dicomjson::unmarshal_text(raw, &opts)
-            .map_err(|e| classify_store_metadata_decode_error(&e))?;
-        let mut bad = false;
-        let walked = workitem.walk_with(
-            crate::object::WalkOptions {
-                max_depth: l.max_json_depth,
-                max_elements: l.max_json_values,
-            },
-            |_, element| {
-                if element.tag().group == 0x0002 || matches!(element.value, Value::BulkData(_)) {
-                    bad = true;
-                    return Err(crate::object::error::Error::new_kind(
-                        crate::object::error::Kind::Other,
-                        "workitem element refused",
-                    ));
-                }
-                Ok(())
-            },
-        );
-        if let Err(e) = walked {
-            if !bad && e.is(crate::object::error::Kind::WalkResourceLimit) {
-                return Err(ServerError::ResourceLimit);
-            }
-            return Err(ServerError::InvalidRequest);
-        }
-        Ok(Some(workitem))
+        let mut records = metadata::decode(r.header.get("Content-Type"), trimmed, &self.limits, 1)?;
+        records.pop().map(Some).ok_or(ServerError::InvalidRequest)
     }
     fn write_workitem_result(
         &self,
@@ -479,23 +414,31 @@ impl Inner {
         let ctx = r.context().clone();
         match operation {
             Operation::SearchWorkitems => {
-                require_dicom_json_response(r).map_err(|e| (0, e))?;
+                let representation = workitem_representation(r).map_err(|e| (0, e))?;
+                w.header().set("Vary", "Accept");
                 let mut request = self
                     .parse_search_request(r, operation)
                     .map_err(|e| (0, e))?;
                 request.level = SearchLevel::Workitem;
-                self.run_search(
-                    w,
-                    r,
-                    &WorkitemSearch(backend),
-                    request,
-                    MetadataRepresentation::Json,
-                )
+                self.run_search(w, r, &WorkitemSearch(backend), request, representation)
             }
             Operation::RetrieveWorkitem => {
-                require_dicom_json_response(r).map_err(|e| (0, e))?;
+                let representation = workitem_representation(r).map_err(|e| (0, e))?;
+                w.header().set("Vary", "Accept");
                 let dataset = safe_call(|| backend.retrieve_workitem(&ctx, &uid))
                     .map_err(|e| (0, classify_workitem_error(e)))?;
+                if representation == MetadataRepresentation::Xml {
+                    let mut spool = super::qido::DatasetSpool::new(
+                        &self.options.spool_directory,
+                        self.limits.max_response_bytes,
+                        representation,
+                    )
+                    .map_err(|e| (0, e))?;
+                    spool.append(&ctx, self, &dataset, "").map_err(|e| (0, e))?;
+                    spool.finalize(self, false).map_err(|e| (0, e))?;
+                    w.header().set("X-Content-Type-Options", "nosniff");
+                    return self.send_spool(w, r, &mut spool);
+                }
                 self.write_workitem_datasets(w, r, 200, &[dataset])
                     .map_err(|e| (1, e))?;
                 Ok(1)

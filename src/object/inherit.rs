@@ -126,7 +126,10 @@ fn strings_element(tag: Tag, vr: Vr, values: Vec<String>) -> Element {
     }
 }
 pub fn new_uid() -> String {
-    format!("2.25.{}", uuid::Uuid::new_v4().as_u128())
+    uid_from_uuid(uuid::Uuid::new_v4())
+}
+pub fn uid_from_uuid(uuid: uuid::Uuid) -> String {
+    format!("2.25.{}", uuid.as_u128())
 }
 pub fn trim_nul_padding(values: &[String]) -> Vec<String> {
     values

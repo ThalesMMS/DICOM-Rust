@@ -98,6 +98,8 @@ pub struct TilePart {
 type TcKey = (i64, i64);
 #[derive(Debug, Clone, Default)]
 pub struct Codestream {
+    pub part15: bool,
+    pub has_tlm: bool,
     pub width: u32,
     pub height: u32,
     pub x_offset: u32,
@@ -126,10 +128,7 @@ pub(super) fn ceil_div_u32(a: u32, b: u32) -> i64 {
     if b == 0 {
         return 0;
     }
-    (a.wrapping_add(b)
-        .wrapping_sub(1)
-        .checked_div(b)
-        .unwrap_or(0)) as i64
+    i64::from(a.div_ceil(b))
 }
 impl Codestream {
     pub(crate) fn progression_changes_for_tile(&self, tile: i64) -> &[ProgressionChange] {
@@ -146,7 +145,7 @@ impl Codestream {
         );
         across.wrapping_mul(down)
     }
-    pub(crate) fn coding_for_tile(&self, tile: i64, component: i64) -> CodingStyle {
+    pub fn coding_for_tile(&self, tile: i64, component: i64) -> CodingStyle {
         let cod = self.tile_coding.get(&tile).unwrap_or(&self.coding);
         let mut style = match self.tile_component_coding.get(&(tile, component)) {
             Some(s) => s.clone(),
@@ -162,7 +161,7 @@ impl Codestream {
         style.eph = cod.eph;
         style
     }
-    pub(crate) fn quant_for_tile(&self, tile: i64, component: i64) -> &Quantization {
+    pub fn quant_for_tile(&self, tile: i64, component: i64) -> &Quantization {
         if let Some(q) = self.tile_component_quant.get(&(tile, component)) {
             return q;
         }
@@ -268,8 +267,12 @@ pub fn parse_codestream(data: &[u8]) -> Result<Codestream> {
                 seen_qcd = true;
             }
             MARKER_QCC => parse_qcc(&mut c, segment)?,
-            MARKER_COM | MARKER_TLM | MARKER_PLM | MARKER_PLT | MARKER_CRG | MARKER_CPF => {}
-            MARKER_CAP => parse_cap(segment)?,
+            MARKER_COM | MARKER_PLM | MARKER_PLT | MARKER_CRG | MARKER_CPF => {}
+            MARKER_TLM => c.has_tlm = true,
+            MARKER_CAP => {
+                parse_cap(segment)?;
+                c.part15 |= be32(segment) & 0x0002_0000 != 0;
+            }
             MARKER_PPM => collect_packed(&mut c.ppm, segment, "PPM")?,
             MARKER_POC => {
                 let changes = parse_poc(&c, segment)?;
@@ -375,6 +378,24 @@ fn parse_siz(c: &mut Codestream, s: &[u8]) -> Result<()> {
     }
     if c.tile_width == 0 || c.tile_height == 0 {
         return Err(plain("jpeg2000: SIZ declares a zero-sized tile"));
+    }
+    if c.tile_x_offset > c.x_offset
+        || c.tile_y_offset > c.y_offset
+        || c.x_offset.saturating_sub(c.tile_x_offset) >= c.tile_width
+        || c.y_offset.saturating_sub(c.tile_y_offset) >= c.tile_height
+    {
+        return Err(plain("jpeg2000: SIZ tile grid misses the image origin"));
+    }
+    let nx = ceil_div_u32(c.width.saturating_sub(c.tile_x_offset), c.tile_width);
+    let ny = ceil_div_u32(c.height.saturating_sub(c.tile_y_offset), c.tile_height);
+    if nx.checked_mul(ny).is_none() {
+        return Err(plain("jpeg2000: SIZ tile count overflow"));
+    }
+    if i64::from(c.width.saturating_sub(c.x_offset))
+        .checked_mul(i64::from(c.height.saturating_sub(c.y_offset)))
+        .is_none()
+    {
+        return Err(plain("jpeg2000: SIZ image area overflow"));
     }
     let (entries, _) = tail(s, 36).as_chunks::<3>();
     if count == 0 || entries.len() < count {
@@ -670,7 +691,7 @@ fn parse_qcc(c: &mut Codestream, s: &[u8]) -> Result<()> {
     c.component_quant.insert(index, q);
     Ok(())
 }
-fn parse_quantization(s: &[u8]) -> Result<Quantization> {
+pub fn parse_quantization(s: &[u8]) -> Result<Quantization> {
     let Some((&sqcd, values)) = s.split_first() else {
         return Err(plain("jpeg2000: quantization segment is empty"));
     };
@@ -706,16 +727,21 @@ fn parse_quantization(s: &[u8]) -> Result<Quantization> {
     Ok(q)
 }
 fn component_index<'a>(c: &Codestream, s: &'a [u8]) -> Result<(i64, &'a [u8])> {
-    if c.components.len() < 257 {
+    let (index, rest) = if c.components.len() < 257 {
         let Some((&index, rest)) = s.split_first() else {
             return Err(plain("jpeg2000: component index is missing"));
         };
-        return Ok((index as i64, rest));
-    }
-    let Some((&index, rest)) = s.split_first_chunk::<2>() else {
-        return Err(plain("jpeg2000: component index is missing"));
+        (usize::from(index), rest)
+    } else {
+        let Some((&index, rest)) = s.split_first_chunk::<2>() else {
+            return Err(plain("jpeg2000: component index is missing"));
+        };
+        (usize::from(u16::from_be_bytes(index)), rest)
     };
-    Ok((u16::from_be_bytes(index) as i64, rest))
+    if index >= c.components.len() {
+        return Err(plain("jpeg2000: component index outside SIZ"));
+    }
+    Ok((index as i64, rest))
 }
 const MAX_TILES: i64 = 65535;
 fn parse_tile_part(c: &mut Codestream, data: &[u8], pos: usize) -> Result<usize> {

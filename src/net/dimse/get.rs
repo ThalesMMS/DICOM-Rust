@@ -224,15 +224,13 @@ fn handle_c_get_store_request(
         Err(_) => STATUS_C_STORE_OUT_OF_RESOURCES,
         Ok((dataset, size)) => {
             taken = size;
-            if validate_c_store_data_set(
+            if let Err(err) = validate_c_store_data_set(
                 &req.affected_sop_class_uid,
                 &req.affected_sop_instance_uid,
                 &pc,
                 Some(&dataset),
-            )
-            .is_err()
-            {
-                STATUS_C_STORE_DATA_SET_DOES_NOT_MATCH
+            ) {
+                normalize_store_status(STATUS_C_STORE_DATA_SET_DOES_NOT_MATCH, Some(&err)).0
             } else if let Err(e) = dataset.check_pixel_data_encoding(&syntax) {
                 handler_err = Some(Error::from(e));
                 STATUS_C_STORE_CANNOT_UNDERSTAND

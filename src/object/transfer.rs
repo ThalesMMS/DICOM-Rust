@@ -10,6 +10,12 @@ pub struct Syntax {
     pub deflated: bool,
 }
 impl Syntax {
+    pub fn stored_only_rtv(&self) -> bool {
+        matches!(
+            self.uid,
+            "1.2.840.10008.1.2.7.1" | "1.2.840.10008.1.2.7.2" | "1.2.840.10008.1.2.7.3"
+        )
+    }
     pub fn is_little_endian(&self) -> bool {
         !self.big_endian
     }

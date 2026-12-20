@@ -27,11 +27,13 @@ fn read_bit_depth(br: &mut BitReader) -> BitDepth {
     }
     d
 }
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct ExtraChannelInfo {
     pub kind: u32,
     pub depth: BitDepth,
     pub dim_shift: u32,
+    pub name: Vec<u8>,
+    pub spot: Option<[f32; 4]>,
 }
 fn read_extra_channel_info(br: &mut BitReader) -> ExtraChannelInfo {
     let mut e = ExtraChannelInfo {
@@ -41,6 +43,8 @@ fn read_extra_channel_info(br: &mut BitReader) -> ExtraChannelInfo {
             ..Default::default()
         },
         dim_shift: 0,
+        name: Vec::new(),
+        spot: None,
     };
     if br.bool() {
         return e;
@@ -49,15 +53,13 @@ fn read_extra_channel_info(br: &mut BitReader) -> ExtraChannelInfo {
     e.depth = read_bit_depth(br);
     e.dim_shift = br.u32(val(0), val(3), val(4), bits_off(3, 1));
     let name_len = br.u32(val(0), bits_n(4), bits_off(5, 16), bits_off(10, 48));
-    br.skip_large(8 * u64::from(name_len));
+    e.name = (0..name_len).map(|_| br.u(8) as u8).collect();
     match e.kind {
         0 => {
             br.bool();
         }
         2 => {
-            for _ in 0..4 {
-                br.f16();
-            }
+            e.spot = Some(std::array::from_fn(|_| br.f16()));
         }
         5 => {
             br.u32(val(1), bits_n(2), bits_off(4, 3), bits_off(8, 19));
@@ -119,8 +121,10 @@ fn read_colour_encoding(br: &mut BitReader) -> ColourEncoding {
             transfer = br.enum_value();
         }
     }
-    c.is_srgb =
-        c.colour_space == COLOUR_SPACE_RGB && white_point == 1 && primaries == 1 && transfer == 13;
+    c.is_srgb = white_point == 1
+        && transfer == 13
+        && (c.colour_space == COLOUR_SPACE_GREY
+            || (c.colour_space == COLOUR_SPACE_RGB && primaries == 1));
     br.enum_value();
     c
 }
@@ -136,12 +140,12 @@ pub(crate) struct ImageMetadata {
     pub modular_16bit: bool,
     pub extra_channels: Vec<ExtraChannelInfo>,
     pub xyb_encoded: bool,
-    pub custom_opsin: bool,
+    pub custom_opsin: Option<[f32; 16]>,
     pub custom_tone: bool,
     pub colour: ColourEncoding,
     pub upsampling_mask: u32,
 }
-fn read_size_header(br: &mut BitReader) -> (u64, u64) {
+pub(super) fn read_size_header(br: &mut BitReader) -> (u64, u64) {
     let small = br.bool();
     let h = if small {
         u64::from(br.u(5)).saturating_add(1).saturating_mul(8)
@@ -196,7 +200,7 @@ fn read_preview_header(br: &mut BitReader) {
         dim(br);
     }
 }
-fn read_image_metadata(br: &mut BitReader) -> ImageMetadata {
+pub(super) fn read_image_metadata(br: &mut BitReader) -> ImageMetadata {
     let mut m = ImageMetadata {
         width: 0,
         height: 0,
@@ -211,7 +215,7 @@ fn read_image_metadata(br: &mut BitReader) -> ImageMetadata {
         modular_16bit: true,
         extra_channels: Vec::new(),
         xyb_encoded: true,
-        custom_opsin: false,
+        custom_opsin: None,
         custom_tone: false,
         colour: ColourEncoding {
             want_icc: false,
@@ -261,13 +265,8 @@ fn read_image_metadata(br: &mut BitReader) -> ImageMetadata {
         br.extensions();
     }
     if !br.bool() {
-        if m.xyb_encoded {
-            m.custom_opsin = !br.bool();
-            if m.custom_opsin {
-                for _ in 0..16 {
-                    br.f16();
-                }
-            }
+        if m.xyb_encoded && !br.bool() {
+            m.custom_opsin = Some(std::array::from_fn(|_| br.f16()));
         }
         m.upsampling_mask = br.u(3);
         for (i, c) in [15, 55, 210].into_iter().enumerate() {
@@ -470,6 +469,17 @@ pub(crate) fn read_frame_header(
     br: &mut BitReader,
     m: &ImageMetadata,
 ) -> Result<FrameHeader, Error> {
+    let mut f = read_frame_fields(br, m)?;
+    if f.upsampling != 1 {
+        return Err(unsupported(format!("frame upsampling {}", f.upsampling)));
+    }
+    f.compute_dims();
+    Ok(f)
+}
+pub(super) fn read_frame_fields(
+    br: &mut BitReader,
+    m: &ImageMetadata,
+) -> Result<FrameHeader, Error> {
     let num_extra = m.extra_channels.len();
     let mut f = FrameHeader {
         upsampling: 1,
@@ -478,7 +488,7 @@ pub(crate) fn read_frame_header(
         num_passes: 1,
         is_last: true,
         gab: true,
-        epf_iters: 1,
+        epf_iters: 2,
         ec_upsampling: vec![1; num_extra],
         width: m.width,
         height: m.height,
@@ -610,10 +620,6 @@ pub(crate) fn read_frame_header(
         br.extensions();
     }
     br.check()?;
-    if f.upsampling != 1 {
-        return Err(unsupported(format!("frame upsampling {}", f.upsampling)));
-    }
-    f.compute_dims();
     Ok(f)
 }
 pub(crate) fn read_toc(

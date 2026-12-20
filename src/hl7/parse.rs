@@ -234,7 +234,7 @@ pub(super) fn valid_segment_name(name: &str) -> bool {
 fn as_str(b: &[u8]) -> &str {
     std::str::from_utf8(b).expect("ER7 splits UTF-8 text at ASCII delimiters")
 }
-fn parse_segment(
+pub(super) fn parse_segment(
     line: &str,
     d: &Delimiters,
     charset: &str,

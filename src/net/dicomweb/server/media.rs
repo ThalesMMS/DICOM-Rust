@@ -460,3 +460,60 @@ pub(crate) fn format_media_type(t: &str, params: &[(&str, &str)]) -> String {
     }
     b
 }
+pub fn select_representation<'a>(
+    header: &str,
+    available: &[&'a str],
+    syntax: &str,
+    multipart: bool,
+) -> Option<&'a str> {
+    if header.trim().is_empty() {
+        return available.first().copied();
+    }
+    let mut alternatives = Vec::new();
+    for entry in split_accept_values(header) {
+        let mut parsed = parse_accept_header(entry);
+        if parsed.is_empty()
+            && entry
+                .trim()
+                .to_ascii_lowercase()
+                .starts_with("multipart/related;")
+            && !entry.contains('"')
+        {
+            let normalized = entry
+                .split(';')
+                .map(|component| {
+                    if let Some((key, value)) = component.trim().split_once('=')
+                        && key.trim().eq_ignore_ascii_case("type")
+                        && let Some((group, sub)) = value.trim().split_once('/')
+                        && is_token(group)
+                        && is_token(sub)
+                    {
+                        return format!("type=\"{group}/{sub}\"");
+                    }
+                    component.to_owned()
+                })
+                .collect::<Vec<_>>()
+                .join(";");
+            parsed = parse_accept_header(&normalized);
+        }
+        for mut pref in parsed {
+            if pref.media_type == "multipart/*" {
+                pref.media_type = "*/*".into();
+                pref.multipart = true
+            }
+            alternatives.push(pref);
+        }
+    }
+    let mut best = None;
+    for &media in available {
+        let Some(p) = best_matching_media_preference(&alternatives, media, syntax, multipart)
+        else {
+            continue;
+        };
+        let rank = (p.quality, media_preference_specificity(&p, media, syntax)?);
+        if rank.0 > 0. && best.as_ref().is_none_or(|(old, _)| rank > *old) {
+            best = Some((rank, media))
+        }
+    }
+    best.map(|(_, value)| value)
+}

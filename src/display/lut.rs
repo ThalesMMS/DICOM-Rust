@@ -113,7 +113,7 @@ impl Lut {
         if self.entries.is_empty() {
             return 0;
         }
-        let index = value.wrapping_sub(self.first_mapped).max(0);
+        let index = value.saturating_sub(self.first_mapped).max(0);
         let last = self.entries.len() as i64 - 1;
         self.entries[index.min(last) as usize]
     }

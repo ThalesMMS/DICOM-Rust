@@ -335,7 +335,9 @@ pub(crate) fn read_jpeg_data(payload: &[u8]) -> Result<JpegData, Error> {
                 if m.len() < 17 {
                     return Err(corrupt("ICC marker too small"));
                 }
-                num_icc = num_icc.wrapping_add(1);
+                num_icc = num_icc
+                    .checked_add(1)
+                    .ok_or_else(|| corrupt("ICC marker count exceeds 255"))?;
                 if let Some([marker, _, _, name @ .., count]) = m.get_mut(..16) {
                     *marker = 0xE2;
                     name.copy_from_slice(ICC_PROFILE_TAG);

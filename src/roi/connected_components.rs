@@ -328,6 +328,51 @@ pub fn connected_components(mask: &RasterMask, eight_connected: bool) -> Vec<Ras
     );
     out
 }
+pub fn largest_component_anchor(
+    mask: &RasterMask,
+    eight_connected: bool,
+) -> Option<super::Point2D> {
+    let volume = RunVolume::new(vec![0], vec![mask]);
+    let (labels, count) = volume.label(RunAdjacency {
+        in_plane: i64::from(eight_connected),
+        ..Default::default()
+    });
+    let mut moments = vec![(0i64, 0., 0.); count];
+    let mut runs = labels.iter();
+    mask.for_each_run(|y, run| {
+        let n = run.end - run.start;
+        let (area, sx, sy) = &mut moments[*runs.next().expect("one label per run")];
+        *area += n;
+        *sx += n as f64 * (run.start as f64 + (run.end - 1) as f64) / 2.;
+        *sy += n as f64 * y as f64;
+    });
+    let (largest, &(area, sx, sy)) = moments.iter().enumerate().rev().max_by_key(|(_, m)| m.0)?;
+    let centroid = super::Point2D::new(sx / area as f64, sy / area as f64);
+    let mut nearest = None;
+    let mut minimum = f64::INFINITY;
+    let mut runs = labels.iter();
+    mask.for_each_run(|y, run| {
+        if runs.next() != Some(&largest) {
+            return;
+        }
+        let x = centroid
+            .x
+            .round()
+            .clamp(run.start as f64, (run.end - 1) as f64);
+        let dy = y as f64 - centroid.y;
+        let dx = x - centroid.x;
+        let distance = dx * dx + dy * dy;
+        if distance < minimum {
+            minimum = distance;
+            nearest = Some(if dx.abs() <= 0.5 && dy.abs() <= 0.5 {
+                centroid
+            } else {
+                super::Point2D::new(x, y as f64)
+            });
+        }
+    });
+    nearest
+}
 pub fn connected_components_3d(seg: &Segmentation3D) -> Vec<Segmentation3D> {
     connected_components_3d_with_connectivity(seg, CONNECTIVITY_6).unwrap_or_default()
 }

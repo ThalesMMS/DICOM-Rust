@@ -153,8 +153,15 @@ pub fn recover_un(
 ) -> Result<(Object, UnRecoveryReport), UnRecoveryFailure> {
     recover_un_impl(o, opts, None)
 }
-pub(crate) type PrivateVrLookup<'a> = &'a dyn Fn(&str, Tag) -> Option<Vr>;
+pub type PrivateVrLookup<'a> = &'a dyn Fn(&str, Tag, Option<&[u8]>) -> Option<Vr>;
 pub(crate) fn recover_un_with_private(
+    o: &Object,
+    opts: &UnRecoveryOptions,
+    private: &dyn Fn(&str, Tag) -> Option<Vr>,
+) -> Result<(Object, UnRecoveryReport), UnRecoveryFailure> {
+    recover_un_impl(o, opts, Some(&|creator, tag, _| private(creator, tag)))
+}
+pub fn recover_un_with_catalog(
     o: &Object,
     opts: &UnRecoveryOptions,
     private: PrivateVrLookup<'_>,
@@ -354,7 +361,7 @@ impl Recoverer<'_> {
         if tag.group == 0x0002 {
             return self.keep(element_path, tag, UnReason::FileMetaGroup);
         }
-        let vr = match lookup(tag, reservations, self.private) {
+        let vr = match lookup(tag, reservations, self.private, element.raw()) {
             Lookup::Keep(reason) => return self.keep(element_path, tag, reason),
             Lookup::Vr(vr) => vr,
             Lookup::Contextual(context) => {
@@ -509,12 +516,13 @@ fn lookup(
     tag: Tag,
     reservations: &PrivateReservations,
     private: Option<PrivateVrLookup<'_>>,
+    raw: Option<&[u8]>,
 ) -> Lookup {
     if is_private_data_tag(tag) {
         let Ok(creator) = reservations.creator(tag) else {
             return Lookup::Keep(UnReason::PrivateNoCreator);
         };
-        match private.and_then(|p| p(&creator, tag)) {
+        match private.and_then(|p| p(&creator, tag, raw)) {
             Some(Vr::UN) => return Lookup::Keep(UnReason::DictionaryUn),
             Some(vr) => return Lookup::Vr(vr),
             None => {}

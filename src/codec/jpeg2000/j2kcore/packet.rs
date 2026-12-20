@@ -5,6 +5,35 @@ use super::codestream::{
 use super::geometry::{CodeBlock, TileComponent, floor_div_pow2, log2, shl};
 use super::{CoreError, Result, errorf};
 use std::collections::{HashMap, HashSet};
+pub fn empty_packet_length(
+    data: &[u8],
+    block_grids: &[(usize, usize)],
+    eph: bool,
+) -> Result<Option<usize>> {
+    if !matches!(block_grids.len(), 1 | 3) {
+        return Err(errorf("expected one LL band or three detail bands"));
+    }
+    let mut budget = 1usize << 20;
+    for &(columns, rows) in block_grids {
+        budget = columns
+            .checked_mul(rows)
+            .and_then(|n| budget.checked_sub(n))
+            .ok_or_else(|| errorf("packet block grid exceeds budget"))?;
+    }
+    let mut header = BitReader::new(data);
+    if header.read_bit()? != 0 {
+        return Ok(None);
+    }
+    header.align();
+    let end = header.offset();
+    if !eph {
+        return Ok(Some(end));
+    }
+    if be16(data.get(end..).unwrap_or_default()) != Some(0xff92) {
+        return Err(errorf("missing end-of-packet-header marker"));
+    }
+    Ok(Some(end.saturating_add(2)))
+}
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Segment {
     pub data: Vec<u8>,

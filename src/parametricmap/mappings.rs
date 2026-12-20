@@ -146,6 +146,19 @@ fn decode_frame_mappings(
         out.mappings.push(mapping);
     }
     if out.mappings.len() > 1 {
+        let mut labels = out
+            .mappings
+            .iter()
+            .map(|m| m.label.as_str())
+            .filter(|s| !s.is_empty());
+        if let Some(first) = labels.next()
+            && labels.any(|label| label != first)
+        {
+            return Err(Error::wrap(
+                Kind::AmbiguousMapping,
+                "incompatible LUT labels",
+            ));
+        }
         sort_by_first_value(&mut out.mappings);
         for i in 0..out.mappings.len() {
             if !out.mappings[i].has_range

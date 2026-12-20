@@ -98,7 +98,7 @@ impl Plane {
         top * (1.0 - ay) + bottom * ay
     }
 }
-fn render_jpeg(j: &JpegData, is_ycbcr: bool, bits: u32) -> Image {
+pub(super) fn render_jpeg(j: &JpegData, is_ycbcr: bool, bits: u32) -> Image {
     let max_h = j.components.iter().map(|c| c.h_samp).fold(1, usize::max);
     let max_v = j.components.iter().map(|c| c.v_samp).fold(1, usize::max);
     let log2_ratio = |r: usize| u32::from(r >= 2);

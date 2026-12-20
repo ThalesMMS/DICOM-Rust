@@ -338,6 +338,29 @@ impl Object {
     pub fn get_uid(&self, tag: Tag) -> Option<String> {
         self.get_uids(tag)?.into_iter().next()
     }
+    pub fn bounded_uid(&self, tag: Tag) -> Option<String> {
+        let elem = self.get(tag)?;
+        if elem.vr() != Vr::UI {
+            return None;
+        }
+        let raw = match &elem.value {
+            Value::Raw(bytes) => bytes.as_slice(),
+            Value::Strings(values) => match values.as_slice() {
+                [] => &[][..],
+                [value] => value.as_bytes(),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        if raw.len() > 64 {
+            return None;
+        }
+        let value = raw.strip_suffix(&[0]).unwrap_or(raw);
+        if value.contains(&0) || value.contains(&b'\\') {
+            return None;
+        }
+        Some(normalize_uid(std::str::from_utf8(value).ok()?).to_owned())
+    }
     fn numeric_strings(&self, tag: Tag, vr: Vr) -> Result<Vec<String>, Error> {
         let elem = self.must_get(tag)?;
         if elem.vr() != vr {

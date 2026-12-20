@@ -14,32 +14,38 @@ const TAG_RESCALE_INTERCEPT: Tag = Tag::new(0x0028, 0x1052);
 const TAG_RESCALE_SLOPE: Tag = Tag::new(0x0028, 0x1053);
 pub fn window_from_object(obj: &Object) -> Option<Window> {
     let (voi, _) = display::voi_from_object(obj, LutOptions::default());
-    (voi.width > 0.0).then_some(Window {
+    (voi.lut.is_some() || voi.width > 0.0).then_some(Window {
         center: voi.center,
         width: voi.width,
         function: voi.function,
-        lut: None,
+        lut: voi.lut,
     })
 }
 pub fn window_at(obj: &Object, frame_index: i64) -> Option<Window> {
     let (voi, _) = display::voi_at(obj, frame_index, LutOptions::default());
-    (voi.width > 0.0).then_some(Window {
+    (voi.lut.is_some() || voi.width > 0.0).then_some(Window {
         center: voi.center,
         width: voi.width,
         function: voi.function,
-        lut: None,
+        lut: voi.lut,
     })
 }
 pub fn rescale_at(obj: &Object, frame_index: i64) -> Rescale {
+    modality_at(obj, frame_index).0
+}
+fn modality_at(obj: &Object, frame_index: i64) -> (Rescale, Option<display::Lut>) {
     let (modality, _) = display::modality_lut_at(obj, frame_index, LutOptions::default());
-    Rescale {
-        slope: if modality.slope == 0.0 {
-            1.0
-        } else {
-            modality.slope
+    (
+        Rescale {
+            slope: if modality.slope == 0.0 {
+                1.0
+            } else {
+                modality.slope
+            },
+            intercept: modality.intercept,
         },
-        intercept: modality.intercept,
-    }
+        modality.lut,
+    )
 }
 pub fn rescale_from_object(obj: &Object) -> Rescale {
     super::frame::rescale_from(
@@ -95,23 +101,27 @@ pub fn frame_options_at(
         big_endian,
         ..FrameOptions::default()
     };
-    if normalized_photometric(&obj.get_string(TAG_PHOTOMETRIC).unwrap_or_default()) == "ARGB" {
+    if matches!(
+        normalized_photometric(&obj.get_string(TAG_PHOTOMETRIC).unwrap_or_default()).as_str(),
+        "ARGB" | "PALETTE COLOR"
+    ) {
         opts.palette = display::palette_from_object(obj, LutOptions::default())
             .map_err(|e| PixelError::new(PixelErrorKind::Display, e.to_string()))?;
     }
     if let Some(window) = window_at(obj, index) {
-        opts.window.center = window.center;
-        opts.window.width = window.width;
-        opts.window.function = window.function;
+        opts.window = window;
     }
-    opts.rescale = rescale_at(obj, index);
+    (opts.rescale, opts.modality_lut) = modality_at(obj, index);
     Ok(opts)
 }
 pub fn extract_frames(file: &File) -> Result<Vec<Frame>, PixelError> {
     let ds = &file.dataset;
     let uid = file.transfer_syntax.uid;
     let mut palette = None;
-    if normalized_photometric(&ds.get_string(TAG_PHOTOMETRIC).unwrap_or_default()) == "ARGB" {
+    if matches!(
+        normalized_photometric(&ds.get_string(TAG_PHOTOMETRIC).unwrap_or_default()).as_str(),
+        "ARGB" | "PALETTE COLOR"
+    ) {
         palette = display::palette_from_object(ds, LutOptions::default())
             .map_err(|e| PixelError::new(PixelErrorKind::Display, e.to_string()))?;
     }
@@ -122,11 +132,9 @@ pub fn extract_frames(file: &File) -> Result<Vec<Frame>, PixelError> {
             ..FrameOptions::default()
         };
         if let Some(window) = window_at(ds, index) {
-            opts.window.center = window.center;
-            opts.window.width = window.width;
-            opts.window.function = window.function;
+            opts.window = window;
         }
-        opts.rescale = rescale_at(ds, index);
+        (opts.rescale, opts.modality_lut) = modality_at(ds, index);
         opts
     };
     if is_jpip_referenced_transfer_syntax(uid) {
@@ -181,6 +189,34 @@ pub fn extract_frames(file: &File) -> Result<Vec<Frame>, PixelError> {
             new_encapsulated_frame(i as i64, data, metadata.clone(), options_at(i as i64))
         })
         .collect())
+}
+pub fn extract_frame(file: &File, index: i64) -> Result<Option<Frame>, PixelError> {
+    let syntax = &file.transfer_syntax;
+    if file.dataset.get(Tag::new(0x0028, 0x0008)).is_some()
+        && let Ok(metadata) = extract_metadata(&file.dataset)
+        && metadata.number_of_frames > 1
+        && (!syntax.encapsulated || metadata.samples_per_pixel == 1)
+        && !is_jpip_referenced_transfer_syntax(syntax.uid)
+        && !is_video_transfer_syntax(syntax.uid)
+    {
+        let count = metadata.number_of_frames;
+        if !(0..count).contains(&index) {
+            return Ok(None);
+        }
+        if let Ok((decoded, data, encapsulated)) =
+            super::frame_reader::decode_file_frame(file, index, None)
+            && decoded == metadata
+        {
+            let opts = frame_options_at(&file.dataset, syntax.big_endian, index)?;
+            let frame = if encapsulated {
+                new_encapsulated_frame(index, data, metadata, opts)
+            } else {
+                new_native_frame(index, data, metadata, opts)
+            };
+            return Ok(Some(frame));
+        }
+    }
+    Ok(extract_frames(file)?.into_iter().nth(index as usize))
 }
 pub fn render_frame(file: &File, index: i64) -> Result<FrameImage, PixelError> {
     let frames = extract_frames(file)?;

@@ -2,6 +2,10 @@
 use crate::object::{Element, Object, Tag, Value};
 use std::fmt;
 mod bodyparts;
+pub fn body_part_regions()
+-> impl Iterator<Item = (&'static str, &'static str, &'static str, &'static str)> {
+    bodyparts::BODY_PART_REGIONS.iter().copied()
+}
 mod classic;
 mod concat_split;
 mod concatenation;

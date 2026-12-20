@@ -76,6 +76,9 @@ fn slot_node(name: &str, value: &str) -> Node {
         element(NS_RIM, "ValueList", "", &[]).with(vec![element(NS_RIM, "Value", value, &[])]),
     ])
 }
+pub fn manifest_query_xml(patient: &PatientId, home: &str) -> Vec<u8> {
+    marshal(&query_body(patient, true, home))
+}
 fn query_body(patient: &PatientId, manifests_only: bool, home: &str) -> Node {
     let mut slots = vec![
         slot_node("$XDSDocumentEntryPatientId", &format!("'{}'", patient.cx())),
@@ -198,7 +201,10 @@ impl Client {
         body: Node,
     ) -> Result<Node, Error> {
         let msg = new_message_id();
-        let wire = marshal(&envelope(action, endpoint, &msg, body));
+        let wire = wire::secured_soap(
+            &envelope(action, endpoint, &msg, body),
+            self.assertion(endpoint)?.as_deref(),
+        )?;
         if wire.len() as i64 > MAX_SOAP_BYTES {
             return Err(Error::Limit);
         }

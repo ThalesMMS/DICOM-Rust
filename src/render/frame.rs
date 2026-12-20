@@ -209,6 +209,12 @@ pub(crate) fn grayscale_display_frame<'a>(
             format!("BitsAllocated={ba}"),
         ));
     }
+    if ba == 32 && metadata.pixel_representation > 1 {
+        return Err(frame_error(
+            "invalid frame metadata",
+            format!("PixelRepresentation={}", metadata.pixel_representation),
+        ));
+    }
     if photometric != "MONOCHROME1" && photometric != "MONOCHROME2" {
         return Err(frame_error(
             "unsupported PhotometricInterpretation",
@@ -244,6 +250,10 @@ pub(crate) fn grayscale_display_frame<'a>(
     })
 }
 pub(crate) fn decode_grayscale_f32(slice: &Frame) -> Result<Vec<f32>, RenderError> {
+    let frame = grayscale_plane(slice)?;
+    display::decode_modality_f32(&frame).map_err(|e| RenderError::other(e.to_string()))
+}
+pub(crate) fn grayscale_plane(slice: &Frame) -> Result<display::Frame<'_>, RenderError> {
     let metadata = effective_frame_metadata(slice);
     let rows = i64::from(metadata.rows);
     let cols = i64::from(metadata.columns);
@@ -254,8 +264,7 @@ pub(crate) fn decode_grayscale_f32(slice: &Frame) -> Result<Vec<f32>, RenderErro
         ));
     }
     let photometric = normalized_photometric(&metadata.photometric_interpretation);
-    let frame = grayscale_display_frame(slice, &metadata, &photometric, rows, cols)?;
-    display::decode_modality_f32(&frame).map_err(|e| RenderError::other(e.to_string()))
+    grayscale_display_frame(slice, &metadata, &photometric, rows, cols)
 }
 pub(crate) fn decode_color_rgba(slice: &Frame) -> Result<Vec<u8>, RenderError> {
     let metadata = effective_frame_metadata(slice);
@@ -308,6 +317,24 @@ pub fn sample_pixel_value(
     x: i64,
     y: i64,
 ) -> Option<PixelValue> {
+    let (stored, rescaled) =
+        sample_pixel_value_wide(metadata, big_endian, pixel_bytes, rescale, x, y)?;
+    Some(PixelValue {
+        x,
+        y,
+        stored: i32::try_from(stored).ok()?,
+        rescaled,
+    })
+}
+#[doc(hidden)]
+pub fn sample_pixel_value_wide(
+    metadata: &Metadata,
+    big_endian: bool,
+    pixel_bytes: &[u8],
+    rescale: Rescale,
+    x: i64,
+    y: i64,
+) -> Option<(i64, f64)> {
     if x < 0 || y < 0 || metadata.samples_per_pixel != 1 {
         return None;
     }
@@ -316,36 +343,29 @@ pub fn sample_pixel_value(
     if cols <= 0 || rows <= 0 || x >= cols || y >= rows {
         return None;
     }
-    let bytes_per_sample = i64::from(metadata.bits_allocated / 8);
-    if bytes_per_sample != 1 && bytes_per_sample != 2 {
-        return None;
-    }
-    let offset = (y * cols + x) * bytes_per_sample;
-    if offset < 0 || offset + bytes_per_sample > pixel_bytes.len() as i64 {
-        return None;
-    }
-    let stored = stored_pixel_value(&pixel_bytes[offset as usize..], metadata, big_endian);
+    let reader = sample_reader(metadata, big_endian)?;
+    let offset = usize::try_from(y * cols + x)
+        .ok()?
+        .checked_mul(reader.width())?;
+    let sample = pixel_bytes.get(offset..)?.get(..reader.width())?;
+    let stored = reader.value(sample);
     let (slope, intercept) = sanitized_rescale(rescale);
-    Some(PixelValue {
-        x,
-        y,
-        stored,
-        rescaled: f64::from(stored) * slope + intercept,
-    })
+    Some((stored, stored as f64 * slope + intercept))
 }
-fn stored_pixel_value(data: &[u8], metadata: &Metadata, big_endian: bool) -> i32 {
-    let ba = metadata.bits_allocated;
-    if ba != 8 && ba != 16 {
-        return 0;
+fn sample_reader(md: &Metadata, big_endian: bool) -> Option<StoredSampleReader> {
+    let bits = i64::from(md.bits_allocated);
+    let stored = i64::from(md.bits_stored);
+    let high = i64::from(md.high_bit);
+    let signed = md.pixel_representation != 0;
+    match bits {
+        8 | 16 => Some(StoredSampleReader::legacy(
+            bits, stored, high, signed, big_endian,
+        )),
+        32 if md.pixel_representation <= 1 => {
+            StoredSampleReader::new(bits, stored, high, signed, big_endian).ok()
+        }
+        _ => None,
     }
-    let reader = StoredSampleReader::legacy(
-        i64::from(ba),
-        i64::from(metadata.bits_stored),
-        i64::from(metadata.high_bit),
-        metadata.pixel_representation != 0,
-        big_endian,
-    );
-    reader.value(data) as i32
 }
 pub fn render_frame(
     slice: Option<&Frame>,
@@ -358,6 +378,7 @@ pub fn render_frame(
     let metadata = effective_frame_metadata(&slice);
     let window = normalize_window(window, &slice.default_window);
     let opts = FrameOptions {
+        modality_lut: None,
         big_endian: slice.big_endian,
         window: Window {
             center: window.center,
@@ -426,6 +447,7 @@ pub struct AutoWindowOptions {
 struct StoredHistogram {
     base: i64,
     counts: Vec<i64>,
+    offsets: Vec<u32>,
     lo: i64,
     hi: i64,
     total: i64,
@@ -445,26 +467,25 @@ fn stored_histogram(slice: &Frame, opts: &AutoWindowOptions) -> Option<StoredHis
         return None;
     }
     let (columns, rows) = (i64::from(md.columns), i64::from(md.rows));
-    let bytes_per_sample = i64::from(md.bits_allocated / 8);
-    if columns <= 0 || rows <= 0 || (bytes_per_sample != 1 && bytes_per_sample != 2) {
+    let reader = sample_reader(md, slice.big_endian)?;
+    let bytes_per_sample = reader.width() as i64;
+    let wide = bytes_per_sample == 4;
+    if columns <= 0 || rows <= 0 || (wide && columns * rows * 4 > slice.pixel_bytes.len() as i64) {
         return None;
     }
-    let signed = md.pixel_representation != 0;
-    let reader = StoredSampleReader::legacy(
-        i64::from(md.bits_allocated),
-        i64::from(md.bits_stored),
-        i64::from(md.high_bit),
-        signed,
-        slice.big_endian,
-    );
-    let base = if signed {
+    let base = if reader.signed() {
         -1i64 << (8 * bytes_per_sample - 1)
     } else {
         0
     };
     let mut out = StoredHistogram {
         base,
-        counts: vec![0; 1 << (8 * bytes_per_sample)],
+        counts: if wide {
+            Vec::new()
+        } else {
+            vec![0; 1 << (8 * bytes_per_sample)]
+        },
+        offsets: Vec::new(),
         lo: i64::MAX,
         hi: i64::MIN,
         total: 0,
@@ -479,6 +500,12 @@ fn stored_histogram(slice: &Frame, opts: &AutoWindowOptions) -> Option<StoredHis
         if x0 >= x1 || y0 >= y1 {
             (x0, y0, x1, y1) = (0, 0, 0, 0);
         }
+    }
+    let collect_offsets = wide && opts.strategy != AutoWindowStrategy::MinMax;
+    if collect_offsets {
+        out.offsets
+            .try_reserve_exact(((x1 - x0) * (y1 - y0)) as usize)
+            .ok()?;
     }
     let pixels = &slice.pixel_bytes;
     for y in y0..y1 {
@@ -497,10 +524,11 @@ fn stored_histogram(slice: &Frame, opts: &AutoWindowOptions) -> Option<StoredHis
                 continue;
             }
             let index = stored - out.base;
-            if index < 0 || index >= out.counts.len() as i64 {
-                continue;
+            if collect_offsets {
+                out.offsets.push(index as u32);
+            } else if !wide {
+                out.counts[index as usize] += 1;
             }
-            out.counts[index as usize] += 1;
             out.total += 1;
             out.lo = out.lo.min(stored);
             out.hi = out.hi.max(stored);
@@ -513,8 +541,14 @@ pub fn auto_window(slice: Option<&Frame>) -> Option<WindowLevel> {
 }
 pub fn auto_window_with(slice: Option<&Frame>, opts: &AutoWindowOptions) -> Option<WindowLevel> {
     let slice = load_frame(slice).ok()?;
-    let h = stored_histogram(&slice, opts)?;
+    let mut h = stored_histogram(&slice, opts)?;
     let (lo, hi) = match opts.strategy {
+        AutoWindowStrategy::MinMaxIgnoreExtremes if !h.offsets.is_empty() => {
+            let values = h.offsets.iter().map(|&offset| h.base + i64::from(offset));
+            let first = values.clone().filter(|&v| v > h.lo).min()?;
+            let last = values.filter(|&v| v < h.hi).max()?;
+            (first, last)
+        }
         AutoWindowStrategy::MinMaxIgnoreExtremes => {
             let (mut first, mut last) = (h.lo + 1, h.hi - 1);
             while first <= last && h.count(first) == 0 {
@@ -538,6 +572,14 @@ pub fn auto_window_with(slice: Option<&Frame>, opts: &AutoWindowOptions) -> Opti
             }
             let threshold = crate::fmath::f64_to_i64(ignore * h.total as f64);
             let mut lo = h.lo;
+            if threshold > 0 && !h.offsets.is_empty() {
+                let index = threshold as usize;
+                let right = h.offsets.len() - index;
+                let lower = *h.offsets.select_nth_unstable(index - 1).1;
+                let upper = *h.offsets.select_nth_unstable(right).1;
+                let (lo, hi) = (h.base + i64::from(lower) + 1, h.base + i64::from(upper));
+                return (lo < hi).then(|| rescaled_window(lo, hi, slice.rescale));
+            }
             if threshold > 0 {
                 let mut sum = 0;
                 let mut value = h.lo;

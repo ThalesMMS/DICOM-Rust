@@ -466,7 +466,8 @@ impl FileStream {
             &self.req.presentation_context,
             Some(&parsed.dataset),
         ) {
-            return (STATUS_C_STORE_DATA_SET_DOES_NOT_MATCH, Err(e));
+            let status = normalize_store_status(STATUS_C_STORE_DATA_SET_DOES_NOT_MATCH, Some(&e)).0;
+            return (status, Err(e));
         }
         if let Err(e) = parsed
             .dataset
