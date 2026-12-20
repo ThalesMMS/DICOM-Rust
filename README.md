@@ -8,7 +8,7 @@ them.
 
 ```toml
 [dependencies]
-dicom-rust = "0.1"
+dicom-rust = { git = "https://github.com/ThalesMMS/DICOM-Rust.git", rev = "437e42de4d16c5628a522b30584f61352d0d9019" }
 ```
 
 ## Quick start

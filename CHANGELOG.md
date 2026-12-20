@@ -10,6 +10,47 @@ Each release ends with a "Release gates" note: the result of the
 hour-per-target fuzz run, the public API diff against the previous version
 and the minimum supported Rust version.
 
+## [0.4.0] - 2026-12-20
+
+### Breaking
+
+- Update struct literals for new fields in frame and acquisition metadata,
+  JPEG 2000 codestreams, de-identification, presentation states, print and
+  C-STORE options, plaque measurements and structured reports.
+- Exhaustive matches must handle new variants of JPEG `ColorConversion`,
+  `DecoderRegistry`, Upper Layer `Kind` and perfusion `Method`.
+  `Method::ALL` now includes `DelayCorrected` and has four entries.
+
+### Added
+
+- Deflated Image Frame support, layered JPEG 2000 encoding, JPEG XL and
+  cine inspection, seekable NIfTI frames and compressed SEG decoding.
+- Spectral CT and MR protocol metadata, T1 and Tofts fitting, synthetic
+  diffusion images and delay-corrected perfusion.
+- Interactive DICOMweb retrieval, XDS-I cross-gateway access, MLLP channels
+  and TLS support for print listeners.
+
+### Fixed
+
+- Correct lossless JPEG prediction after restarts, retain rounded slice
+  origins and preserve long structured report codes.
+- Require `p521` 0.14.1 or later in the 0.14 series.
+
+### Changed output
+
+- Binary SEG masks use continuous bit packing across frames. Header reads
+  return frame geometry without decoding masks.
+- Grayscale rendering applies modality and VOI lookup tables at the stored
+  precision. Reformatting avoids an extra sample at exact spacing multiples.
+- GSPS writes Laterality once. Large RT contours use UN to retain decimal
+  coordinates. Worklist queries write nested tags in order.
+
+### Release gates
+
+- Rust 1.88. The public API snapshot includes the breaking changes above.
+- The hour-long run for each fuzz target and native Linux and macOS test
+  runs are pending.
+
 ## [0.3.0] - 2026-12-11
 
 ### Breaking
@@ -274,6 +315,7 @@ First release.
   next diff.
 - Minimum supported Rust version: 1.88.
 
+[0.4.0]: https://github.com/ThalesMMS/DICOM-Rust/compare/v0.3.0...437e42de4d16c5628a522b30584f61352d0d9019
 [0.3.0]: https://github.com/ThalesMMS/dicom-rust/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ThalesMMS/dicom-rust/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ThalesMMS/dicom-rust/releases/tag/v0.1.0
