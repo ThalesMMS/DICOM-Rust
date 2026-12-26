@@ -59,7 +59,9 @@ fn encode_store_metadata(
     let mut encoded = Vec::with_capacity(instances.len());
     for (index, instance) in instances.iter().enumerate() {
         let Some(instance) = instance else {
-            return Err(other(format!("STOW-RS metadata instance {index} is nil")));
+            return Err(other(format!(
+                "STOW-RS metadata instance {index} is missing"
+            )));
         };
         if instance.elements().iter().any(|e| e.tag().group == 0x0002) {
             return Err(other(format!(
@@ -913,7 +915,6 @@ impl StagedBulkDataResolver<'_> {
         let mut stage: Option<Box<dyn BulkDataStage>> = None;
         let mut count: i64 = 0;
         let mut total: i64 = 0;
-        let mut nil_stage = false;
         let result = self.client.stream_resource_eof(ctx, &url, &mut |part| {
             count += 1;
             if count != 1 {
@@ -922,7 +923,6 @@ impl StagedBulkDataResolver<'_> {
                 )));
             }
             let Some(mut opened) = staging.begin_bulk_data(ctx, limit)? else {
-                nil_stage = true;
                 return Err(other("bulk staging returned no stage"));
             };
             let mut buffer = vec![0u8; chunk];
@@ -939,7 +939,7 @@ impl StagedBulkDataResolver<'_> {
                     }
                     match opened.write(&buffer[..n]) {
                         Ok(written) if written == n => {}
-                        Ok(_) => break Err(other("short write")),
+                        Ok(_) => break Err(other("incomplete write")),
                         Err(e) => break Err(e),
                     }
                     read += n as i64;
@@ -954,7 +954,7 @@ impl StagedBulkDataResolver<'_> {
                 if n == 0 {
                     empty_reads += 1;
                     if empty_reads == 100 {
-                        break Err(other("multiple Read calls return no data or error"));
+                        break Err(other("repeated reads return no data and no error"));
                     }
                 }
             };
@@ -976,7 +976,6 @@ impl StagedBulkDataResolver<'_> {
             } else {
                 err
             };
-            let _ = nil_stage;
             return Err(close_stage(&mut stage, err));
         }
         if count != 1 || stage.is_none() {

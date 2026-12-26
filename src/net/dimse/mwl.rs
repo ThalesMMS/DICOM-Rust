@@ -476,7 +476,7 @@ pub fn match_modality_worklist(
     candidate: Option<&Object>,
 ) -> Result<bool> {
     let Some(candidate) = candidate else {
-        return Err(Error::new("dicom dimse: nil MWL candidate"));
+        return Err(Error::new("dicom dimse: missing MWL candidate"));
     };
     if let Some(offset) = candidate.get_string(TAG_MWL_TIMEZONE_OFFSET_FROM_UTC) {
         if validate_mwl_timezone_offset(&offset).is_err() {
@@ -1973,7 +1973,7 @@ pub(crate) fn project_modality_worklist_result_with_limits(
     max_depth: i64,
 ) -> Result<Object> {
     let Some(candidate) = candidate else {
-        return Err(Error::new("dicom dimse: nil MWL result"));
+        return Err(Error::new("dicom dimse: missing MWL result"));
     };
     if max_elements <= 0 || max_bytes <= 0 || max_depth <= 0 {
         return Err(resource_limit());

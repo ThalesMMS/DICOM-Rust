@@ -25,8 +25,8 @@ impl fmt::Display for AdmissionError {
             AdmissionError::Invalid(detail) => {
                 write!(f, "dicom: invalid memory admission: {detail}")
             }
-            AdmissionError::Context(CtxKind::Canceled) => f.write_str("context canceled"),
-            AdmissionError::Context(_) => f.write_str("context deadline exceeded"),
+            AdmissionError::Context(CtxKind::Canceled) => f.write_str("canceled"),
+            AdmissionError::Context(_) => f.write_str("deadline exceeded"),
         }
     }
 }

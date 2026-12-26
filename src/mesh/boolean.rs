@@ -354,7 +354,7 @@ impl<'a> Run<'a> {
         for input in 0..2 {
             let source = self.inputs[input];
             let Some(m) = source.mesh.filter(|_| source.reference.len() <= 4096) else {
-                return Err(boolean_error("nil mesh/source reference"));
+                return Err(boolean_error("missing mesh/source reference"));
             };
             self.meshes[input] = m;
             let (n, t) = (m.vertices.len() as i64, m.triangles.len() as i64);
@@ -416,9 +416,9 @@ impl<'a> Run<'a> {
                     hi: tri[0],
                 };
                 for p in &tri[1..] {
-                    for a in 0..3 {
-                        limits.lo[a] = fmath::min(limits.lo[a], p[a]);
-                        limits.hi[a] = fmath::max(limits.hi[a], p[a]);
+                    for (a, &coord) in p.iter().enumerate() {
+                        limits.lo[a] = fmath::min(limits.lo[a], coord);
+                        limits.hi[a] = fmath::max(limits.hi[a], coord);
                     }
                 }
                 boxes[input].push(limits);
@@ -1389,7 +1389,9 @@ impl Run<'_> {
         let converted = [f64::from(f[0]), f64::from(f[1]), f64::from(f[2])];
         let d = sub3(p, converted);
         if converted.iter().any(|c| !c.is_finite()) || dot3(d, d).sqrt() > self.o.tolerance_mm {
-            return Err(boolean_error("float32 position exceeds tolerance"));
+            return Err(boolean_error(
+                "a position moves by more than the tolerance as a 32-bit float",
+            ));
         }
         for (i, q) in points.items.iter().enumerate() {
             self.step()?;
@@ -1399,7 +1401,7 @@ impl Run<'_> {
             }
             if f == mesh.vertices[i] {
                 return Err(boolean_error(format!(
-                    "float32 merges distinct positions (separation={} roundoff={})",
+                    "distinct positions become equal as 32-bit floats (separation={} roundoff={})",
                     format_float(dot3(d, d).sqrt(), 'g', -1),
                     format_float(self.eps, 'g', -1)
                 )));

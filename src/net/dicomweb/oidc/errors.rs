@@ -129,8 +129,8 @@ impl fmt::Display for OidcError {
         match self {
             OidcError::Sentinel(s) => f.write_str(s.text()),
             OidcError::Protocol(e) => e.fmt(f),
-            OidcError::Canceled => f.write_str("context canceled"),
-            OidcError::DeadlineExceeded => f.write_str("context deadline exceeded"),
+            OidcError::Canceled => f.write_str("canceled"),
+            OidcError::DeadlineExceeded => f.write_str("deadline exceeded"),
             OidcError::Other(text) => f.write_str(text),
         }
     }

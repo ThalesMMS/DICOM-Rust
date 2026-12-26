@@ -909,9 +909,9 @@ pub(crate) fn classify_delivery_failure(err: Option<&Error>) -> DeliveryFailureC
             return DeliveryFailureClass::Timeout;
         }
         let text = d.text();
-        if text.starts_with("dial tcp")
-            || text.contains("read tcp")
-            || text.contains("write tcp")
+        if text.starts_with("connect to ")
+            || text.contains("read on the connection from ")
+            || text.contains("write on the connection from ")
             || d.is_ul(ul::Kind::Closed)
         {
             return DeliveryFailureClass::CallbackOffline;

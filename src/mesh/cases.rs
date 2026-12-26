@@ -25,14 +25,12 @@ fn build_case_table() -> CaseTable {
     let mut edges = [CubeEdge::default(); 12];
     let mut edge_id = [[0usize; 8]; 8];
     let mut n = 0;
-    for a in 0..8usize {
+    for base in 0u8..8 {
+        let a = usize::from(base);
         for axis in 0..3 {
             if (a >> axis) & 1 == 0 {
                 let b = a | (1 << axis);
-                edges[n] = CubeEdge {
-                    base: a as u8,
-                    axis: axis as u8,
-                };
+                edges[n] = CubeEdge { base, axis };
                 edge_id[a][b] = n;
                 edge_id[b][a] = n;
                 n += 1;

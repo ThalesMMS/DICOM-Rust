@@ -16,10 +16,8 @@ const MAX_RGB_CINE_FRAMES: i64 = 10000;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CaptureKind {
     #[default]
-    Nrgba,
+    StraightRgba,
     Rgba,
-    NilNrgba,
-    NilRgba,
     Other,
 }
 #[derive(Clone, Debug, Default)]
@@ -61,11 +59,9 @@ struct Layout<'a> {
 }
 fn capture_layout(frame: &CaptureImage, max_pixels: i64) -> Result<Layout<'_>, Error> {
     let premultiplied = match frame.kind {
-        CaptureKind::Nrgba => false,
+        CaptureKind::StraightRgba => false,
         CaptureKind::Rgba => true,
-        CaptureKind::NilNrgba => return Err(invalid("nil NRGBA frame")),
-        CaptureKind::NilRgba => return Err(invalid("nil RGBA frame")),
-        CaptureKind::Other => return Err(invalid("RGB capture requires NRGBA or RGBA")),
+        CaptureKind::Other => return Err(invalid("RGB capture requires straight RGBA or RGBA")),
     };
     let width = (frame.max_x as u64).wrapping_sub(frame.min_x as u64);
     let height = (frame.max_y as u64).wrapping_sub(frame.min_y as u64);

@@ -226,8 +226,8 @@ impl VarDctState {
                 for c in 0..3 {
                     coeff[c][0] = 8.0 * dc[c][i];
                 }
-                for k in 1..64 {
-                    let x = xyb_ac(self.coeffs[0][64 * i + k], 0) * weights[0][k] * scale * x_scale;
+                for (k, &x_weight) in weights[0].iter().enumerate().skip(1) {
+                    let x = xyb_ac(self.coeffs[0][64 * i + k], 0) * x_weight * scale * x_scale;
                     let y = xyb_ac(self.coeffs[1][64 * i + k], 1) * weights[1][k] * scale;
                     let b = xyb_ac(self.coeffs[2][64 * i + k], 2) * weights[2][k] * scale * b_scale;
                     let natural = (k % 8) * 8 + k / 8;

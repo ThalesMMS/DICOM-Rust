@@ -4,10 +4,7 @@ use super::{
 };
 use crate::{
     derivedio as dio,
-    display::{
-        Lut, LutAdjustment, LutOptions, PaletteColorLut, encode_lut_data, lut_from_item,
-        palette_from_object,
-    },
+    display::{Lut, LutOptions, PaletteColorLut, encode_lut_data, palette_from_object},
     gsps::{self, Error, ModalityLut, ReferencedImage, SoftcopyVoi, State, invalid},
     object::{Element, File, Object, Tag, Vr, is_valid_uid},
 };
@@ -430,33 +427,4 @@ pub fn inspect(obj: &Object) -> Result<Presentation, Error> {
         palette,
         diagnostics,
     })
-}
-pub fn legacy_table(lut: &Lut, explanation: &str) -> Result<Element, Error> {
-    if lut.bits_per_entry != 8
-        || lut.first_mapped != 0
-        || !lut.adjustments.is_empty()
-        || !(1..=65536).contains(&lut.entries.len())
-        || lut.entries.iter().any(|v| *v > 255)
-    {
-        return Err(invalid("Invalid legacy Presentation LUT"));
-    }
-    Ok(gsps::presentation_lut_sequence(lut, explanation))
-}
-pub fn read_legacy_table(obj: &Object) -> Result<Lut, Error> {
-    let items = dio::sequence(obj, Tag::new(0x2050, 0x0010));
-    let [item] = items.as_slice() else {
-        return Err(invalid("Expected one Presentation LUT"));
-    };
-    let lut =
-        lut_from_item(Some(item), false, LutOptions { legacy: true }).map_err(Error::other)?;
-    if lut.bits_per_entry != 8
-        || lut.first_mapped != 0
-        || !matches!(
-            lut.adjustments.as_slice(),
-            [] | [LutAdjustment::OneEntryPerWord]
-        )
-    {
-        return Err(invalid("Invalid legacy Presentation LUT"));
-    }
-    Ok(lut)
 }

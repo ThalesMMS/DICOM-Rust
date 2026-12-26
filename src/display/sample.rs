@@ -49,7 +49,7 @@ impl StoredSampleReader {
             big_endian,
         ))
     }
-    pub fn legacy(
+    pub fn lenient(
         bits_allocated: i64,
         mut bits_stored: i64,
         mut high_bit: i64,

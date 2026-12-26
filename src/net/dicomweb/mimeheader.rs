@@ -166,18 +166,18 @@ pub fn parse_media_type(v: &str) -> Result<MediaType, String> {
     {
         let (typ, rest) = consume_token(media_type.as_bytes());
         if typ.is_empty() {
-            return Err("mime: no media type".into());
+            return Err("the media type is empty".into());
         }
         if !rest.is_empty() {
             let Some(rest) = rest.strip_prefix(b"/") else {
-                return Err("mime: expected slash after first token".into());
+                return Err("a slash must follow the type".into());
             };
             let (subtype, rest) = consume_token(rest);
             if subtype.is_empty() {
-                return Err("mime: expected token after slash".into());
+                return Err("the media subtype is missing".into());
             }
             if !rest.is_empty() {
-                return Err("mime: unexpected content after media subtype".into());
+                return Err("more text after the media subtype".into());
             }
         }
     }
@@ -193,7 +193,7 @@ pub fn parse_media_type(v: &str) -> Result<MediaType, String> {
             if trim_space(&String::from_utf8_lossy(rest)) == ";" {
                 break;
             }
-            return Err("mime: invalid media parameter".into());
+            return Err("malformed media type parameter".into());
         };
         let map = match key.split_once('*') {
             Some((base_name, _)) => {
@@ -211,7 +211,7 @@ pub fn parse_media_type(v: &str) -> Result<MediaType, String> {
         match map.iter_mut().find(|(k, _)| *k == key) {
             Some((_, existing)) => {
                 if *existing != value {
-                    return Err("mime: duplicate parameter name".into());
+                    return Err("a media type parameter occurs twice".into());
                 }
             }
             None => map.push((key, value)),
@@ -369,7 +369,7 @@ fn read_line<'a>(data: &'a [u8], pos: &mut usize) -> Option<&'a [u8]> {
 pub fn read_mime_header(data: &[u8]) -> Result<Header, String> {
     let mut header = Header::new();
     if matches!(data.first(), Some(b' ' | b'\t')) {
-        return Err("malformed MIME header initial line".into());
+        return Err("the headers start with a continuation line".into());
     }
     let mut pos = 0;
     loop {
@@ -380,7 +380,7 @@ pub fn read_mime_header(data: &[u8]) -> Result<Header, String> {
             return Ok(header);
         }
         if !line.contains(&b':') {
-            return Err("malformed MIME header: missing colon".into());
+            return Err("a header line has no colon".into());
         }
         let mut kv: Vec<u8> = trim_lws(line).to_vec();
         while matches!(data.get(pos), Some(b' ' | b'\t')) {
@@ -395,14 +395,14 @@ pub fn read_mime_header(data: &[u8]) -> Result<Header, String> {
         }
         let colon = kv.iter().position(|&c| c == b':').unwrap_or(kv.len());
         if colon == kv.len() {
-            return Err("malformed MIME header line".into());
+            return Err("malformed header line".into());
         }
         let Some((key, _)) = canonical_key_bytes(&kv[..colon]) else {
-            return Err("malformed MIME header line".into());
+            return Err("malformed header line".into());
         };
         let value = &kv[colon + 1..];
         if value.iter().any(|&c| (c < 0x20 && c != b'\t') || c == 0x7f) {
-            return Err("malformed MIME header line".into());
+            return Err("malformed header line".into());
         }
         let start = value
             .iter()

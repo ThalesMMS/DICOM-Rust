@@ -17,7 +17,7 @@ fn bytes(text: &[i64]) -> Vec<u8> {
     text.iter().map(|&b| b as u8).collect()
 }
 fn unknown_mode(mode: &str) -> String {
-    format!("harness: unknown mode {}", quote(mode))
+    format!("case: unknown mode {}", quote(mode))
 }
 pub fn names(codes: String) -> Result<String, String> {
     Ok(parse(&codes)?.name())
@@ -33,7 +33,7 @@ pub fn decode(codes: String, mode: String, text: Vec<i64>) -> Result<String, Str
     };
     result.map_err(|e| e.to_string())
 }
-pub fn encode(codes: String, mode: String, text: String) -> Result<Option<Vec<i64>>, String> {
+pub fn encode(codes: String, mode: String, text: String) -> Result<Vec<i64>, String> {
     let cs = parse(&codes)?;
     let result = match mode.as_str() {
         "multi" => cs.encode(&text),
@@ -42,10 +42,7 @@ pub fn encode(codes: String, mode: String, text: String) -> Result<Option<Vec<i6
         _ => return Err(unknown_mode(&mode)),
     };
     let raw = result.map_err(|e| e.to_string())?;
-    if mode == "pn" && text.is_empty() && !cs.uses_code_extensions() {
-        return Ok(None);
-    }
-    Ok(Some(raw.into_iter().map(i64::from).collect()))
+    Ok(raw.into_iter().map(i64::from).collect())
 }
 pub fn decode_replacing(
     codes: String,
@@ -68,23 +65,23 @@ pub fn read_default_repertoire_replacing(text: Vec<i64>) -> Result<serde_json::V
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Names" => {
+        "names" => {
             let out = names(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Decode" => {
+        "decode" => {
             let out = decode(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Encode" => {
+        "encode" => {
             let out = encode(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "DecodeReplacing" => {
+        "decode_replacing" => {
             let out = decode_replacing(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "ReadDefaultRepertoireReplacing" => {
+        "read_default_repertoire_replacing" => {
             let out = read_default_repertoire_replacing(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

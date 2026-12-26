@@ -17,7 +17,7 @@ use std::sync::Arc;
 fn volume(n: [usize; 3], spacing: [f64; 3], value: impl Fn(Vec3) -> f64) -> Arc<Volume> {
     let window = WindowLevel::new(200.0, 800.0);
     let mut stack = Stack::new(Vec::new());
-    stack.uid = "1.2.826.0.1.3680043.10.1561.77".into();
+    stack.uid = "1.2.826.0.1.3680043.10.1010.77".into();
     stack.default_window = window.clone();
     stack.pixel_spacing = vec![spacing[1], spacing[0]];
     stack.slice_thickness = spacing[2];
@@ -45,7 +45,7 @@ fn volume(n: [usize; 3], spacing: [f64; 3], value: impl Fn(Vec3) -> f64) -> Arc<
             }
         }
         let frame = Frame {
-            sop_instance_uid: format!("1.2.826.0.1.3680043.10.1561.77.{}", z + 1),
+            sop_instance_uid: format!("1.2.826.0.1.3680043.10.1010.77.{}", z + 1),
             metadata: Metadata {
                 rows: n[1] as u16,
                 columns: n[0] as u16,

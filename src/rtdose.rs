@@ -29,11 +29,11 @@ pub enum ErrorKind {
 impl ErrorKind {
     fn text(self) -> &'static str {
         match self {
-            ErrorKind::UnsupportedSopClass => "dicom/rtdose: unsupported SOP class",
-            ErrorKind::InvalidObject => "dicom/rtdose: invalid object",
-            ErrorKind::GeometryMismatch => "dicom/rtdose: geometry mismatch",
-            ErrorKind::UnsafeSemantics => "dicom/rtdose: unsafe dose semantics",
-            ErrorKind::MemoryLimit => "dicom/rtdose: memory limit exceeded",
+            ErrorKind::UnsupportedSopClass => "rtdose: unsupported SOP class",
+            ErrorKind::InvalidObject => "rtdose: invalid object",
+            ErrorKind::GeometryMismatch => "rtdose: geometry mismatch",
+            ErrorKind::UnsafeSemantics => "rtdose: unsafe dose semantics",
+            ErrorKind::MemoryLimit => "rtdose: memory limit exceeded",
             ErrorKind::Rtstruct(_) => "",
         }
     }
@@ -185,7 +185,7 @@ fn metadata_text(m: &Metadata) -> String {
 }
 pub fn read_dataset(obj: Option<&Object>) -> Result<Dose, Error> {
     let Some(obj) = obj else {
-        return Err(Error::new(ErrorKind::InvalidObject, "dataset is nil"));
+        return Err(Error::new(ErrorKind::InvalidObject, "dataset is missing"));
     };
     let sop_class_uid = d::clean_uid(obj, d::TAG_SOP_CLASS_UID);
     if sop_class_uid != RT_DOSE_STORAGE {
@@ -735,7 +735,7 @@ pub fn compute_dvh(
     if roi_name.is_empty() {
         return Err(Error {
             kind: ErrorKind::Rtstruct(rtstruct::Kind::MissingReference),
-            message: format!("dicom/rtstruct: missing reference: ROI {roi_number}"),
+            message: format!("rtstruct: missing reference: ROI {roi_number}"),
         });
     }
     let mut opts = opts;
@@ -964,7 +964,7 @@ pub struct EmbeddedDvhReport {
 }
 pub fn read_embedded_dvhs(obj: Option<&Object>) -> Result<EmbeddedDvhReport, Error> {
     let Some(obj) = obj else {
-        return Err(Error::new(ErrorKind::InvalidObject, "dataset is nil"));
+        return Err(Error::new(ErrorKind::InvalidObject, "dataset is missing"));
     };
     if dvh_string(obj, d::TAG_SOP_CLASS_UID, Vr::UI, 64) != RT_DOSE_STORAGE {
         return Err(Error::of(ErrorKind::UnsupportedSopClass));

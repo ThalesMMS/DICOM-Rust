@@ -1,6 +1,7 @@
 [package]
 name = "dicom-rust-fuzz-sancov-sections"
 version = "0.0.0"
+license = "Apache-2.0"
 publish = false
 edition = "2024"
 description = "libFuzzer on Windows without a sanitizer: the bounds of the coverage sections, which a sanitizer runtime defines otherwise. Data only, so the coverage pass adds nothing to it."

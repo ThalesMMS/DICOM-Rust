@@ -63,7 +63,7 @@ impl Source for FilesSource<'_> {
         validate_open_request(self.len(), index)?;
         match self.files[index as usize] {
             Some(file) => Ok(OpenedFile::Borrowed(file)),
-            None => Err(invalid(format!("file {index} is nil"))),
+            None => Err(invalid(format!("file {index} is missing"))),
         }
     }
 }

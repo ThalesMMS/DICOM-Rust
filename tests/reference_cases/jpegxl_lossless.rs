@@ -20,7 +20,7 @@ struct Script {
     cut: i64,
 }
 fn invalid_script() -> String {
-    "harness: invalid script".to_string()
+    "case: invalid script".to_string()
 }
 fn decode_hex(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) || !text.is_ascii() {
@@ -204,7 +204,7 @@ pub fn run(input: String) -> Result<String, String> {
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Run" => {
+        "run" => {
             let out = run(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

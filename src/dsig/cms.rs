@@ -175,7 +175,7 @@ pub(super) fn parse_signed_token(
     }
     let mut certificates = Vec::new();
     if let Some(set) = sd.certificates.filter(|set| !set.body.is_empty()) {
-        let unreadable = || Fail::new("certificates: x509: malformed certificate");
+        let unreadable = || Fail::new("certificates: malformed certificate");
         for item in asn1::elements(set.body).map_err(|_| unreadable())? {
             let certificate = parse_certificate(item.full).ok_or_else(unreadable)?;
             certificates.push(certificate);

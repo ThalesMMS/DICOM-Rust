@@ -6,7 +6,7 @@ use super::geometry::{Band, CodeBlock, Limits, TileComponent, ceil_div_int};
 use super::packet::{CodeBlockData, PacketFilter};
 use super::par;
 use super::tier1::{decode_block, magnitude_bits, subband_index};
-use super::{CoreError, Rect, Result, errorf};
+use super::{CoreError, Rect, Result, core_error};
 use crate::codec::jpeg2000::j2kpart2::Profile;
 use crate::fmath;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -72,27 +72,32 @@ pub fn decode(c: &Codestream, limits: Limits, options: DecodeOptions) -> Result<
         ));
     }
     if options.reduce < 0 || options.reduce > 32 {
-        return Err(errorf(format_args!(
+        return Err(core_error(format_args!(
             "a reduction of {} resolution levels",
             options.reduce
         )));
     }
     if options.layers < 0 {
-        return Err(errorf(format_args!("{} quality layers", options.layers)));
+        return Err(core_error(format_args!(
+            "{} quality layers",
+            options.layers
+        )));
     }
     let (width, height) = c.output_size(options.reduce);
     if width <= 0 || height <= 0 {
-        return Err(errorf(format_args!("an image of {width}x{height} samples")));
+        return Err(core_error(format_args!(
+            "an image of {width}x{height} samples"
+        )));
     }
     if width > 1 << 16 || height > 1 << 16 || width.saturating_mul(height) > 1 << 28 {
-        return Err(errorf(format_args!(
+        return Err(core_error(format_args!(
             "an image of {width}x{height} samples is larger than this decoder accepts"
         )));
     }
     let mut region = Rect::new(0, 0, width, height);
     if !options.region.is_empty() {
         if !options.region.is_in(&region) {
-            return Err(errorf(format_args!(
+            return Err(core_error(format_args!(
                 "a region {} outside the {width}x{height} image",
                 options.region
             )));
@@ -160,7 +165,7 @@ fn decode_tile(
     for comp in 0..ncomp {
         let style = c.coding_for_tile(tile, comp);
         if reduce > style.levels {
-            return Err(errorf(format_args!(
+            return Err(core_error(format_args!(
                 "a reduction of {reduce} levels, but tile {tile} component {comp} has {}",
                 style.levels
             )));
@@ -172,12 +177,14 @@ fn decode_tile(
     for comp in 0..ncomp {
         let style = c.coding_for_tile(tile, comp);
         let Some(tc) = data.components.get(comp as usize) else {
-            return Err(errorf(format_args!("tile {tile} has no component {comp}")));
+            return Err(core_error(format_args!(
+                "tile {tile} has no component {comp}"
+            )));
         };
         let mut tc = tc.clone();
         let keep = tc.resolutions.len().saturating_sub(reduce as usize);
         let Some(last) = keep.checked_sub(1).and_then(|k| tc.resolutions.get(k)) else {
-            return Err(errorf(format_args!(
+            return Err(core_error(format_args!(
                 "a reduction of {reduce} levels leaves tile {tile} component {comp} no resolution"
             )));
         };
@@ -609,7 +616,7 @@ fn place_blocks(
             .and_then(|b| b.get_mut(t))
             .filter(|_| present)
         else {
-            return Err(errorf(
+            return Err(core_error(
                 "a code-block in a band the resolution does not have",
             ));
         };
@@ -677,7 +684,7 @@ fn decode_blocks(pending: &[(&CodeBlockData, i64)], threads: usize) -> Vec<Resul
     };
     let mut results: Vec<Option<Result<Vec<i32>>>> = (0..pending.len()).map(|_| None).collect();
     std::thread::scope(|scope| {
-        let helpers: Vec<_> = (1..threads).map(|_| scope.spawn(work)).collect();
+        let helpers = par::helpers(scope, threads, work);
         let mut done = work();
         for helper in helpers {
             match helper.join() {
@@ -693,7 +700,7 @@ fn decode_blocks(pending: &[(&CodeBlockData, i64)], threads: usize) -> Vec<Resul
     });
     results
         .into_iter()
-        .map(|r| r.unwrap_or_else(|| Err(errorf("a code-block was not decoded"))))
+        .map(|r| r.unwrap_or_else(|| Err(core_error("a code-block was not decoded"))))
         .collect()
 }
 impl Band {
@@ -744,14 +751,14 @@ fn step_size(
     let (exponent, mantissa);
     if q.style == QUANT_DERIVED {
         let (Some(&e), Some(&m)) = (q.exponents.first(), q.mantissas.first()) else {
-            return Err(errorf("a derived quantization with no values"));
+            return Err(core_error("a derived quantization with no values"));
         };
         exponent = e.saturating_add(band.level).saturating_sub(levels);
         mantissa = m;
     } else {
         let at = |v: &[i64]| usize::try_from(index).ok().and_then(|i| v.get(i)).copied();
         let (Some(e), Some(m)) = (at(&q.exponents), at(&q.mantissas)) else {
-            return Err(errorf(format_args!(
+            return Err(core_error(format_args!(
                 "subband {index} has no quantization step, of {} given",
                 q.exponents.len()
             )));
@@ -761,26 +768,26 @@ fn step_size(
     }
     let power = depth.saturating_sub(exponent);
     if !(-31..=31).contains(&power) {
-        return Err(errorf(format_args!("a quantization step of 2^{power}")));
+        return Err(core_error(format_args!("a quantization step of 2^{power}")));
     }
     Ok(fmath::ldexp(1.0 + mantissa as f64 / 2048.0, power) as f32)
 }
 fn inverse_component_transform(planes: &mut [Vec<f32>], reversible: bool) -> Result<()> {
     if planes.len() < 3 {
-        return Err(errorf(format_args!(
+        return Err(core_error(format_args!(
             "a component transform needs three components, not {}",
             planes.len()
         )));
     }
     let [first, second, third, ..] = planes else {
-        return Err(errorf(format_args!(
+        return Err(core_error(format_args!(
             "a component transform needs three components, not {}",
             planes.len()
         )));
     };
     let n = first.len();
     if second.len() != n || third.len() != n {
-        return Err(errorf(
+        return Err(core_error(
             "the three transformed components are different sizes",
         ));
     }
@@ -918,6 +925,14 @@ mod parallel_tests {
                     "{uid}, {} components, on {threads} threads",
                     m.samples_per_pixel
                 );
+            }
+            for successful_launches in [0, 1] {
+                let recovered = par::limit_launches(successful_launches, || {
+                    with_decode_threads(4, || {
+                        decode(&stream, Limits::default(), DecodeOptions::default())
+                    })
+                });
+                assert_eq!(recovered.as_ref(), Ok(&serial));
             }
             assert_eq!(DECODE_THREADS.with(|t| t.get()), 1);
         }

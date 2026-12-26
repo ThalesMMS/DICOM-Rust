@@ -93,7 +93,7 @@ pub fn validate_padding_options(opts: &PaddingOptions) -> Result<(), Error> {
         }
         if alignment != 0 && opts.policy != padding_policy::CREATE {
             return Err(Error::msg(
-                "dicom: padding alignment requires PaddingCreate",
+                "dicom: padding alignment requires the CREATE policy",
             ));
         }
     }
@@ -101,7 +101,7 @@ pub fn validate_padding_options(opts: &PaddingOptions) -> Result<(), Error> {
 }
 const TAG_DATA_SET_PADDING: Tag = Tag::new(0xFFFC, 0xFFFC);
 const TAG_PADDING_GROUP_LENGTH: Tag = Tag::new(0xFFFC, 0x0000);
-const ERR_PADDING_BUDGET: &str = "dicom: generated padding exceeds MaxAddedBytes";
+const ERR_PADDING_BUDGET: &str = "dicom: generated padding exceeds max_added_bytes";
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SequenceWriteLimits {
     pub max_depth: i64,
@@ -344,11 +344,11 @@ pub fn validate_serialization_options(
     validate_padding_options(padding)?;
     if let Some(level) = level {
         if !(0..=9).contains(&level) {
-            return Err(Error::msg("dicom: DeflateLevel must be between 0 and 9"));
+            return Err(Error::msg("dicom: deflate_level must be between 0 and 9"));
         }
         if !syntax.deflated {
             return Err(Error::msg(
-                "dicom: DeflateLevel requires Deflated Explicit VR Little Endian",
+                "dicom: deflate_level requires Deflated Explicit VR Little Endian",
             ));
         }
     }
@@ -415,11 +415,11 @@ fn bulk_data_encoded_length(size: i64) -> Result<Length, Error> {
         ))
     })
 }
-const ERR_LENGTH_OVERFLOW: &str = "dicom: value length exceeds uint32";
+const ERR_LENGTH_OVERFLOW: &str = "dicom: value length does not fit 32 bits";
 pub(crate) fn defined_length(n: u64) -> Result<Length, Error> {
     if n >= u64::from(UNDEFINED_LENGTH) {
         return Err(Error::msg(format!(
-            "dicom: length {n} overflows uint32: {ERR_LENGTH_OVERFLOW}"
+            "dicom: length {n} does not fit 32 bits: {ERR_LENGTH_OVERFLOW}"
         )));
     }
     Ok(n as Length)
@@ -869,7 +869,7 @@ impl Writer {
                 vr,
                 length,
                 Error::msg(format!(
-                    "dicom: explicit VR {vr} length {length} exceeds uint16"
+                    "dicom: explicit VR {vr} length {length} does not fit 16 bits"
                 )),
             ));
         }
@@ -939,28 +939,28 @@ impl Writer {
                     return fail(
                         Op::Value,
                         element_length(el),
-                        "dicom: core.BulkDataValue requires a BulkDataResolver",
+                        "dicom: a bulk data value requires a bulk data resolver",
                     );
                 }
                 if vr == Vr::SQ {
                     return fail(
                         Op::Value,
                         element_length(el),
-                        "dicom: core.BulkDataValue cannot encode an SQ value",
+                        "dicom: a bulk data value cannot encode an SQ value",
                     );
                 }
                 if el.header.length_set && el.header.length == UNDEFINED_LENGTH {
                     return fail(
                         Op::Length,
                         el.header.length,
-                        "dicom: core.BulkDataValue requires a defined length",
+                        "dicom: a bulk data value requires a defined length",
                     );
                 }
                 if tag == Tag::PIXEL_DATA && self.encapsulated {
                     return fail(
                         Op::Value,
                         element_length(el),
-                        "dicom: core.BulkDataValue cannot synthesize encapsulated Pixel Data",
+                        "dicom: a bulk data value cannot synthesize encapsulated Pixel Data",
                     );
                 }
                 Ok(())
@@ -970,14 +970,14 @@ impl Writer {
                 tag,
                 vr,
                 element_length(el),
-                Error::msg("dicom: core.SequenceValue requires SQ or UN VR"),
+                Error::msg("dicom: a sequence value requires SQ or UN VR"),
             )),
             Value::Fragments { .. } if tag != Tag::PIXEL_DATA => Err(write_error(
                 Op::Value,
                 tag,
                 vr,
                 element_length(el),
-                Error::msg("dicom: core.FragmentSequence is only supported for Pixel Data"),
+                Error::msg("dicom: a fragment sequence is only supported for Pixel Data"),
             )),
             Value::Fragments { .. } if vr != Vr::OB && vr != Vr::OW => Err(write_error(
                 Op::Value,
@@ -1045,7 +1045,7 @@ impl Writer {
         let length = declared.unwrap_or(UNDEFINED_LENGTH);
         let Some(resolver) = &self.bulk.resolver else {
             return Err(Error::msg(
-                "dicom: core.BulkDataValue requires a BulkDataResolver",
+                "dicom: a bulk data value requires a bulk data resolver",
             ));
         };
         let source = resolver(uri).map_err(|e| {
@@ -1063,7 +1063,7 @@ impl Writer {
                 tag,
                 vr,
                 length,
-                Error::msg("dicom: Bulk Data resolver returned a nil Reader"),
+                Error::msg("dicom: Bulk Data resolver returned no reader"),
             ));
         };
         let encoded = bulk_data_encoded_length(source.size)
@@ -1108,12 +1108,12 @@ impl Writer {
     fn check_planned_header(&self, vr: Vr, n: i64, undefined: bool) -> Result<(), Error> {
         if self.explicit && !vr.uses_long_explicit_length() && (undefined || n > 0xFFFF) {
             return Err(Error::msg(format!(
-                "dicom: explicit VR {vr} length {n} exceeds uint16"
+                "dicom: explicit VR {vr} length {n} does not fit 16 bits"
             )));
         }
         if !undefined && (n < 0 || n % 2 != 0 || n >= i64::from(UNDEFINED_LENGTH)) {
             return Err(Error::msg(format!(
-                "dicom: invalid defined value length {n}: dicom: value length exceeds uint32"
+                "dicom: invalid defined value length {n}: dicom: value length does not fit 32 bits"
             )));
         }
         Ok(())
@@ -1183,7 +1183,7 @@ impl Writer {
                 tag,
                 vr,
                 element_length(el),
-                Error::msg("dicom: sequence VR requires core.SequenceValue"),
+                Error::msg("dicom: sequence VR requires a sequence value"),
             ));
         };
         let un = vr == Vr::UN && self.explicit;
@@ -1370,7 +1370,7 @@ impl Writer {
             return planned;
         }
         if el.vr() == Vr::SQ {
-            return Err(Error::msg("dicom: sequence VR requires core.SequenceValue"));
+            return Err(Error::msg("dicom: sequence VR requires a sequence value"));
         }
         let mut undefined = false;
         let value = match &el.value {
@@ -1410,7 +1410,7 @@ impl Writer {
     }
     fn plan_sequence(&self, el: &Element, budget: &mut PlanBudget) -> Result<u64, Error> {
         let Value::Sequence(items) = &el.value else {
-            return Err(Error::msg("dicom: sequence VR requires core.SequenceValue"));
+            return Err(Error::msg("dicom: sequence VR requires a sequence value"));
         };
         let un = el.vr() == Vr::UN && self.explicit;
         let undefined = un || self.sequence_undefined(el);
@@ -2238,7 +2238,7 @@ fn build_file_meta_elements(
             12
         } else if value_length > 0xFFFF {
             return Err(Error::msg(format!(
-                "dicom: file meta element {} length {value_length} exceeds uint16",
+                "dicom: file meta element {} length {value_length} does not fit 16 bits",
                 el.tag()
             )));
         } else {
@@ -2248,7 +2248,7 @@ fn build_file_meta_elements(
     }
     if group_length > u64::from(u32::MAX) {
         return Err(Error::msg(format!(
-            "dicom: file meta group length {group_length} exceeds uint32"
+            "dicom: file meta group length {group_length} does not fit 32 bits"
         )));
     }
     let mut elements = vec![raw_element(
@@ -2277,7 +2277,7 @@ fn resolve_write_transfer_syntax(file: &File, opts: &WriteFileOptions) -> Result
         if !opts.override_missing_transfer_syntax.is_empty() {
             return Err(Error::kind_suffix(
                 Kind::MissingTransferSyntax,
-                ": empty OverrideMissingTransferSyntax",
+                ": empty override_missing_transfer_syntax",
             ));
         }
         if opts.default_missing_transfer_syntax {
@@ -2615,7 +2615,7 @@ impl ElementStream {
                 tag,
                 vr,
                 element_length(el),
-                Error::msg("dicom: sequence VR requires core.SequenceValue"),
+                Error::msg("dicom: sequence VR requires a sequence value"),
             ));
         };
         let un = vr == Vr::UN && top.explicit;

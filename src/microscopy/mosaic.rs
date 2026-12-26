@@ -44,7 +44,7 @@ impl MosaicError {
     fn canceled() -> MosaicError {
         MosaicError {
             kind: MosaicKind::Canceled,
-            text: "context canceled".to_string(),
+            text: "canceled".to_string(),
             registration: None,
         }
     }
@@ -612,9 +612,8 @@ fn solve(
         while at < queue.len() {
             let a = queue[at];
             at += 1;
-            for link_index in 0..m.links.len() {
+            for (e, in_tree) in m.links.iter().zip(&mut tree_edge) {
                 run.step(1)?;
-                let e = &m.links[link_index];
                 if !e.accepted {
                     continue;
                 }
@@ -627,7 +626,7 @@ fn solve(
                     continue;
                 }
                 if !seen[b] {
-                    tree_edge[link_index] = true;
+                    *in_tree = true;
                     seen[b] = true;
                     m.tiles[b].component = m.components;
                     m.tiles[b].origin = m.tiles[a].origin.add(offset);
@@ -638,18 +637,14 @@ fn solve(
         m.components += 1;
     }
     m.cycle_rank = accepted - n as i64 + m.components;
-    for i in 0..m.links.len() {
-        if !m.links[i].accepted || tree_edge[i] {
+    for (link, in_tree) in m.links.iter_mut().zip(tree_edge) {
+        if !link.accepted || in_tree {
             continue;
         }
-        let (a, b, offset) = (
-            m.links[i].a as usize,
-            m.links[i].b as usize,
-            m.links[i].offset,
-        );
-        let closure = length(m.tiles[b].origin.sub(m.tiles[a].origin).sub(offset));
-        m.links[i].cycle_closure_measured = true;
-        m.links[i].cycle_closure_mm = closure;
+        let (a, b) = (link.a as usize, link.b as usize);
+        let closure = length(m.tiles[b].origin.sub(m.tiles[a].origin).sub(link.offset));
+        link.cycle_closure_measured = true;
+        link.cycle_closure_mm = closure;
         m.max_cycle_closure_mm = fmath::max(m.max_cycle_closure_mm, closure);
     }
     if m.components != 1 {
@@ -715,8 +710,9 @@ fn solve(
     for i in 0..unknown {
         for j in 0..i {
             run.step(1)?;
-            for axis in 0..3 {
-                b[i][axis] -= l[i * unknown + j] * b[j][axis];
+            let other = b[j];
+            for (value, component) in b[i].iter_mut().zip(other) {
+                *value -= l[i * unknown + j] * component;
             }
         }
         for value in &mut b[i] {
@@ -726,8 +722,9 @@ fn solve(
     for i in (0..unknown).rev() {
         for j in i + 1..unknown {
             run.step(1)?;
-            for axis in 0..3 {
-                b[i][axis] -= l[j * unknown + i] * b[j][axis];
+            let other = b[j];
+            for (value, component) in b[i].iter_mut().zip(other) {
+                *value -= l[j * unknown + i] * component;
             }
         }
         for value in &mut b[i] {
@@ -1211,16 +1208,16 @@ pub fn compose_mosaic_region(
             }
         }
     }
-    for i in 0..out.pixels.len() {
+    for ((pixel, &coverage), sum) in out.pixels.iter_mut().zip(&out.coverage).zip(sums) {
         run.step(1)?;
-        if out.coverage[i] == 0 {
-            out.pixels[i] = o.background;
+        if coverage == 0 {
+            *pixel = o.background;
         } else {
-            let value = (sums[i] / f64::from(out.coverage[i])) as f32;
+            let value = (sum / f64::from(coverage)) as f32;
             if !value.is_finite() {
                 return Err(MosaicError::admission("composite overflow"));
             }
-            out.pixels[i] = value;
+            *pixel = value;
         }
     }
     run.check()?;

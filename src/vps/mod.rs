@@ -69,10 +69,10 @@ pub enum Kind {
 impl Kind {
     fn text(self) -> &'static str {
         match self {
-            Kind::UnsupportedSopClass => "dicom/vps: unsupported SOP class",
-            Kind::UnsupportedPayload => "dicom/vps: unsupported standard payload",
-            Kind::InvalidObject => "dicom/vps: invalid object",
-            Kind::MissingReference => "dicom/vps: missing reference",
+            Kind::UnsupportedSopClass => "vps: unsupported SOP class",
+            Kind::UnsupportedPayload => "vps: unsupported standard payload",
+            Kind::InvalidObject => "vps: invalid object",
+            Kind::MissingReference => "vps: missing reference",
             Kind::Other => "",
         }
     }
@@ -213,18 +213,12 @@ pub struct State {
     pub creation_date: String,
     pub creation_time: String,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ReadOptions {
-    pub legacy_interleaved_bounding_box: bool,
-    pub legacy_missing_alpha_descriptor: bool,
-    pub legacy_sixteen_bit_alpha: bool,
-}
 pub fn srgb_icc_profile() -> Vec<u8> {
     crate::icc::iccprofile::srgb()
 }
 pub fn write(state: Option<&State>) -> Result<File, Error> {
     let Some(state) = state else {
-        return Err(Error::invalid("state is nil"));
+        return Err(Error::invalid("state is missing"));
     };
     if !supported_sop_class(&state.sop_class_uid) {
         return Err(Error::new(Kind::UnsupportedSopClass, &state.sop_class_uid));
@@ -278,28 +272,23 @@ fn finish(state: &State, elements: Vec<Element>) -> Result<File, Error> {
     d::file(&state.sop_class_uid, &state.sop_instance_uid, Some(dataset)).map_err(Error::other)
 }
 pub fn read(obj: Option<&Object>) -> Result<State, Error> {
-    read_with_options(obj, ReadOptions::default())
-}
-pub fn read_with_options(obj: Option<&Object>, options: ReadOptions) -> Result<State, Error> {
     let Some(obj) = obj else {
-        return Err(Error::invalid("dataset is nil"));
+        return Err(Error::invalid("dataset is missing"));
     };
     let sop_class_uid = d::clean_uid(obj, d::TAG_SOP_CLASS_UID);
     if !supported_sop_class(&sop_class_uid) {
         return Err(Error::new(Kind::UnsupportedSopClass, &sop_class_uid));
     }
     let creator = d::clean_string(obj, TAG_PRIVATE_CREATOR);
-    let has_renderer_payload = has_private_renderer_payload(obj);
-    if creator == PRIVATE_CREATOR && !has_renderer_payload {
+    if creator == PRIVATE_CREATOR && !has_private_renderer_payload(obj) {
         return Err(Error::invalid(
             "private creator is present without renderer payload",
         ));
     }
-    let legacy_private_payload = creator.is_empty() && has_renderer_payload;
     if standard::has_standard_geometry(obj, &sop_class_uid) {
-        return standard::read_standard(obj, &sop_class_uid, options);
+        return standard::read_standard(obj, &sop_class_uid);
     }
-    if creator != PRIVATE_CREATOR && !legacy_private_payload {
+    if creator != PRIVATE_CREATOR {
         return Err(Error::unsupported(format!(
             "SOP class {sop_class_uid} requires standard VPS geometry, crop, VOI, and display modules"
         )));
@@ -318,7 +307,7 @@ pub fn read_with_options(obj: Option<&Object>, options: ReadOptions) -> Result<S
 }
 pub fn validate(state: Option<&State>) -> Result<(), Error> {
     let Some(state) = state else {
-        return Err(Error::invalid("state is nil"));
+        return Err(Error::invalid("state is missing"));
     };
     if !supported_sop_class(&state.sop_class_uid) {
         return Err(Error::new(Kind::UnsupportedSopClass, &state.sop_class_uid));

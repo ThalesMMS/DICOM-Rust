@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::needless_range_loop)]
 pub mod bzip2;
-pub mod dump;
 pub mod export;
 pub mod frames;
 pub mod geometry;
@@ -48,22 +47,22 @@ pub enum Sentinel {
 impl Sentinel {
     pub fn text(self) -> &'static str {
         match self {
-            Sentinel::InvalidSource => "dicom/nifti: invalid source",
-            Sentinel::InvalidGeometry => "dicom/nifti: invalid or unsupported geometry",
-            Sentinel::UnsupportedPixels => "dicom/nifti: unsupported pixel representation",
-            Sentinel::UnsupportedScaling => "dicom/nifti: unsupported scaling",
-            Sentinel::LimitExceeded => "dicom/nifti: resource limit exceeded",
-            Sentinel::NotNifti => "dicom/nifti: not a NIfTI-1 or NIfTI-2 stream",
-            Sentinel::MalformedHeader => "dicom/nifti: malformed NIfTI header",
-            Sentinel::UnsupportedDatatype => "dicom/nifti: unsupported NIfTI datatype",
-            Sentinel::UnsupportedDimensions => "dicom/nifti: unsupported NIfTI dimensions",
-            Sentinel::NoSpatialTransform => "dicom/nifti: no usable spatial transform",
-            Sentinel::InvalidTransform => "dicom/nifti: invalid spatial transform",
-            Sentinel::NonOrthogonalSForm => "dicom/nifti: non-orthogonal sform",
-            Sentinel::TruncatedData => "dicom/nifti: truncated NIfTI data",
-            Sentinel::PairedFile => "dicom/nifti: header and image are separate files",
+            Sentinel::InvalidSource => "nifti: invalid source",
+            Sentinel::InvalidGeometry => "nifti: invalid or unsupported geometry",
+            Sentinel::UnsupportedPixels => "nifti: unsupported pixel representation",
+            Sentinel::UnsupportedScaling => "nifti: unsupported scaling",
+            Sentinel::LimitExceeded => "nifti: resource limit exceeded",
+            Sentinel::NotNifti => "nifti: not a NIfTI-1 or NIfTI-2 stream",
+            Sentinel::MalformedHeader => "nifti: malformed NIfTI header",
+            Sentinel::UnsupportedDatatype => "nifti: unsupported NIfTI datatype",
+            Sentinel::UnsupportedDimensions => "nifti: unsupported NIfTI dimensions",
+            Sentinel::NoSpatialTransform => "nifti: no usable spatial transform",
+            Sentinel::InvalidTransform => "nifti: invalid spatial transform",
+            Sentinel::NonOrthogonalSForm => "nifti: non-orthogonal sform",
+            Sentinel::TruncatedData => "nifti: truncated NIfTI data",
+            Sentinel::PairedFile => "nifti: header and image are separate files",
             Sentinel::GpuScalarProfile => {
-                "dicom/nifti: GPU float32 display requires finite representable samples"
+                "nifti: GPU float32 display requires finite representable samples"
             }
         }
     }
@@ -105,7 +104,7 @@ pub struct ReadError {
 }
 impl fmt::Display for ReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "dicom/nifti: read {}", self.code.as_str())?;
+        write!(f, "nifti: read {}", self.code.as_str())?;
         if !self.field.is_empty() {
             write!(f, " ({})", self.field)?;
         }

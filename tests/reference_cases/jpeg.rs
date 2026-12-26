@@ -95,17 +95,12 @@ pub fn decode(
         sequential_scan_quirks: scan_quirks,
     };
     let frames = jpeg::decode_frames(&[&codestream], &md, options).map_err(|e| e.to_string())?;
-    let diagnostics = if frames.diagnostics.is_empty() {
-        Value::Null
-    } else {
-        json!(frames.diagnostics)
-    };
     Ok(json!({
         "data": ints(&frames.data[0]),
         "rows": frames.rows,
         "columns": frames.columns,
         "photometric": frames.photometric_interpretation,
-        "diagnostics": diagnostics,
+        "diagnostics": frames.diagnostics,
     }))
 }
 fn encode_result(frame: EncodedFrame) -> Value {
@@ -169,14 +164,14 @@ pub fn encode_extended(
     number_of_frames: i64,
     quality: i64,
     allow_color: bool,
-    allow_legacy: bool,
+    allow_reduced_precision: bool,
     max_working_bytes: i64,
     max_encoded_frame_bytes: i64,
 ) -> Result<Value, String> {
     let encoder = ExtendedEncoder::with_options(ExtendedEncoderOptions {
         quality,
         allow_color_compatibility: allow_color,
-        allow_legacy_reduced_precision: allow_legacy,
+        allow_reduced_precision,
         max_working_bytes,
         max_encoded_frame_bytes,
     })
@@ -198,33 +193,26 @@ pub fn encode_extended(
         .map_err(|e| e.to_string())?;
     Ok(encode_result(frame))
 }
-fn list<T: serde::Serialize>(values: &[T]) -> Value {
-    if values.is_empty() {
-        Value::Null
-    } else {
-        json!(values)
-    }
-}
 fn flatten(c: &EncoderCapabilities) -> Value {
     json!({
         "transferSyntaxUID": c.transfer_syntax_uid,
-        "bitsAllocated": list(&c.bits_allocated),
-        "samplesPerPixel": list(&c.samples_per_pixel),
-        "photometricInterpretations": list(&c.photometric_interpretations),
-        "outputPhotometric": list(&c.output_photometric_interpretations),
+        "bitsAllocated": c.bits_allocated,
+        "samplesPerPixel": c.samples_per_pixel,
+        "photometricInterpretations": c.photometric_interpretations,
+        "outputPhotometric": c.output_photometric_interpretations,
         "backend": c.backend,
-        "compatibilityProfiles": list(&c.compatibility_profiles),
+        "compatibilityProfiles": c.compatibility_profiles,
     })
 }
 fn empty_capabilities() -> Value {
     json!({
         "transferSyntaxUID": "",
-        "bitsAllocated": null,
-        "samplesPerPixel": null,
-        "photometricInterpretations": null,
-        "outputPhotometric": null,
+        "bitsAllocated": [],
+        "samplesPerPixel": [],
+        "photometricInterpretations": [],
+        "outputPhotometric": [],
         "backend": "",
-        "compatibilityProfiles": null,
+        "compatibilityProfiles": [],
     })
 }
 pub fn baseline_capabilities(
@@ -239,16 +227,19 @@ pub fn baseline_capabilities(
     })
     .map_or_else(|_| empty_capabilities(), |e| flatten(&e.capabilities())))
 }
-pub fn extended_capabilities(allow_color: bool, allow_legacy: bool) -> Result<Value, String> {
+pub fn extended_capabilities(
+    allow_color: bool,
+    allow_reduced_precision: bool,
+) -> Result<Value, String> {
     Ok(ExtendedEncoder::with_options(ExtendedEncoderOptions {
         quality: jpeg::DEFAULT_QUALITY,
         allow_color_compatibility: allow_color,
-        allow_legacy_reduced_precision: allow_legacy,
+        allow_reduced_precision,
         ..Default::default()
     })
     .map_or_else(|_| empty_capabilities(), |e| flatten(&e.capabilities())))
 }
-pub fn transfer_syntax_ui_ds() -> Result<Vec<String>, String> {
+pub fn transfer_syntax_uids() -> Result<Vec<String>, String> {
     Ok(jpeg::transfer_syntax_uids()
         .into_iter()
         .map(str::to_string)
@@ -256,7 +247,7 @@ pub fn transfer_syntax_ui_ds() -> Result<Vec<String>, String> {
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Decode" => {
+        "decode" => {
             let out = decode(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -274,7 +265,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "EncodeBaseline" => {
+        "encode_baseline" => {
             let out = encode_baseline(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -293,7 +284,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "EncodeExtended" => {
+        "encode_extended" => {
             let out = encode_extended(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -314,16 +305,16 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "BaselineCapabilities" => {
+        "baseline_capabilities" => {
             let out = baseline_capabilities(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "ExtendedCapabilities" => {
+        "extended_capabilities" => {
             let out = extended_capabilities(arg(args, 0)?, arg(args, 1)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "TransferSyntaxUIDs" => {
-            let out = transfer_syntax_ui_ds()?;
+        "transfer_syntax_uids" => {
+            let out = transfer_syntax_uids()?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
         _ => Err(format!("no function `{name}`")),

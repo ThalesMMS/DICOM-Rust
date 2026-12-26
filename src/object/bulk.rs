@@ -183,7 +183,7 @@ fn parse_file_bulk_data_uri(uri: &str) -> Result<(PathBuf, i64, i64), Error> {
 impl BulkDataUriResolver for FileBulkDataResolver {
     fn resolve_bulk_data_uri(&self, uri: &str, max_bytes: i64) -> Result<BulkDataSource, Error> {
         if self.root.trim().is_empty() {
-            return Err(uri_error(": FileBulkDataResolver.Root is required"));
+            return Err(uri_error(": FileBulkDataResolver needs a root folder"));
         }
         if self.max_bytes < 0 || max_bytes < 0 {
             return Err(Error::msg("dicom: Bulk Data limits cannot be negative"));
@@ -266,7 +266,7 @@ impl Resolution<'_> {
         }
         let source = self.resolver.resolve_bulk_data_uri(uri, limit)?;
         let Some(mut data) = source.reader else {
-            return Err(uri_error(": resolver returned a nil Reader"));
+            return Err(uri_error(": resolver returned no reader"));
         };
         if source.size < 0 {
             return Err(uri_error(": resolver returned a negative size"));

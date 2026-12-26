@@ -95,9 +95,9 @@ fn decode_string(raw: &[u8]) -> Option<String> {
             b'r' => b'\r',
             b't' => b'\t',
             b'u' => {
-                let mut rune = hex4(&body[i..])?;
+                let mut code = hex4(&body[i..])?;
                 i += 4;
-                if (0xD800..0xDC00).contains(&rune) {
+                if (0xD800..0xDC00).contains(&code) {
                     let low = if body.get(i) == Some(&b'\\') && body.get(i + 1) == Some(&b'u') {
                         hex4(&body[i + 2..])
                     } else {
@@ -105,15 +105,15 @@ fn decode_string(raw: &[u8]) -> Option<String> {
                     };
                     match low {
                         Some(low) if (0xDC00..0xE000).contains(&low) => {
-                            rune = 0x10000 + ((rune - 0xD800) << 10) + (low - 0xDC00);
+                            code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
                             i += 6;
                         }
-                        _ => rune = 0xFFFD,
+                        _ => code = 0xFFFD,
                     }
-                } else if (0xDC00..0xE000).contains(&rune) {
-                    rune = 0xFFFD;
+                } else if (0xDC00..0xE000).contains(&code) {
+                    code = 0xFFFD;
                 }
-                let ch = char::from_u32(rune).unwrap_or('\u{FFFD}');
+                let ch = char::from_u32(code).unwrap_or('\u{FFFD}');
                 out.extend_from_slice(ch.encode_utf8(&mut [0u8; 4]).as_bytes());
                 continue;
             }

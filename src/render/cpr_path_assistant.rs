@@ -47,7 +47,6 @@ const DEFAULT_SPEED_EXPONENT: f64 = 2.0;
 const DEFAULT_CENTRING_EXPONENT: f64 = 1.0;
 const SPEED_FLOOR: f64 = 1e-3;
 const DEFAULT_MARGIN_MM: f64 = 30.0;
-const DEFAULT_OUTPUT_SPACING_MM: f64 = 3.0;
 const DEFAULT_INTENSITY_WEIGHT: f64 = 64.0;
 const DEFAULT_MAX_GRID_VOXELS: i64 = 1_000_000;
 const DEFAULT_MAX_QUEUE_ENTRIES: i64 = 2_000_000;
@@ -189,9 +188,9 @@ pub fn find_cpr_assisted_path(
     options: &CprPathAssistantOptions,
 ) -> Result<Vec<Vec3>, CprAssistError> {
     ctx_check(ctx)?;
-    let Some(volume) = volume.filter(|v| {
-        v.cols > 0 && v.rows > 0 && v.depth > 0 && waypoints.len() >= 2 && waypoints.len() <= 5
-    }) else {
+    let Some(volume) =
+        volume.filter(|v| v.cols > 0 && v.rows > 0 && v.depth > 0 && waypoints.len() >= 2)
+    else {
         return Err(CprAssistError::Input(None));
     };
     for (i, point) in waypoints.iter().enumerate() {
@@ -312,7 +311,7 @@ fn normalized_options(
         o.margin_mm = DEFAULT_MARGIN_MM;
     }
     if o.output_spacing_mm == 0.0 {
-        o.output_spacing_mm = DEFAULT_OUTPUT_SPACING_MM;
+        o.output_spacing_mm = o.grid_spacing_mm;
     }
     if o.intensity_weight == 0.0 {
         o.intensity_weight = DEFAULT_INTENSITY_WEIGHT;
@@ -615,7 +614,7 @@ impl AssistGrid<'_> {
         let sampler = Sampler::new(speed_volume)
             .map_err(|_| CprAssistError::input("speed volume cannot be sampled"))?;
         let mut max_value = 0.0;
-        for index in 0..speed.len() {
+        for (index, s) in speed.iter_mut().enumerate() {
             if index & 1023 == 0 {
                 ctx_check(ctx)?;
             }
@@ -625,10 +624,10 @@ impl AssistGrid<'_> {
             let patient = self.volume.voxel_to_patient(self.voxel_at(index as i64));
             match sampler.trilinear_at(speed_volume.patient_to_voxel(patient)) {
                 Some(value) if value > 0.0 && !value.is_infinite() => {
-                    speed[index] = value;
+                    *s = value;
                     max_value = fmath::max(max_value, value);
                 }
-                _ => speed[index] = -1.0,
+                _ => *s = -1.0,
             }
         }
         if !(max_value > 0.0) {

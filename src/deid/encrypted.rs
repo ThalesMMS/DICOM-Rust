@@ -94,7 +94,7 @@ fn recipient_public_key(
     use_ski: bool,
 ) -> Result<rsa::PublicKey, Error> {
     let Some(cert) = cert else {
-        return Err(recipient_error("nil certificate"));
+        return Err(recipient_error("missing certificate"));
     };
     let (Some(key), Some(bits)) = (cms::rsa_public_key(cert), cms::rsa_bits(cert)) else {
         return Err(recipient_error("only RSA key transport is supported"));
@@ -663,7 +663,7 @@ pub fn parse_recipient_certificates(data: &[u8]) -> Result<Vec<Certificate>, Err
             continue;
         }
         let Some(cert) = crate::dsig::parse_certificate(&block.bytes) else {
-            return Err(recipient_error("x509: malformed certificate"));
+            return Err(recipient_error("malformed certificate"));
         };
         certificates.push(cert);
     }

@@ -178,13 +178,13 @@ pub mod dicom_rust::clinicalrelation
 pub enum dicom_rust::clinicalrelation::Cause
 pub dicom_rust::clinicalrelation::Cause::Gsps(dicom_rust::gsps::Error)
 pub dicom_rust::clinicalrelation::Cause::Message(alloc::string::String)
-pub dicom_rust::clinicalrelation::Cause::NotPorted(&'static str)
 pub dicom_rust::clinicalrelation::Cause::ParametricMap(dicom_rust::parametricmap::Error)
 pub dicom_rust::clinicalrelation::Cause::RtDose(dicom_rust::rtdose::Error)
 pub dicom_rust::clinicalrelation::Cause::RtStruct(dicom_rust::rtstruct::Error)
 pub dicom_rust::clinicalrelation::Cause::Seg(dicom_rust::seg::Error)
 pub dicom_rust::clinicalrelation::Cause::SpatialReg(dicom_rust::clinicalrelation::SpatialRegError)
 pub dicom_rust::clinicalrelation::Cause::Sr(dicom_rust::sr::error::SrError)
+pub dicom_rust::clinicalrelation::Cause::Unavailable(&'static str)
 pub dicom_rust::clinicalrelation::Cause::Vps(dicom_rust::vps::Error)
 impl core::fmt::Display for dicom_rust::clinicalrelation::Cause
 pub fn dicom_rust::clinicalrelation::Cause::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -194,12 +194,12 @@ pub dicom_rust::clinicalrelation::DiagnosticCode::InvalidSopClassUid
 pub dicom_rust::clinicalrelation::DiagnosticCode::InvalidSopInstanceUid
 pub dicom_rust::clinicalrelation::DiagnosticCode::InvalidStudyInstanceUid
 pub dicom_rust::clinicalrelation::DiagnosticCode::MalformedObject
+pub dicom_rust::clinicalrelation::DiagnosticCode::MissingDataset
 pub dicom_rust::clinicalrelation::DiagnosticCode::MissingSeriesInstanceUid
 pub dicom_rust::clinicalrelation::DiagnosticCode::MissingSopClassUid
 pub dicom_rust::clinicalrelation::DiagnosticCode::MissingSopInstanceUid
 pub dicom_rust::clinicalrelation::DiagnosticCode::MissingStudyInstanceUid
-pub dicom_rust::clinicalrelation::DiagnosticCode::NilDataset
-pub dicom_rust::clinicalrelation::DiagnosticCode::ReaderNotPorted
+pub dicom_rust::clinicalrelation::DiagnosticCode::ReaderUnavailable
 impl dicom_rust::clinicalrelation::DiagnosticCode
 pub fn dicom_rust::clinicalrelation::DiagnosticCode::as_str(self) -> &'static str
 impl core::fmt::Display for dicom_rust::clinicalrelation::DiagnosticCode
@@ -277,7 +277,7 @@ pub dicom_rust::clinicalrelation::ResolutionError::code: dicom_rust::clinicalrel
 pub dicom_rust::clinicalrelation::ResolutionError::kind: dicom_rust::clinicalrelation::ObjectKind
 pub dicom_rust::clinicalrelation::ResolutionError::resolution: alloc::boxed::Box<dicom_rust::clinicalrelation::Resolution>
 impl dicom_rust::clinicalrelation::ResolutionError
-pub fn dicom_rust::clinicalrelation::ResolutionError::is_not_ported(&self) -> bool
+pub fn dicom_rust::clinicalrelation::ResolutionError::is_reader_unavailable(&self) -> bool
 impl core::error::Error for dicom_rust::clinicalrelation::ResolutionError
 impl core::fmt::Display for dicom_rust::clinicalrelation::ResolutionError
 pub fn dicom_rust::clinicalrelation::ResolutionError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -415,6 +415,7 @@ pub fn dicom_rust::codec::deflated::inspect(&[u8], usize) -> core::result::Resul
 pub fn dicom_rust::codec::deflated::validate(&dicom_rust::object::File) -> core::result::Result<(), (usize, dicom_rust::codec::deflated::Error)>
 pub mod dicom_rust::codec::jpeg
 pub mod dicom_rust::codec::jpeg::diagnostic
+pub const dicom_rust::codec::jpeg::diagnostic::BASELINE_NARROWED: &str
 pub const dicom_rust::codec::jpeg::diagnostic::BASELINE_UNDER_EXTENDED: &str
 pub const dicom_rust::codec::jpeg::diagnostic::NON_ZERO_FRAME_PAD: &str
 pub const dicom_rust::codec::jpeg::diagnostic::SCAN_PARAMETERS_IGNORED: &str
@@ -512,7 +513,7 @@ pub fn dicom_rust::codec::jpeg::ExtendedEncoder::quality(&self) -> i64
 pub fn dicom_rust::codec::jpeg::ExtendedEncoder::with_options(dicom_rust::codec::jpeg::ExtendedEncoderOptions) -> core::result::Result<dicom_rust::codec::jpeg::ExtendedEncoder, dicom_rust::codec::jpeg::Error>
 pub struct dicom_rust::codec::jpeg::ExtendedEncoderOptions
 pub dicom_rust::codec::jpeg::ExtendedEncoderOptions::allow_color_compatibility: bool
-pub dicom_rust::codec::jpeg::ExtendedEncoderOptions::allow_legacy_reduced_precision: bool
+pub dicom_rust::codec::jpeg::ExtendedEncoderOptions::allow_reduced_precision: bool
 pub dicom_rust::codec::jpeg::ExtendedEncoderOptions::max_encoded_frame_bytes: i64
 pub dicom_rust::codec::jpeg::ExtendedEncoderOptions::max_working_bytes: i64
 pub dicom_rust::codec::jpeg::ExtendedEncoderOptions::quality: i64
@@ -550,13 +551,6 @@ pub dicom_rust::codec::jpeg2000::encoder::Progression::Lrcp
 pub dicom_rust::codec::jpeg2000::encoder::Progression::Pcrl
 pub dicom_rust::codec::jpeg2000::encoder::Progression::Rlcp
 pub dicom_rust::codec::jpeg2000::encoder::Progression::Rpcl
-pub enum dicom_rust::codec::jpeg2000::encoder::Quality
-pub dicom_rust::codec::jpeg2000::encoder::Quality::HighCompression
-pub dicom_rust::codec::jpeg2000::encoder::Quality::Lossless
-pub dicom_rust::codec::jpeg2000::encoder::Quality::Medium
-impl dicom_rust::codec::jpeg2000::encoder::Quality
-pub fn dicom_rust::codec::jpeg2000::encoder::Quality::encoder_for_frame(self, &[u8], &dicom_rust::codec::jpeg::Metadata) -> core::result::Result<dicom_rust::codec::jpeg2000::encoder::Encoder, dicom_rust::codec::jpeg2000::Error>
-pub fn dicom_rust::codec::jpeg2000::encoder::Quality::target_ratio(self, u16, u16) -> u32
 pub struct dicom_rust::codec::jpeg2000::encoder::EncodedFrame
 pub dicom_rust::codec::jpeg2000::encoder::EncodedFrame::data: alloc::vec::Vec<u8>
 pub dicom_rust::codec::jpeg2000::encoder::EncodedFrame::photometric_interpretation: alloc::string::String
@@ -16004,8 +15998,8 @@ pub mod dicom_rust::deid::text_candidates
 pub enum dicom_rust::deid::text_candidates::FrameModel
 pub dicom_rust::deid::text_candidates::FrameModel::Gray
 pub dicom_rust::deid::text_candidates::FrameModel::Gray16
-pub dicom_rust::deid::text_candidates::FrameModel::Nrgba
 pub dicom_rust::deid::text_candidates::FrameModel::Rgba
+pub dicom_rust::deid::text_candidates::FrameModel::StraightRgba
 pub struct dicom_rust::deid::text_candidates::Rect
 pub dicom_rust::deid::text_candidates::Rect::max_x: i64
 pub dicom_rust::deid::text_candidates::Rect::max_y: i64
@@ -16065,7 +16059,6 @@ pub dicom_rust::deid::Kind::InvalidProfileOptions
 pub dicom_rust::deid::Kind::InvalidPseudonymTemplate
 pub dicom_rust::deid::Kind::InvalidSafePrivateRegistry
 pub dicom_rust::deid::Kind::MalformedEncryptedAttributes
-pub dicom_rust::deid::Kind::NilObject
 pub dicom_rust::deid::Kind::NoEncryptedAttributes
 pub dicom_rust::deid::Kind::Object
 pub dicom_rust::deid::Kind::PixelCleanerRequired
@@ -16738,7 +16731,7 @@ pub mod dicom_rust::dicominspect
 pub enum dicom_rust::dicominspect::ErrorKind
 pub dicom_rust::dicominspect::ErrorKind::InvalidOptions
 pub dicom_rust::dicominspect::ErrorKind::Malformed
-pub dicom_rust::dicominspect::ErrorKind::NilFile
+pub dicom_rust::dicominspect::ErrorKind::MissingFile
 pub dicom_rust::dicominspect::ErrorKind::Open
 pub dicom_rust::dicominspect::ErrorKind::ResourceLimit
 pub enum dicom_rust::dicominspect::Source
@@ -17379,9 +17372,9 @@ pub dicom_rust::display::DisplayError::Frame::fault: dicom_rust::display::FrameF
 pub dicom_rust::display::DisplayError::Frame::field: &'static str
 pub dicom_rust::display::DisplayError::InvalidLutData(alloc::string::String)
 pub dicom_rust::display::DisplayError::InvalidLutDescriptor(alloc::string::String)
-pub dicom_rust::display::DisplayError::LegacyLut
-pub dicom_rust::display::DisplayError::LegacyLut::data: bool
-pub dicom_rust::display::DisplayError::LegacyLut::detail: alloc::string::String
+pub dicom_rust::display::DisplayError::NonstandardLut
+pub dicom_rust::display::DisplayError::NonstandardLut::data: bool
+pub dicom_rust::display::DisplayError::NonstandardLut::detail: alloc::string::String
 impl core::convert::From<dicom_rust::display::DisplayError> for dicom_rust::display::ColorError
 pub fn dicom_rust::display::ColorError::from(dicom_rust::display::DisplayError) -> Self
 impl core::error::Error for dicom_rust::display::DisplayError
@@ -17567,7 +17560,7 @@ pub fn dicom_rust::display::Lut::from_data(&[u8], bool, i64, i64, i64, dicom_rus
 pub fn dicom_rust::display::Lut::lookup(&self, i64) -> u16
 pub fn dicom_rust::display::Lut::new(&[i64], alloc::vec::Vec<u16>) -> core::result::Result<dicom_rust::display::Lut, dicom_rust::display::DisplayError>
 pub struct dicom_rust::display::LutOptions
-pub dicom_rust::display::LutOptions::legacy: bool
+pub dicom_rust::display::LutOptions::lenient: bool
 pub struct dicom_rust::display::ModalityLevels
 pub dicom_rust::display::ModalityLevels::index: alloc::vec::Vec<u16>
 pub dicom_rust::display::ModalityLevels::levels: alloc::vec::Vec<f32>
@@ -17682,7 +17675,7 @@ pub fn dicom_rust::display::StandardPalette::name(self) -> &'static str
 pub fn dicom_rust::display::StandardPalette::table(self) -> dicom_rust::display::PaletteColorLut
 pub struct dicom_rust::display::StoredSampleReader
 impl dicom_rust::display::StoredSampleReader
-pub fn dicom_rust::display::StoredSampleReader::legacy(i64, i64, i64, bool, bool) -> Self
+pub fn dicom_rust::display::StoredSampleReader::lenient(i64, i64, i64, bool, bool) -> Self
 pub fn dicom_rust::display::StoredSampleReader::new(i64, i64, i64, bool, bool) -> core::result::Result<Self, dicom_rust::display::sample::SampleFormatError>
 pub fn dicom_rust::display::StoredSampleReader::put(&self, &mut [u8], i64)
 pub fn dicom_rust::display::StoredSampleReader::range(&self) -> (i64, i64)
@@ -18958,8 +18951,6 @@ pub fn dicom_rust::gsps::softcopy::interchange::Series::images(&self) -> &[dicom
 pub fn dicom_rust::gsps::softcopy::interchange::Series::new(&str, alloc::vec::Vec<dicom_rust::gsps::ReferencedImage>) -> core::result::Result<Self, dicom_rust::gsps::softcopy::interchange::BuildError>
 pub fn dicom_rust::gsps::softcopy::interchange::Series::uid(&self) -> &str
 pub fn dicom_rust::gsps::softcopy::interchange::inspect(&dicom_rust::object::Object) -> core::result::Result<dicom_rust::gsps::softcopy::interchange::Presentation, dicom_rust::gsps::Error>
-pub fn dicom_rust::gsps::softcopy::interchange::legacy_table(&dicom_rust::display::Lut, &str) -> core::result::Result<dicom_rust::object::types::Element, dicom_rust::gsps::Error>
-pub fn dicom_rust::gsps::softcopy::interchange::read_legacy_table(&dicom_rust::object::Object) -> core::result::Result<dicom_rust::display::Lut, dicom_rust::gsps::Error>
 pub enum dicom_rust::gsps::softcopy::Handling
 pub dicom_rust::gsps::softcopy::Handling::NotRead
 pub dicom_rust::gsps::softcopy::Handling::Read
@@ -19207,7 +19198,7 @@ pub dicom_rust::gsps::Raster::pixels: alloc::vec::Vec<u8>
 pub dicom_rust::gsps::Raster::rect: dicom_rust::gsps::Rect
 impl dicom_rust::gsps::Raster
 pub fn dicom_rust::gsps::Raster::gray(dicom_rust::gsps::Rect) -> dicom_rust::gsps::Raster
-pub fn dicom_rust::gsps::Raster::nrgba(dicom_rust::gsps::Rect) -> dicom_rust::gsps::Raster
+pub fn dicom_rust::gsps::Raster::straight_rgba(dicom_rust::gsps::Rect) -> dicom_rust::gsps::Raster
 pub struct dicom_rust::gsps::Rect
 pub dicom_rust::gsps::Rect::max_x: i64
 pub dicom_rust::gsps::Rect::max_y: i64
@@ -19330,8 +19321,8 @@ pub fn dicom_rust::gsps::write(core::option::Option<&dicom_rust::gsps::State>) -
 pub mod dicom_rust::hangingprotocol
 pub enum dicom_rust::hangingprotocol::ErrorKind
 pub dicom_rust::hangingprotocol::ErrorKind::BoundsExceeded
+pub dicom_rust::hangingprotocol::ErrorKind::MissingDataset
 pub dicom_rust::hangingprotocol::ErrorKind::MissingName
-pub dicom_rust::hangingprotocol::ErrorKind::NilDataset
 pub dicom_rust::hangingprotocol::ErrorKind::NotHangingProtocol
 pub struct dicom_rust::hangingprotocol::Diagnostic
 pub dicom_rust::hangingprotocol::Diagnostic::code: alloc::string::String
@@ -20125,8 +20116,8 @@ pub dicom_rust::iconimage::ErrorKind::ResourceLimit
 pub dicom_rust::iconimage::ErrorKind::UnsupportedSource
 pub enum dicom_rust::iconimage::Image
 pub dicom_rust::iconimage::Image::Gray(dicom_rust::display::GrayImage)
-pub dicom_rust::iconimage::Image::Nrgba(dicom_rust::display::RgbaImage)
 pub dicom_rust::iconimage::Image::Rgba(dicom_rust::display::RgbaImage)
+pub dicom_rust::iconimage::Image::StraightRgba(dicom_rust::display::RgbaImage)
 impl dicom_rust::iconimage::Image
 pub fn dicom_rust::iconimage::Image::pixels(&self) -> &[u8]
 pub fn dicom_rust::iconimage::Image::size(&self) -> (usize, usize)
@@ -20195,11 +20186,9 @@ pub fn dicom_rust::iconimage::render_thumbnail_frame(&dicom_rust::object::File, 
 pub fn dicom_rust::iconimage::representative_frame_index(&dicom_rust::object::Object, i64) -> core::option::Option<i64>
 pub mod dicom_rust::imagebuild
 pub enum dicom_rust::imagebuild::CaptureKind
-pub dicom_rust::imagebuild::CaptureKind::NilNrgba
-pub dicom_rust::imagebuild::CaptureKind::NilRgba
-pub dicom_rust::imagebuild::CaptureKind::Nrgba
 pub dicom_rust::imagebuild::CaptureKind::Other
 pub dicom_rust::imagebuild::CaptureKind::Rgba
+pub dicom_rust::imagebuild::CaptureKind::StraightRgba
 pub enum dicom_rust::imagebuild::OverlayBase<'a>
 pub dicom_rust::imagebuild::OverlayBase::Gray(&'a [u8])
 pub dicom_rust::imagebuild::OverlayBase::Rgba(&'a [u8])
@@ -20841,9 +20830,6 @@ pub mod dicom_rust::imagefilter::regional
 pub enum dicom_rust::imagefilter::regional::RegionalFilter
 pub dicom_rust::imagefilter::regional::RegionalFilter::Bilateral(dicom_rust::imagefilter::edge_preserving::BilateralOptions)
 pub dicom_rust::imagefilter::regional::RegionalFilter::Median(dicom_rust::imagefilter::median::MedianOptions)
-pub dicom_rust::imagefilter::regional::RegionalFilter::NilBilateral
-pub dicom_rust::imagefilter::regional::RegionalFilter::NilMedian
-pub dicom_rust::imagefilter::regional::RegionalFilter::NilNonLocalMeans
 pub dicom_rust::imagefilter::regional::RegionalFilter::NonLocalMeans(dicom_rust::imagefilter::nlm::NonLocalMeansOptions)
 pub dicom_rust::imagefilter::regional::RegionalFilter::Other
 pub struct dicom_rust::imagefilter::regional::Region
@@ -21093,9 +21079,6 @@ pub dicom_rust::imagefilter::ErrorKind::TensorDiffusionNumeric
 pub enum dicom_rust::imagefilter::RegionalFilter
 pub dicom_rust::imagefilter::RegionalFilter::Bilateral(dicom_rust::imagefilter::edge_preserving::BilateralOptions)
 pub dicom_rust::imagefilter::RegionalFilter::Median(dicom_rust::imagefilter::median::MedianOptions)
-pub dicom_rust::imagefilter::RegionalFilter::NilBilateral
-pub dicom_rust::imagefilter::RegionalFilter::NilMedian
-pub dicom_rust::imagefilter::RegionalFilter::NilNonLocalMeans
 pub dicom_rust::imagefilter::RegionalFilter::NonLocalMeans(dicom_rust::imagefilter::nlm::NonLocalMeansOptions)
 pub dicom_rust::imagefilter::RegionalFilter::Other
 pub struct dicom_rust::imagefilter::AnisotropicDiffusionOptions
@@ -23267,10 +23250,10 @@ pub dicom_rust::microscopy::MosaicKind::Registration
 pub enum dicom_rust::microscopy::TileFormat
 pub dicom_rust::microscopy::TileFormat::Gray
 pub dicom_rust::microscopy::TileFormat::Gray16
-pub dicom_rust::microscopy::TileFormat::Nrgba
-pub dicom_rust::microscopy::TileFormat::Nrgba64
 pub dicom_rust::microscopy::TileFormat::Rgba
 pub dicom_rust::microscopy::TileFormat::Rgba64
+pub dicom_rust::microscopy::TileFormat::StraightRgba
+pub dicom_rust::microscopy::TileFormat::StraightRgba64
 impl dicom_rust::microscopy::TileFormat
 pub fn dicom_rust::microscopy::TileFormat::bytes_per_pixel(self) -> usize
 pub fn dicom_rust::microscopy::TileFormat::name(self) -> &'static str
@@ -23502,10 +23485,6 @@ pub dicom_rust::microscopy::MosaicTile::grid: (i64, i64)
 pub dicom_rust::microscopy::MosaicTile::id: alloc::string::String
 pub dicom_rust::microscopy::MosaicTile::image: core::option::Option<&'a dicom_rust::registration::Image>
 pub dicom_rust::microscopy::MosaicTile::mask: core::option::Option<&'a dicom_rust::registration::Image>
-pub struct dicom_rust::microscopy::NrgbaImage
-pub dicom_rust::microscopy::NrgbaImage::height: usize
-pub dicom_rust::microscopy::NrgbaImage::pix: alloc::vec::Vec<u8>
-pub dicom_rust::microscopy::NrgbaImage::width: usize
 pub struct dicom_rust::microscopy::OpticalPath
 pub dicom_rust::microscopy::OpticalPath::description: alloc::string::String
 pub dicom_rust::microscopy::OpticalPath::icc_profile: alloc::vec::Vec<u8>
@@ -23553,6 +23532,10 @@ pub struct dicom_rust::microscopy::Specimen
 pub dicom_rust::microscopy::Specimen::container_identifier: alloc::string::String
 pub dicom_rust::microscopy::Specimen::description: alloc::string::String
 pub dicom_rust::microscopy::Specimen::identifier: alloc::string::String
+pub struct dicom_rust::microscopy::StraightRgbaImage
+pub dicom_rust::microscopy::StraightRgbaImage::height: usize
+pub dicom_rust::microscopy::StraightRgbaImage::pix: alloc::vec::Vec<u8>
+pub dicom_rust::microscopy::StraightRgbaImage::width: usize
 pub struct dicom_rust::microscopy::Tile
 pub dicom_rust::microscopy::Tile::column: i64
 pub dicom_rust::microscopy::Tile::focal_plane: i64
@@ -23580,7 +23563,7 @@ pub dicom_rust::microscopy::TileKey::frame_number: i64
 pub dicom_rust::microscopy::TileKey::optical_path: alloc::string::String
 pub dicom_rust::microscopy::TileKey::source: dicom_rust::microscopy::InstanceRef
 pub struct dicom_rust::microscopy::TileLayer
-pub dicom_rust::microscopy::TileLayer::image: core::option::Option<dicom_rust::microscopy::NrgbaImage>
+pub dicom_rust::microscopy::TileLayer::image: core::option::Option<dicom_rust::microscopy::StraightRgbaImage>
 pub dicom_rust::microscopy::TileLayer::opacity: f64
 pub dicom_rust::microscopy::TileLayer::tile: dicom_rust::microscopy::Tile
 pub dicom_rust::microscopy::TileLayer::tint: [u8; 4]
@@ -24890,6 +24873,15 @@ pub fn dicom_rust::net::dicomweb::AccessToken::marshal_json(&self) -> alloc::str
 pub fn dicom_rust::net::dicomweb::AccessToken::new(&str, core::option::Option<i128>) -> core::result::Result<dicom_rust::net::dicomweb::AccessToken, dicom_rust::net::dicomweb::TokenError>
 pub fn dicom_rust::net::dicomweb::AccessToken::string(&self) -> alloc::string::String
 pub fn dicom_rust::net::dicomweb::AccessToken::value(&self) -> &str
+pub struct dicom_rust::net::dicomweb::client::AttemptObserver
+pub dicom_rust::net::dicomweb::client::AttemptObserver::may_retry: alloc::rcs::arc::Arc<(dyn core::ops::function::Fn() -> bool + core::marker::Send + core::marker::Sync)>
+pub dicom_rust::net::dicomweb::client::AttemptObserver::record: alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(dicom_rust::net::dicomweb::AttemptStatus) + core::marker::Send + core::marker::Sync)>
+pub struct dicom_rust::net::dicomweb::client::AttemptStatus
+pub dicom_rust::net::dicomweb::client::AttemptStatus::delay: core::option::Option<u64>
+pub dicom_rust::net::dicomweb::client::AttemptStatus::dicom_status: core::option::Option<u16>
+pub dicom_rust::net::dicomweb::client::AttemptStatus::length: core::option::Option<u64>
+pub dicom_rust::net::dicomweb::client::AttemptStatus::status: i64
+pub dicom_rust::net::dicomweb::client::AttemptStatus::warning: core::option::Option<alloc::string::String>
 pub struct dicom_rust::net::dicomweb::client::Client
 pub dicom_rust::net::dicomweb::client::Client::endpoint: dicom_rust::net::dicomweb::Endpoint
 pub dicom_rust::net::dicomweb::client::Client::options: dicom_rust::net::dicomweb::Options
@@ -24975,11 +24967,13 @@ pub dicom_rust::net::dicomweb::client::FramePart::content_type: alloc::string::S
 pub dicom_rust::net::dicomweb::client::FramePart::data: alloc::vec::Vec<u8>
 pub dicom_rust::net::dicomweb::client::FramePart::frame_number: i64
 pub dicom_rust::net::dicomweb::client::FramePart::transfer_syntax_uid: alloc::string::String
+pub struct dicom_rust::net::dicomweb::client::IdentifiedObjects(pub alloc::rcs::arc::Arc<dicom_rust::net::dicomweb::IdentifiedObjectReader>)
 pub struct dicom_rust::net::dicomweb::client::MetadataResult
 pub dicom_rust::net::dicomweb::client::MetadataResult::datasets: core::option::Option<alloc::vec::Vec<dicom_rust::dicomjson::Dataset>>
 pub dicom_rust::net::dicomweb::client::MetadataResult::refs: alloc::vec::Vec<dicom_rust::net::dicomweb::InstanceRef>
 pub dicom_rust::net::dicomweb::client::MetadataResult::request_url: alloc::string::String
 pub struct dicom_rust::net::dicomweb::client::Options
+pub dicom_rust::net::dicomweb::client::Options::api_key: core::option::Option<(alloc::string::String, alloc::string::String)>
 pub dicom_rust::net::dicomweb::client::Options::basic_password: alloc::string::String
 pub dicom_rust::net::dicomweb::client::Options::basic_username: alloc::string::String
 pub dicom_rust::net::dicomweb::client::Options::bearer_token: alloc::string::String
@@ -25052,6 +25046,8 @@ pub fn dicom_rust::net::dicomweb::token::TokenManager::invalidate(&self, &dicom_
 pub fn dicom_rust::net::dicomweb::token::TokenManager::token(&self, &dicom_rust::net::audit::Ctx) -> core::result::Result<dicom_rust::net::dicomweb::AccessToken, dicom_rust::net::dicomweb::TokenError>
 pub fn dicom_rust::net::dicomweb::client::retry_after_at(&str, std::time::SystemTime) -> core::option::Option<i64>
 pub fn dicom_rust::net::dicomweb::client::retry_after_date(std::time::SystemTime) -> alloc::string::String
+pub fn dicom_rust::net::dicomweb::client::valid_api_key_header(&str) -> bool
+pub type dicom_rust::net::dicomweb::client::IdentifiedObjectReader = (dyn core::ops::function::Fn(&dicom_rust::net::dicomweb::response::Response, &mut dyn dicom_rust::net::dicomweb::multipart::ByteRead, [usize; 4], dicom_rust::net::dicomweb::PartHandler<'_>) -> core::result::Result<(), dicom_rust::net::dicomweb::ClientError> + core::marker::Send + core::marker::Sync)
 pub type dicom_rust::net::dicomweb::client::OnRetry = alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(i64, i64, dicom_rust::net::audit::Nanos) + core::marker::Send + core::marker::Sync)>
 pub type dicom_rust::net::dicomweb::client::Payload = alloc::boxed::Box<(dyn dicom_rust::net::dicomweb::multipart::ByteRead + core::marker::Send)>
 pub mod dicom_rust::net::dicomweb::clientevents
@@ -25204,8 +25200,11 @@ pub const dicom_rust::net::dicomweb::clientx::DEFAULT_SEARCH_PAGE_SIZE: i64
 pub const dicom_rust::net::dicomweb::clientx::DEFAULT_STORE_BATCH_BYTES: i64
 pub const dicom_rust::net::dicomweb::clientx::DEFAULT_STORE_BATCH_INSTANCES: i64
 pub const dicom_rust::net::dicomweb::clientx::ERR_BULK_DATA_RANGE_RESPONSE: &str
+pub const dicom_rust::net::dicomweb::clientx::ERR_SEARCH_MISSING_UID: &str
+pub const dicom_rust::net::dicomweb::clientx::ERR_SEARCH_OVERLAP: &str
 pub const dicom_rust::net::dicomweb::clientx::ERR_SEARCH_PAGE_LIMIT: &str
 pub const dicom_rust::net::dicomweb::clientx::ERR_SEARCH_PAGINATION: &str
+pub const dicom_rust::net::dicomweb::clientx::ERR_SEARCH_RESULTS: &str
 pub fn dicom_rust::net::dicomweb::clientx::normalize_wado_uri_path(&str) -> core::result::Result<alloc::string::String, dicom_rust::MessageError>
 pub fn dicom_rust::net::dicomweb::clientx::plan_store_batches(&[dicom_rust::net::dicomweb::StoreInstance], dicom_rust::net::dicomweb::StoreBatchLimits) -> alloc::vec::Vec<usize>
 pub type dicom_rust::net::dicomweb::clientx::PartHandler<'h> = &'h mut dyn core::ops::function::FnMut(dicom_rust::net::dicomweb::PartStream<'_>) -> core::result::Result<(), dicom_rust::net::dicomweb::ClientError>
@@ -25370,6 +25369,7 @@ pub fn dicom_rust::net::dicomweb::oidc::Sentinel::text(self) -> &'static str
 pub struct dicom_rust::net::dicomweb::oidc::Client
 impl dicom_rust::net::dicomweb::oidc::Client
 pub fn dicom_rust::net::dicomweb::oidc::Client::begin_login(&alloc::rcs::arc::Arc<Self>, &dicom_rust::net::audit::Ctx) -> core::result::Result<dicom_rust::net::dicomweb::oidc::LoginSession, dicom_rust::net::dicomweb::oidc::OidcError>
+pub fn dicom_rust::net::dicomweb::oidc::Client::begin_login_on(&alloc::rcs::arc::Arc<Self>, &dicom_rust::net::audit::Ctx, core::net::socket_addr::SocketAddr) -> core::result::Result<dicom_rust::net::dicomweb::oidc::LoginSession, dicom_rust::net::dicomweb::oidc::OidcError>
 impl dicom_rust::net::dicomweb::oidc::Client
 pub fn dicom_rust::net::dicomweb::oidc::Client::config(&self) -> &dicom_rust::net::dicomweb::oidc::Config
 pub fn dicom_rust::net::dicomweb::oidc::Client::decode_token_response(&self, &dicom_rust::net::audit::Ctx, &dicom_rust::net::dicomweb::oidc::Metadata, &[u8], &dicom_rust::net::dicomweb::oidc::TokenExpectations) -> core::result::Result<dicom_rust::net::dicomweb::oidc::Token, dicom_rust::net::dicomweb::oidc::OidcError>
@@ -26560,6 +26560,15 @@ pub fn dicom_rust::net::dicomweb::AccessToken::marshal_json(&self) -> alloc::str
 pub fn dicom_rust::net::dicomweb::AccessToken::new(&str, core::option::Option<i128>) -> core::result::Result<dicom_rust::net::dicomweb::AccessToken, dicom_rust::net::dicomweb::TokenError>
 pub fn dicom_rust::net::dicomweb::AccessToken::string(&self) -> alloc::string::String
 pub fn dicom_rust::net::dicomweb::AccessToken::value(&self) -> &str
+pub struct dicom_rust::net::dicomweb::AttemptObserver
+pub dicom_rust::net::dicomweb::AttemptObserver::may_retry: alloc::rcs::arc::Arc<(dyn core::ops::function::Fn() -> bool + core::marker::Send + core::marker::Sync)>
+pub dicom_rust::net::dicomweb::AttemptObserver::record: alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(dicom_rust::net::dicomweb::AttemptStatus) + core::marker::Send + core::marker::Sync)>
+pub struct dicom_rust::net::dicomweb::AttemptStatus
+pub dicom_rust::net::dicomweb::AttemptStatus::delay: core::option::Option<u64>
+pub dicom_rust::net::dicomweb::AttemptStatus::dicom_status: core::option::Option<u16>
+pub dicom_rust::net::dicomweb::AttemptStatus::length: core::option::Option<u64>
+pub dicom_rust::net::dicomweb::AttemptStatus::status: i64
+pub dicom_rust::net::dicomweb::AttemptStatus::warning: core::option::Option<alloc::string::String>
 pub struct dicom_rust::net::dicomweb::Cause
 pub dicom_rust::net::dicomweb::Cause::class: dicom_rust::net::dicomweb::CauseClass
 pub dicom_rust::net::dicomweb::Cause::text: alloc::string::String
@@ -26747,13 +26756,19 @@ pub fn dicom_rust::net::dicomweb::HttpClientTrace::fmt(&self, &mut core::fmt::Fo
 pub struct dicom_rust::net::dicomweb::HttpsIdentity
 pub dicom_rust::net::dicomweb::HttpsIdentity::client_certificate_chain_der: alloc::vec::Vec<alloc::vec::Vec<u8>>
 pub dicom_rust::net::dicomweb::HttpsIdentity::client_private_key_der: alloc::vec::Vec<u8>
+pub dicom_rust::net::dicomweb::HttpsIdentity::client_resolver: core::option::Option<alloc::rcs::arc::Arc<dyn rustls::client::client_conn::ResolvesClientCert>>
+pub dicom_rust::net::dicomweb::HttpsIdentity::server_certificate_sha256: core::option::Option<[u8; 32]>
 pub dicom_rust::net::dicomweb::HttpsIdentity::server_name: alloc::string::String
+impl core::cmp::Eq for dicom_rust::net::dicomweb::HttpsIdentity
+impl core::cmp::PartialEq for dicom_rust::net::dicomweb::HttpsIdentity
+pub fn dicom_rust::net::dicomweb::HttpsIdentity::eq(&self, &Self) -> bool
 impl core::fmt::Debug for dicom_rust::net::dicomweb::HttpsIdentity
 pub fn dicom_rust::net::dicomweb::HttpsIdentity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct dicom_rust::net::dicomweb::HttpsOptions
 pub dicom_rust::net::dicomweb::HttpsOptions::insecure_skip_verify: bool
 pub dicom_rust::net::dicomweb::HttpsOptions::root_certificates_der: alloc::vec::Vec<alloc::vec::Vec<u8>>
 pub dicom_rust::net::dicomweb::HttpsOptions::system_roots: bool
+pub struct dicom_rust::net::dicomweb::IdentifiedObjects(pub alloc::rcs::arc::Arc<dicom_rust::net::dicomweb::IdentifiedObjectReader>)
 pub struct dicom_rust::net::dicomweb::InstanceMatch
 pub dicom_rust::net::dicomweb::InstanceMatch::instance_number: alloc::string::String
 pub dicom_rust::net::dicomweb::InstanceMatch::modality: alloc::string::String
@@ -26784,6 +26799,7 @@ pub dicom_rust::net::dicomweb::ObjectPart::content_type: alloc::string::String
 pub dicom_rust::net::dicomweb::ObjectPart::data: alloc::vec::Vec<u8>
 pub dicom_rust::net::dicomweb::ObjectPart::transfer_syntax_uid: alloc::string::String
 pub struct dicom_rust::net::dicomweb::Options
+pub dicom_rust::net::dicomweb::Options::api_key: core::option::Option<(alloc::string::String, alloc::string::String)>
 pub dicom_rust::net::dicomweb::Options::basic_password: alloc::string::String
 pub dicom_rust::net::dicomweb::Options::basic_username: alloc::string::String
 pub dicom_rust::net::dicomweb::Options::bearer_token: alloc::string::String
@@ -27099,8 +27115,11 @@ pub const dicom_rust::net::dicomweb::ERR_EVENT_CHANNEL_CLOSED: &str
 pub const dicom_rust::net::dicomweb::ERR_INSECURE_BASIC_AUTH: &str
 pub const dicom_rust::net::dicomweb::ERR_REDIRECT_ORIGIN: &str
 pub const dicom_rust::net::dicomweb::ERR_RESPONSE_BODY_LIMIT: &str
+pub const dicom_rust::net::dicomweb::ERR_SEARCH_MISSING_UID: &str
+pub const dicom_rust::net::dicomweb::ERR_SEARCH_OVERLAP: &str
 pub const dicom_rust::net::dicomweb::ERR_SEARCH_PAGE_LIMIT: &str
 pub const dicom_rust::net::dicomweb::ERR_SEARCH_PAGINATION: &str
+pub const dicom_rust::net::dicomweb::ERR_SEARCH_RESULTS: &str
 pub const dicom_rust::net::dicomweb::ERR_STORE_REENCODE_UNSUPPORTED: &str
 pub const dicom_rust::net::dicomweb::GLOBAL_WORKITEM_SUBSCRIPTION_UID: &str
 pub const dicom_rust::net::dicomweb::METADATA_MEDIA_TYPE_DICOM_JSON: &str
@@ -27148,8 +27167,10 @@ pub fn dicom_rust::net::dicomweb::study_matches_from_datasets(&[dicom_rust::dico
 pub fn dicom_rust::net::dicomweb::study_search_params(&dicom_rust::net::dicomweb::StudySearchCriteria) -> core::result::Result<super::urlrules::Values, dicom_rust::MessageError>
 pub fn dicom_rust::net::dicomweb::study_search_return_fields() -> alloc::vec::Vec<&'static str>
 pub fn dicom_rust::net::dicomweb::valid_ae_title(&str) -> bool
+pub fn dicom_rust::net::dicomweb::valid_api_key_header(&str) -> bool
 pub type dicom_rust::net::dicomweb::BeforeRequest = alloc::boxed::Box<(dyn core::ops::function::Fn(&dicom_rust::net::audit::Ctx) -> core::result::Result<(), dicom_rust::net::dicomweb::ClientError> + core::marker::Send + core::marker::Sync)>
 pub type dicom_rust::net::dicomweb::DatasetHandler<'a> = (dyn core::ops::function::FnMut(dicom_rust::dicomjson::Dataset) -> core::result::Result<(), dicom_rust::net::dicomweb::Cause> + 'a)
+pub type dicom_rust::net::dicomweb::IdentifiedObjectReader = (dyn core::ops::function::Fn(&dicom_rust::net::dicomweb::response::Response, &mut dyn dicom_rust::net::dicomweb::multipart::ByteRead, [usize; 4], dicom_rust::net::dicomweb::PartHandler<'_>) -> core::result::Result<(), dicom_rust::net::dicomweb::ClientError> + core::marker::Send + core::marker::Sync)
 pub type dicom_rust::net::dicomweb::OnRetry = alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(i64, i64, dicom_rust::net::audit::Nanos) + core::marker::Send + core::marker::Sync)>
 pub type dicom_rust::net::dicomweb::PartHandler<'h> = &'h mut dyn core::ops::function::FnMut(dicom_rust::net::dicomweb::PartStream<'_>) -> core::result::Result<(), dicom_rust::net::dicomweb::ClientError>
 pub type dicom_rust::net::dicomweb::Payload = alloc::boxed::Box<(dyn dicom_rust::net::dicomweb::multipart::ByteRead + core::marker::Send)>
@@ -27231,6 +27252,9 @@ pub dicom_rust::net::dimse::Kind::CancelGraceExceeded
 pub dicom_rust::net::dimse::Kind::CommandSetTooLarge
 pub dicom_rust::net::dimse::Kind::DataSetSpool
 pub dicom_rust::net::dimse::Kind::FindCancelNotAnswered
+pub dicom_rust::net::dimse::Kind::InstanceStoreCollisionLimit
+pub dicom_rust::net::dimse::Kind::InstanceStoreInvalidIdentity
+pub dicom_rust::net::dimse::Kind::InstanceStoreUnsafeDirectory
 pub dicom_rust::net::dimse::Kind::ModalityWorklistCallback
 pub dicom_rust::net::dimse::Kind::ModalityWorklistIdentifier
 pub dicom_rust::net::dimse::Kind::ModalityWorklistProvider
@@ -27239,9 +27263,6 @@ pub dicom_rust::net::dimse::Kind::ModalityWorklistStatus
 pub dicom_rust::net::dimse::Kind::ModalityWorklistUnknownAeTitle
 pub dicom_rust::net::dimse::Kind::MoveDestinationRefused
 pub dicom_rust::net::dimse::Kind::MoveDestinationUnknown
-pub dicom_rust::net::dimse::Kind::NetstoreCollisionLimit
-pub dicom_rust::net::dimse::Kind::NetstoreInvalidIdentity
-pub dicom_rust::net::dimse::Kind::NetstoreUnsafeDirectory
 pub dicom_rust::net::dimse::Kind::NonPatientIdentifier
 pub dicom_rust::net::dimse::Kind::NonPatientProvider
 pub dicom_rust::net::dimse::Kind::NormalizedPresentationContext
@@ -29714,6 +29735,8 @@ pub fn dicom_rust::net::storetranscode::NativeResources::spool_bytes(&self) -> i
 impl core::fmt::Debug for dicom_rust::net::storetranscode::NativeResources
 pub fn dicom_rust::net::storetranscode::NativeResources::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct dicom_rust::net::storetranscode::NativeSource
+impl dicom_rust::net::storetranscode::NativeSource
+pub fn dicom_rust::net::storetranscode::NativeSource::require_lossless(self, &'static str) -> dicom_rust::net::dimse::Result<Self>
 impl dicom_rust::net::dimse::StoreSource for dicom_rust::net::storetranscode::NativeSource
 pub fn dicom_rust::net::storetranscode::NativeSource::inspect(&self, &dicom_rust::net::audit::Ctx) -> dicom_rust::net::dimse::Result<dicom_rust::net::dimse::StoreDescriptor>
 pub fn dicom_rust::net::storetranscode::NativeSource::open(&self, &dicom_rust::net::audit::Ctx) -> dicom_rust::net::dimse::Result<dicom_rust::net::dimse::OpenedStoreSource>
@@ -30306,6 +30329,8 @@ pub fn dicom_rust::net::ul::AssociationServer::new(alloc::rcs::arc::Arc<dicom_ru
 pub fn dicom_rust::net::ul::AssociationServer::serve(&self, core::option::Option<&dicom_rust::net::audit::Ctx>) -> dicom_rust::net::ul::Result<()>
 pub fn dicom_rust::net::ul::AssociationServer::shutdown(&self, core::option::Option<&dicom_rust::net::audit::Ctx>) -> dicom_rust::net::ul::Result<()>
 pub fn dicom_rust::net::ul::AssociationServer::snapshot(&self) -> dicom_rust::net::ul::AssociationServerMetrics
+pub fn dicom_rust::net::ul::AssociationServer::waiting_for_first_byte(&self) -> usize
+pub fn dicom_rust::net::ul::AssociationServer::with_first_byte_wait(self, dicom_rust::net::audit::Nanos) -> Self
 pub struct dicom_rust::net::ul::AssociationServerMetrics
 pub dicom_rust::net::ul::AssociationServerMetrics::aborted: u64
 pub dicom_rust::net::ul::AssociationServerMetrics::accept_errors: u64
@@ -31034,9 +31059,6 @@ pub struct dicom_rust::nifti::bzip2::Reader
 impl dicom_rust::nifti::bzip2::Reader
 pub fn dicom_rust::nifti::bzip2::Reader::new(alloc::vec::Vec<u8>) -> dicom_rust::nifti::bzip2::Reader
 pub fn dicom_rust::nifti::bzip2::Reader::read(&mut self, &mut [u8]) -> (usize, core::option::Option<dicom_rust::nifti::gzip::Terminal>)
-pub mod dicom_rust::nifti::dump
-pub fn dicom_rust::nifti::dump::floats_v(&[f64]) -> alloc::string::String
-pub fn dicom_rust::nifti::dump::sha256_hex(&[u8]) -> alloc::string::String
 pub mod dicom_rust::nifti::export
 pub enum dicom_rust::nifti::export::Error
 pub dicom_rust::nifti::export::Error::Export(dicom_rust::nifti::export::ExportError)
@@ -31602,8 +31624,6 @@ pub fn dicom_rust::nifti::Volume::stored(&self, usize) -> f64
 pub fn dicom_rust::nifti::Volume::value(&self, usize) -> f64
 pub fn dicom_rust::nifti::Volume::volume_geometry(&self, dicom_rust::render::geometry::GeometryTolerances) -> dicom_rust::render::geometry::VolumeGeometry
 impl dicom_rust::nifti::Volume
-pub fn dicom_rust::nifti::Volume::dump(&self) -> alloc::string::String
-impl dicom_rust::nifti::Volume
 pub fn dicom_rust::nifti::Volume::seg_document(&self, &dicom_rust::nifti::segconv::SegOptions) -> core::result::Result<(dicom_rust::seg::Document, dicom_rust::nifti::segconv::SegReport), alloc::boxed::Box<dicom_rust::nifti::segconv::SegDocumentFailure>>
 impl dicom_rust::nifti::Volume
 pub fn dicom_rust::nifti::Volume::slice_image(&self, i64, i64, &dicom_rust::render::window::WindowLevel) -> core::result::Result<alloc::vec::Vec<u8>, dicom_rust::nifti::Error>
@@ -31643,7 +31663,7 @@ pub dicom_rust::nrrd::read::Image::non_spatial_axis: i64
 pub dicom_rust::nrrd::read::Image::volume: dicom_rust::nifti::Volume
 pub dicom_rust::nrrd::read::Image::warnings: alloc::vec::Vec<alloc::string::String>
 impl dicom_rust::nrrd::read::Image
-pub fn dicom_rust::nrrd::read::Image::seg_document(&self, i64, &dicom_rust::nifti::segconv::SegOptions) -> core::result::Result<(dicom_rust::seg::Document, dicom_rust::nifti::segconv::SegReport), alloc::boxed::Box<dicom_rust::nifti::segconv::SegDocumentFailure<dicom_rust::nrrd::slicer::SegDocumentError>>>
+pub fn dicom_rust::nrrd::read::Image::seg_document(&self, i64, &dicom_rust::nifti::segconv::SegOptions) -> core::result::Result<(dicom_rust::seg::Document, dicom_rust::nifti::segconv::SegReport), alloc::boxed::Box<dicom_rust::nifti::segconv::SegDocumentFailure<dicom_rust::nrrd::segments::SegDocumentError>>>
 pub struct dicom_rust::nrrd::read::ReadOptions
 pub dicom_rust::nrrd::read::ReadOptions::allow_non_anatomical_space: bool
 pub dicom_rust::nrrd::read::ReadOptions::limits: dicom_rust::nifti::ReadLimits
@@ -31652,38 +31672,38 @@ pub const dicom_rust::nrrd::read::WARNING_NON_ANATOMICAL_SPACE: &str
 pub const dicom_rust::nrrd::read::WARNING_SPACE_UNITS: &str
 pub fn dicom_rust::nrrd::read::read(&[u8], &dicom_rust::nrrd::read::ReadOptions) -> core::result::Result<dicom_rust::nrrd::read::Image, dicom_rust::nrrd::Error>
 pub fn dicom_rust::nrrd::read::read_file(impl core::convert::AsRef<std::path::Path>, &dicom_rust::nrrd::read::ReadOptions) -> core::result::Result<dicom_rust::nrrd::read::Image, dicom_rust::nrrd::Error>
-pub mod dicom_rust::nrrd::slicer
-pub enum dicom_rust::nrrd::slicer::SegDocumentError
-pub dicom_rust::nrrd::slicer::SegDocumentError::Nrrd(dicom_rust::nrrd::Error)
-pub dicom_rust::nrrd::slicer::SegDocumentError::Seg(dicom_rust::nifti::segconv::SegError)
-impl core::error::Error for dicom_rust::nrrd::slicer::SegDocumentError
-impl core::fmt::Display for dicom_rust::nrrd::slicer::SegDocumentError
-pub fn dicom_rust::nrrd::slicer::SegDocumentError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct dicom_rust::nrrd::slicer::CodedEntry
-pub dicom_rust::nrrd::slicer::CodedEntry::code_meaning: alloc::string::String
-pub dicom_rust::nrrd::slicer::CodedEntry::code_value: alloc::string::String
-pub dicom_rust::nrrd::slicer::CodedEntry::coding_scheme_designator: alloc::string::String
+pub mod dicom_rust::nrrd::segments
+pub enum dicom_rust::nrrd::segments::SegDocumentError
+pub dicom_rust::nrrd::segments::SegDocumentError::Nrrd(dicom_rust::nrrd::Error)
+pub dicom_rust::nrrd::segments::SegDocumentError::Seg(dicom_rust::nifti::segconv::SegError)
+impl core::error::Error for dicom_rust::nrrd::segments::SegDocumentError
+impl core::fmt::Display for dicom_rust::nrrd::segments::SegDocumentError
+pub fn dicom_rust::nrrd::segments::SegDocumentError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct dicom_rust::nrrd::segments::CodedEntry
+pub dicom_rust::nrrd::segments::CodedEntry::code_meaning: alloc::string::String
+pub dicom_rust::nrrd::segments::CodedEntry::code_value: alloc::string::String
+pub dicom_rust::nrrd::segments::CodedEntry::coding_scheme_designator: alloc::string::String
 impl dicom_rust::seg::CodedEntry
 pub fn dicom_rust::seg::CodedEntry::new(&str, &str, &str) -> dicom_rust::seg::CodedEntry
-pub struct dicom_rust::nrrd::slicer::SlicerSegment
-pub dicom_rust::nrrd::slicer::SlicerSegment::category: dicom_rust::seg::CodedEntry
-pub dicom_rust::nrrd::slicer::SlicerSegment::color: [f64; 3]
-pub dicom_rust::nrrd::slicer::SlicerSegment::id: alloc::string::String
-pub dicom_rust::nrrd::slicer::SlicerSegment::index: i64
-pub dicom_rust::nrrd::slicer::SlicerSegment::label_value: i64
-pub dicom_rust::nrrd::slicer::SlicerSegment::layer: i64
-pub dicom_rust::nrrd::slicer::SlicerSegment::name: alloc::string::String
-pub dicom_rust::nrrd::slicer::SlicerSegment::tags: alloc::string::String
-pub dicom_rust::nrrd::slicer::SlicerSegment::typ: dicom_rust::seg::CodedEntry
-impl dicom_rust::nrrd::slicer::SlicerSegment
-pub fn dicom_rust::nrrd::slicer::SlicerSegment::segment(&self) -> dicom_rust::nrrd::slicer::SegmentDef
-pub struct dicom_rust::nrrd::slicer::SlicerSegmentMask
-pub dicom_rust::nrrd::slicer::SlicerSegmentMask::segment: dicom_rust::nrrd::slicer::SegmentDef
-pub dicom_rust::nrrd::slicer::SlicerSegmentMask::slices: alloc::vec::Vec<core::option::Option<dicom_rust::roi::roimask::RasterMask>>
-pub fn dicom_rust::nrrd::slicer::new_slicer_segment(&dicom_rust::nrrd::slicer::SegmentDef, i64, i64) -> dicom_rust::nrrd::slicer::SlicerSegment
-pub fn dicom_rust::nrrd::slicer::pack_slicer_segmentation([i64; 3], dicom_rust::render::affine::GeometryAffine, &[dicom_rust::nrrd::slicer::SlicerSegmentMask], dicom_rust::nifti::ReadLimits) -> core::result::Result<(dicom_rust::nifti::Volume, alloc::vec::Vec<dicom_rust::nrrd::slicer::SlicerSegment>), dicom_rust::nrrd::Error>
-pub fn dicom_rust::nrrd::slicer::write_slicer_segmentation(&dicom_rust::nifti::Volume, &[dicom_rust::nrrd::slicer::SlicerSegment], &dicom_rust::nrrd::write::WriteOptions) -> core::result::Result<alloc::vec::Vec<u8>, dicom_rust::nrrd::Error>
-pub type dicom_rust::nrrd::slicer::SegmentDef = dicom_rust::seg::Segment
+pub struct dicom_rust::nrrd::segments::LabelmapSegment
+pub dicom_rust::nrrd::segments::LabelmapSegment::category: dicom_rust::seg::CodedEntry
+pub dicom_rust::nrrd::segments::LabelmapSegment::color: [f64; 3]
+pub dicom_rust::nrrd::segments::LabelmapSegment::id: alloc::string::String
+pub dicom_rust::nrrd::segments::LabelmapSegment::index: i64
+pub dicom_rust::nrrd::segments::LabelmapSegment::label_value: i64
+pub dicom_rust::nrrd::segments::LabelmapSegment::layer: i64
+pub dicom_rust::nrrd::segments::LabelmapSegment::name: alloc::string::String
+pub dicom_rust::nrrd::segments::LabelmapSegment::tags: alloc::string::String
+pub dicom_rust::nrrd::segments::LabelmapSegment::typ: dicom_rust::seg::CodedEntry
+impl dicom_rust::nrrd::segments::LabelmapSegment
+pub fn dicom_rust::nrrd::segments::LabelmapSegment::segment(&self) -> dicom_rust::nrrd::segments::SegmentDef
+pub struct dicom_rust::nrrd::segments::LabelmapSegmentMask
+pub dicom_rust::nrrd::segments::LabelmapSegmentMask::segment: dicom_rust::nrrd::segments::SegmentDef
+pub dicom_rust::nrrd::segments::LabelmapSegmentMask::slices: alloc::vec::Vec<core::option::Option<dicom_rust::roi::roimask::RasterMask>>
+pub fn dicom_rust::nrrd::segments::new_labelmap_segment(&dicom_rust::nrrd::segments::SegmentDef, i64, i64) -> dicom_rust::nrrd::segments::LabelmapSegment
+pub fn dicom_rust::nrrd::segments::pack_segmentation([i64; 3], dicom_rust::render::affine::GeometryAffine, &[dicom_rust::nrrd::segments::LabelmapSegmentMask], dicom_rust::nifti::ReadLimits) -> core::result::Result<(dicom_rust::nifti::Volume, alloc::vec::Vec<dicom_rust::nrrd::segments::LabelmapSegment>), dicom_rust::nrrd::Error>
+pub fn dicom_rust::nrrd::segments::write_segmentation(&dicom_rust::nifti::Volume, &[dicom_rust::nrrd::segments::LabelmapSegment], &dicom_rust::nrrd::write::WriteOptions) -> core::result::Result<alloc::vec::Vec<u8>, dicom_rust::nrrd::Error>
+pub type dicom_rust::nrrd::segments::SegmentDef = dicom_rust::seg::Segment
 pub mod dicom_rust::nrrd::write
 pub enum dicom_rust::nrrd::write::PlanWriteError
 pub dicom_rust::nrrd::write::PlanWriteError::Export(dicom_rust::nifti::export::Error)
@@ -31717,9 +31737,9 @@ pub fn dicom_rust::nrrd::write::PlanWriteError::fmt(&self, &mut core::fmt::Forma
 pub enum dicom_rust::nrrd::SegDocumentError
 pub dicom_rust::nrrd::SegDocumentError::Nrrd(dicom_rust::nrrd::Error)
 pub dicom_rust::nrrd::SegDocumentError::Seg(dicom_rust::nifti::segconv::SegError)
-impl core::error::Error for dicom_rust::nrrd::slicer::SegDocumentError
-impl core::fmt::Display for dicom_rust::nrrd::slicer::SegDocumentError
-pub fn dicom_rust::nrrd::slicer::SegDocumentError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::error::Error for dicom_rust::nrrd::segments::SegDocumentError
+impl core::fmt::Display for dicom_rust::nrrd::segments::SegDocumentError
+pub fn dicom_rust::nrrd::segments::SegDocumentError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub enum dicom_rust::nrrd::Sentinel
 pub dicom_rust::nrrd::Sentinel::LimitExceeded
 pub dicom_rust::nrrd::Sentinel::MalformedHeader
@@ -31758,45 +31778,45 @@ impl dicom_rust::nrrd::Header
 pub fn dicom_rust::nrrd::Header::key_value(&self, &str) -> core::option::Option<alloc::string::String>
 pub fn dicom_rust::nrrd::Header::key_value_keys(&self) -> alloc::vec::Vec<alloc::vec::Vec<u8>>
 impl dicom_rust::nrrd::Header
-pub fn dicom_rust::nrrd::Header::slicer_segments(&self) -> core::result::Result<alloc::vec::Vec<dicom_rust::nrrd::slicer::SlicerSegment>, dicom_rust::nrrd::Error>
+pub fn dicom_rust::nrrd::Header::segments(&self) -> core::result::Result<alloc::vec::Vec<dicom_rust::nrrd::segments::LabelmapSegment>, dicom_rust::nrrd::Error>
 pub struct dicom_rust::nrrd::Image
 pub dicom_rust::nrrd::Image::header: dicom_rust::nrrd::Header
 pub dicom_rust::nrrd::Image::non_spatial_axis: i64
 pub dicom_rust::nrrd::Image::volume: dicom_rust::nifti::Volume
 pub dicom_rust::nrrd::Image::warnings: alloc::vec::Vec<alloc::string::String>
 impl dicom_rust::nrrd::read::Image
-pub fn dicom_rust::nrrd::read::Image::seg_document(&self, i64, &dicom_rust::nifti::segconv::SegOptions) -> core::result::Result<(dicom_rust::seg::Document, dicom_rust::nifti::segconv::SegReport), alloc::boxed::Box<dicom_rust::nifti::segconv::SegDocumentFailure<dicom_rust::nrrd::slicer::SegDocumentError>>>
+pub fn dicom_rust::nrrd::read::Image::seg_document(&self, i64, &dicom_rust::nifti::segconv::SegOptions) -> core::result::Result<(dicom_rust::seg::Document, dicom_rust::nifti::segconv::SegReport), alloc::boxed::Box<dicom_rust::nifti::segconv::SegDocumentFailure<dicom_rust::nrrd::segments::SegDocumentError>>>
+pub struct dicom_rust::nrrd::LabelmapSegment
+pub dicom_rust::nrrd::LabelmapSegment::category: dicom_rust::seg::CodedEntry
+pub dicom_rust::nrrd::LabelmapSegment::color: [f64; 3]
+pub dicom_rust::nrrd::LabelmapSegment::id: alloc::string::String
+pub dicom_rust::nrrd::LabelmapSegment::index: i64
+pub dicom_rust::nrrd::LabelmapSegment::label_value: i64
+pub dicom_rust::nrrd::LabelmapSegment::layer: i64
+pub dicom_rust::nrrd::LabelmapSegment::name: alloc::string::String
+pub dicom_rust::nrrd::LabelmapSegment::tags: alloc::string::String
+pub dicom_rust::nrrd::LabelmapSegment::typ: dicom_rust::seg::CodedEntry
+impl dicom_rust::nrrd::segments::LabelmapSegment
+pub fn dicom_rust::nrrd::segments::LabelmapSegment::segment(&self) -> dicom_rust::nrrd::segments::SegmentDef
+pub struct dicom_rust::nrrd::LabelmapSegmentMask
+pub dicom_rust::nrrd::LabelmapSegmentMask::segment: dicom_rust::nrrd::segments::SegmentDef
+pub dicom_rust::nrrd::LabelmapSegmentMask::slices: alloc::vec::Vec<core::option::Option<dicom_rust::roi::roimask::RasterMask>>
 pub struct dicom_rust::nrrd::ReadOptions
 pub dicom_rust::nrrd::ReadOptions::allow_non_anatomical_space: bool
 pub dicom_rust::nrrd::ReadOptions::limits: dicom_rust::nifti::ReadLimits
-pub struct dicom_rust::nrrd::SlicerSegment
-pub dicom_rust::nrrd::SlicerSegment::category: dicom_rust::seg::CodedEntry
-pub dicom_rust::nrrd::SlicerSegment::color: [f64; 3]
-pub dicom_rust::nrrd::SlicerSegment::id: alloc::string::String
-pub dicom_rust::nrrd::SlicerSegment::index: i64
-pub dicom_rust::nrrd::SlicerSegment::label_value: i64
-pub dicom_rust::nrrd::SlicerSegment::layer: i64
-pub dicom_rust::nrrd::SlicerSegment::name: alloc::string::String
-pub dicom_rust::nrrd::SlicerSegment::tags: alloc::string::String
-pub dicom_rust::nrrd::SlicerSegment::typ: dicom_rust::seg::CodedEntry
-impl dicom_rust::nrrd::slicer::SlicerSegment
-pub fn dicom_rust::nrrd::slicer::SlicerSegment::segment(&self) -> dicom_rust::nrrd::slicer::SegmentDef
-pub struct dicom_rust::nrrd::SlicerSegmentMask
-pub dicom_rust::nrrd::SlicerSegmentMask::segment: dicom_rust::nrrd::slicer::SegmentDef
-pub dicom_rust::nrrd::SlicerSegmentMask::slices: alloc::vec::Vec<core::option::Option<dicom_rust::roi::roimask::RasterMask>>
 pub struct dicom_rust::nrrd::WriteOptions
 pub dicom_rust::nrrd::WriteOptions::fourth_axis_kind: alloc::string::String
 pub dicom_rust::nrrd::WriteOptions::key_values: alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>
 pub dicom_rust::nrrd::WriteOptions::raw: bool
 pub const dicom_rust::nrrd::MAX_HEADER_BYTES: usize
-pub fn dicom_rust::nrrd::new_slicer_segment(&dicom_rust::nrrd::slicer::SegmentDef, i64, i64) -> dicom_rust::nrrd::slicer::SlicerSegment
-pub fn dicom_rust::nrrd::pack_slicer_segmentation([i64; 3], dicom_rust::render::affine::GeometryAffine, &[dicom_rust::nrrd::slicer::SlicerSegmentMask], dicom_rust::nifti::ReadLimits) -> core::result::Result<(dicom_rust::nifti::Volume, alloc::vec::Vec<dicom_rust::nrrd::slicer::SlicerSegment>), dicom_rust::nrrd::Error>
+pub fn dicom_rust::nrrd::new_labelmap_segment(&dicom_rust::nrrd::segments::SegmentDef, i64, i64) -> dicom_rust::nrrd::segments::LabelmapSegment
+pub fn dicom_rust::nrrd::pack_segmentation([i64; 3], dicom_rust::render::affine::GeometryAffine, &[dicom_rust::nrrd::segments::LabelmapSegmentMask], dicom_rust::nifti::ReadLimits) -> core::result::Result<(dicom_rust::nifti::Volume, alloc::vec::Vec<dicom_rust::nrrd::segments::LabelmapSegment>), dicom_rust::nrrd::Error>
 pub fn dicom_rust::nrrd::parse_header(&[u8]) -> core::result::Result<(dicom_rust::nrrd::Header, usize), dicom_rust::nrrd::Error>
 pub fn dicom_rust::nrrd::read(&[u8], &dicom_rust::nrrd::read::ReadOptions) -> core::result::Result<dicom_rust::nrrd::read::Image, dicom_rust::nrrd::Error>
 pub fn dicom_rust::nrrd::read_file(impl core::convert::AsRef<std::path::Path>, &dicom_rust::nrrd::read::ReadOptions) -> core::result::Result<dicom_rust::nrrd::read::Image, dicom_rust::nrrd::Error>
 pub fn dicom_rust::nrrd::write(&dicom_rust::nifti::Volume, &dicom_rust::nrrd::write::WriteOptions) -> core::result::Result<alloc::vec::Vec<u8>, dicom_rust::nrrd::Error>
 pub fn dicom_rust::nrrd::write_plan(&dicom_rust::nifti::export::Plan<'_>, &dicom_rust::nrrd::write::WriteOptions) -> core::result::Result<(alloc::vec::Vec<u8>, dicom_rust::nifti::export::Report), dicom_rust::nrrd::write::PlanWriteError>
-pub fn dicom_rust::nrrd::write_slicer_segmentation(&dicom_rust::nifti::Volume, &[dicom_rust::nrrd::slicer::SlicerSegment], &dicom_rust::nrrd::write::WriteOptions) -> core::result::Result<alloc::vec::Vec<u8>, dicom_rust::nrrd::Error>
+pub fn dicom_rust::nrrd::write_segmentation(&dicom_rust::nifti::Volume, &[dicom_rust::nrrd::segments::LabelmapSegment], &dicom_rust::nrrd::write::WriteOptions) -> core::result::Result<alloc::vec::Vec<u8>, dicom_rust::nrrd::Error>
 pub type dicom_rust::nrrd::SegmentDef = dicom_rust::seg::Segment
 pub mod dicom_rust::object
 pub mod dicom_rust::object::bulk
@@ -32043,12 +32063,12 @@ pub dicom_rust::object::error::Kind::InvalidSopClassUid
 pub dicom_rust::object::error::Kind::InvalidWalkOptions
 pub dicom_rust::object::error::Kind::LegacySyntaxFrameSink
 pub dicom_rust::object::error::Kind::MaxTotalBytes
+pub dicom_rust::object::error::Kind::MissingFile
 pub dicom_rust::object::error::Kind::MissingFrameMetadata
 pub dicom_rust::object::error::Kind::MissingPreamble
 pub dicom_rust::object::error::Kind::MissingSopClassUid
 pub dicom_rust::object::error::Kind::MissingSopInstanceUid
 pub dicom_rust::object::error::Kind::MissingTransferSyntax
-pub dicom_rust::object::error::Kind::NilFile
 pub dicom_rust::object::error::Kind::Other
 pub dicom_rust::object::error::Kind::PartialRead
 pub dicom_rust::object::error::Kind::SopClassMismatch
@@ -33345,12 +33365,12 @@ pub dicom_rust::object::Kind::InvalidSopClassUid
 pub dicom_rust::object::Kind::InvalidWalkOptions
 pub dicom_rust::object::Kind::LegacySyntaxFrameSink
 pub dicom_rust::object::Kind::MaxTotalBytes
+pub dicom_rust::object::Kind::MissingFile
 pub dicom_rust::object::Kind::MissingFrameMetadata
 pub dicom_rust::object::Kind::MissingPreamble
 pub dicom_rust::object::Kind::MissingSopClassUid
 pub dicom_rust::object::Kind::MissingSopInstanceUid
 pub dicom_rust::object::Kind::MissingTransferSyntax
-pub dicom_rust::object::Kind::NilFile
 pub dicom_rust::object::Kind::Other
 pub dicom_rust::object::Kind::PartialRead
 pub dicom_rust::object::Kind::SopClassMismatch
@@ -33697,6 +33717,7 @@ pub dicom_rust::object::Part10Header::preamble: alloc::vec::Vec<u8>
 pub dicom_rust::object::Part10Header::transfer_syntax: dicom_rust::object::transfer::Syntax
 impl dicom_rust::object::Part10Header
 pub fn dicom_rust::object::Part10Header::declared_syntax_uid(&[u8], &dicom_rust::object::ReadFileOptions) -> dicom_rust::object::error::Result<alloc::string::String>
+pub fn dicom_rust::object::Part10Header::envelope(&[u8], &dicom_rust::object::ReadFileOptions) -> dicom_rust::object::error::Result<(dicom_rust::object::Object, usize)>
 pub struct dicom_rust::object::PartialRead
 pub dicom_rust::object::PartialRead::containers: alloc::vec::Vec<dicom_rust::object::error::PartialContainer>
 pub dicom_rust::object::PartialRead::elements: i64
@@ -35094,14 +35115,6 @@ pub dicom_rust::pixel::compare::PresentedImage::Gray16
 pub dicom_rust::pixel::compare::PresentedImage::Gray16::height: i64
 pub dicom_rust::pixel::compare::PresentedImage::Gray16::pix: &'a [u8]
 pub dicom_rust::pixel::compare::PresentedImage::Gray16::width: i64
-pub dicom_rust::pixel::compare::PresentedImage::Nrgba
-pub dicom_rust::pixel::compare::PresentedImage::Nrgba::height: i64
-pub dicom_rust::pixel::compare::PresentedImage::Nrgba::pix: &'a [u8]
-pub dicom_rust::pixel::compare::PresentedImage::Nrgba::width: i64
-pub dicom_rust::pixel::compare::PresentedImage::Nrgba64
-pub dicom_rust::pixel::compare::PresentedImage::Nrgba64::height: i64
-pub dicom_rust::pixel::compare::PresentedImage::Nrgba64::pix: &'a [u8]
-pub dicom_rust::pixel::compare::PresentedImage::Nrgba64::width: i64
 pub dicom_rust::pixel::compare::PresentedImage::Other
 pub dicom_rust::pixel::compare::PresentedImage::Other::height: i64
 pub dicom_rust::pixel::compare::PresentedImage::Other::width: i64
@@ -35113,6 +35126,14 @@ pub dicom_rust::pixel::compare::PresentedImage::Rgba64
 pub dicom_rust::pixel::compare::PresentedImage::Rgba64::height: i64
 pub dicom_rust::pixel::compare::PresentedImage::Rgba64::pix: &'a [u8]
 pub dicom_rust::pixel::compare::PresentedImage::Rgba64::width: i64
+pub dicom_rust::pixel::compare::PresentedImage::StraightRgba
+pub dicom_rust::pixel::compare::PresentedImage::StraightRgba::height: i64
+pub dicom_rust::pixel::compare::PresentedImage::StraightRgba::pix: &'a [u8]
+pub dicom_rust::pixel::compare::PresentedImage::StraightRgba::width: i64
+pub dicom_rust::pixel::compare::PresentedImage::StraightRgba64
+pub dicom_rust::pixel::compare::PresentedImage::StraightRgba64::height: i64
+pub dicom_rust::pixel::compare::PresentedImage::StraightRgba64::pix: &'a [u8]
+pub dicom_rust::pixel::compare::PresentedImage::StraightRgba64::width: i64
 pub struct dicom_rust::pixel::compare::Accumulator
 impl dicom_rust::pixel::compare::Accumulator
 pub fn dicom_rust::pixel::compare::Accumulator::add(&mut self, f64, f64)
@@ -35365,12 +35386,12 @@ pub dicom_rust::pixel::encapsulated::PrefixReport::discarded_bytes: u64
 pub dicom_rust::pixel::encapsulated::PrefixReport::discarded_fragments: usize
 pub dicom_rust::pixel::encapsulated::PrefixReport::retained_fragments: usize
 pub dicom_rust::pixel::encapsulated::PrefixReport::retained_frames: usize
-pub struct dicom_rust::pixel::encapsulated::ReaderAtSource<'a, R: dicom_rust::pixel::encapsulated::ReadAt + ?core::marker::Sized>
-impl<R: dicom_rust::pixel::encapsulated::ReadAt + ?core::marker::Sized> dicom_rust::pixel::encapsulated::Source for dicom_rust::pixel::encapsulated::ReaderAtSource<'_, R>
-pub fn dicom_rust::pixel::encapsulated::ReaderAtSource<'_, R>::borrow_fragment(&self, usize) -> core::option::Option<&[u8]>
-pub fn dicom_rust::pixel::encapsulated::ReaderAtSource<'_, R>::fragment_count(&self) -> usize
-pub fn dicom_rust::pixel::encapsulated::ReaderAtSource<'_, R>::fragment_size(&self, usize) -> core::result::Result<u64, dicom_rust::pixel::encapsulated::Error>
-pub fn dicom_rust::pixel::encapsulated::ReaderAtSource<'_, R>::read_fragment_at(&self, usize, &mut [u8], u64) -> core::result::Result<usize, dicom_rust::pixel::encapsulated::Error>
+pub struct dicom_rust::pixel::encapsulated::ReadAtSource<'a, R: dicom_rust::pixel::encapsulated::ReadAt + ?core::marker::Sized>
+impl<R: dicom_rust::pixel::encapsulated::ReadAt + ?core::marker::Sized> dicom_rust::pixel::encapsulated::Source for dicom_rust::pixel::encapsulated::ReadAtSource<'_, R>
+pub fn dicom_rust::pixel::encapsulated::ReadAtSource<'_, R>::borrow_fragment(&self, usize) -> core::option::Option<&[u8]>
+pub fn dicom_rust::pixel::encapsulated::ReadAtSource<'_, R>::fragment_count(&self) -> usize
+pub fn dicom_rust::pixel::encapsulated::ReadAtSource<'_, R>::fragment_size(&self, usize) -> core::result::Result<u64, dicom_rust::pixel::encapsulated::Error>
+pub fn dicom_rust::pixel::encapsulated::ReadAtSource<'_, R>::read_fragment_at(&self, usize, &mut [u8], u64) -> core::result::Result<usize, dicom_rust::pixel::encapsulated::Error>
 pub struct dicom_rust::pixel::encapsulated::Recovery
 pub dicom_rust::pixel::encapsulated::Recovery::ignore_inconsistent_basic_offset_table: bool
 pub struct dicom_rust::pixel::encapsulated::RecoveryReport
@@ -35432,18 +35453,18 @@ pub fn dicom_rust::pixel::encapsulated::Memory<'_>::borrow_fragment(&self, usize
 pub fn dicom_rust::pixel::encapsulated::Memory<'_>::fragment_count(&self) -> usize
 pub fn dicom_rust::pixel::encapsulated::Memory<'_>::fragment_size(&self, usize) -> core::result::Result<u64, dicom_rust::pixel::encapsulated::Error>
 pub fn dicom_rust::pixel::encapsulated::Memory<'_>::read_fragment_at(&self, usize, &mut [u8], u64) -> core::result::Result<usize, dicom_rust::pixel::encapsulated::Error>
-impl<R: dicom_rust::pixel::encapsulated::ReadAt + ?core::marker::Sized> dicom_rust::pixel::encapsulated::Source for dicom_rust::pixel::encapsulated::ReaderAtSource<'_, R>
-pub fn dicom_rust::pixel::encapsulated::ReaderAtSource<'_, R>::borrow_fragment(&self, usize) -> core::option::Option<&[u8]>
-pub fn dicom_rust::pixel::encapsulated::ReaderAtSource<'_, R>::fragment_count(&self) -> usize
-pub fn dicom_rust::pixel::encapsulated::ReaderAtSource<'_, R>::fragment_size(&self, usize) -> core::result::Result<u64, dicom_rust::pixel::encapsulated::Error>
-pub fn dicom_rust::pixel::encapsulated::ReaderAtSource<'_, R>::read_fragment_at(&self, usize, &mut [u8], u64) -> core::result::Result<usize, dicom_rust::pixel::encapsulated::Error>
+impl<R: dicom_rust::pixel::encapsulated::ReadAt + ?core::marker::Sized> dicom_rust::pixel::encapsulated::Source for dicom_rust::pixel::encapsulated::ReadAtSource<'_, R>
+pub fn dicom_rust::pixel::encapsulated::ReadAtSource<'_, R>::borrow_fragment(&self, usize) -> core::option::Option<&[u8]>
+pub fn dicom_rust::pixel::encapsulated::ReadAtSource<'_, R>::fragment_count(&self) -> usize
+pub fn dicom_rust::pixel::encapsulated::ReadAtSource<'_, R>::fragment_size(&self, usize) -> core::result::Result<u64, dicom_rust::pixel::encapsulated::Error>
+pub fn dicom_rust::pixel::encapsulated::ReadAtSource<'_, R>::read_fragment_at(&self, usize, &mut [u8], u64) -> core::result::Result<usize, dicom_rust::pixel::encapsulated::Error>
 pub fn dicom_rust::pixel::encapsulated::complete_prefix<'a>(alloc::boxed::Box<(dyn dicom_rust::pixel::encapsulated::Source + 'a)>, &dicom_rust::pixel::encapsulated::Tables, i64, dicom_rust::pixel::encapsulated::Format, dicom_rust::pixel::encapsulated::Limits) -> core::result::Result<(dicom_rust::pixel::encapsulated::Plan<'a>, dicom_rust::pixel::encapsulated::PrefixReport), dicom_rust::pixel::encapsulated::Error>
 pub fn dicom_rust::pixel::encapsulated::from_fragments<'a>(&[u8], &'a [&'a [u8]], dicom_rust::pixel::encapsulated::EotAttributes<'_>, i64, dicom_rust::pixel::encapsulated::Format, dicom_rust::pixel::encapsulated::Limits, dicom_rust::pixel::encapsulated::Recovery) -> core::result::Result<dicom_rust::pixel::encapsulated::Plan<'a>, dicom_rust::pixel::encapsulated::Error>
 pub fn dicom_rust::pixel::encapsulated::jpeg_scan_selection_values(&[u8]) -> core::result::Result<alloc::vec::Vec<i64>, dicom_rust::pixel::encapsulated::Error>
 pub fn dicom_rust::pixel::encapsulated::jpeg_scans(&[u8]) -> core::result::Result<alloc::vec::Vec<dicom_rust::pixel::encapsulated::JpegScan>, dicom_rust::pixel::encapsulated::Error>
 pub fn dicom_rust::pixel::encapsulated::parse_j2k_layout(&[u8]) -> core::result::Result<dicom_rust::pixel::encapsulated::J2kLayout, dicom_rust::pixel::encapsulated::Error>
+pub fn dicom_rust::pixel::encapsulated::read_at_source<'a, R: dicom_rust::pixel::encapsulated::ReadAt + ?core::marker::Sized>(&'a R, &'a [dicom_rust::pixel::encapsulated::ItemRange]) -> core::result::Result<dicom_rust::pixel::encapsulated::ReadAtSource<'a, R>, dicom_rust::pixel::encapsulated::Error>
 pub fn dicom_rust::pixel::encapsulated::read_tables(&[u8], core::option::Option<dicom_rust::pixel::encapsulated::TableAttribute<'_>>, core::option::Option<dicom_rust::pixel::encapsulated::TableAttribute<'_>>, i64) -> core::result::Result<dicom_rust::pixel::encapsulated::Tables, dicom_rust::pixel::encapsulated::Error>
-pub fn dicom_rust::pixel::encapsulated::reader_at<'a, R: dicom_rust::pixel::encapsulated::ReadAt + ?core::marker::Sized>(&'a R, &'a [dicom_rust::pixel::encapsulated::ItemRange]) -> core::result::Result<dicom_rust::pixel::encapsulated::ReaderAtSource<'a, R>, dicom_rust::pixel::encapsulated::Error>
 pub fn dicom_rust::pixel::encapsulated::trailing_pad(&[u8]) -> core::option::Option<u8>
 pub fn dicom_rust::pixel::encapsulated::validate_frame(&[u8], dicom_rust::pixel::encapsulated::Format) -> core::result::Result<(), dicom_rust::pixel::encapsulated::Error>
 pub mod dicom_rust::pixel::extract
@@ -36082,7 +36103,7 @@ pub fn dicom_rust::pixel::transcode::DecoderRegistry::decodes(self, &str) -> boo
 pub enum dicom_rust::pixel::transcode::ErrorKind
 pub dicom_rust::pixel::transcode::ErrorKind::BufferLayoutUnavailable
 pub dicom_rust::pixel::transcode::ErrorKind::BufferTooSmall
-pub dicom_rust::pixel::transcode::ErrorKind::CodecRegistryNil
+pub dicom_rust::pixel::transcode::ErrorKind::CodecRegistryMissing
 pub dicom_rust::pixel::transcode::ErrorKind::ComparisonUnsupported
 pub dicom_rust::pixel::transcode::ErrorKind::DecompressResourceLimit
 pub dicom_rust::pixel::transcode::ErrorKind::DestinationUnsafe
@@ -38525,7 +38546,7 @@ pub enum dicom_rust::render::colorbar::Kind
 pub dicom_rust::render::colorbar::Kind::Continuous
 pub dicom_rust::render::colorbar::Kind::Discrete
 pub struct dicom_rust::render::colorbar::Band
-pub dicom_rust::render::colorbar::Band::color: dicom_rust::render::colorbar::Nrgba
+pub dicom_rust::render::colorbar::Band::color: dicom_rust::render::colorbar::StraightRgba
 pub dicom_rust::render::colorbar::Band::high: f64
 pub dicom_rust::render::colorbar::Band::label: alloc::string::String
 pub dicom_rust::render::colorbar::Band::low: f64
@@ -38539,7 +38560,7 @@ pub dicom_rust::render::colorbar::Legend::title: alloc::string::String
 pub dicom_rust::render::colorbar::Legend::unit: alloc::string::String
 impl dicom_rust::render::colorbar::Legend
 pub fn dicom_rust::render::colorbar::Legend::bands(&self) -> &[dicom_rust::render::colorbar::Band]
-pub fn dicom_rust::render::colorbar::Legend::color_at(&self, f64) -> core::option::Option<dicom_rust::render::colorbar::Nrgba>
+pub fn dicom_rust::render::colorbar::Legend::color_at(&self, f64) -> core::option::Option<dicom_rust::render::colorbar::StraightRgba>
 pub fn dicom_rust::render::colorbar::Legend::header(&self) -> alloc::string::String
 pub fn dicom_rust::render::colorbar::Legend::position(&self, f64) -> f64
 pub fn dicom_rust::render::colorbar::Legend::raster(&self, i64, i64) -> core::option::Option<alloc::vec::Vec<u8>>
@@ -38557,7 +38578,7 @@ pub struct dicom_rust::render::colorbar::WindowSpec
 pub dicom_rust::render::colorbar::WindowSpec::calibration: core::option::Option<alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(f64) -> core::option::Option<f64> + core::marker::Send + core::marker::Sync)>>
 pub dicom_rust::render::colorbar::WindowSpec::invert: bool
 pub dicom_rust::render::colorbar::WindowSpec::max_ticks: i64
-pub dicom_rust::render::colorbar::WindowSpec::palette: core::option::Option<alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(u8) -> dicom_rust::render::colorbar::Nrgba + core::marker::Send + core::marker::Sync)>>
+pub dicom_rust::render::colorbar::WindowSpec::palette: core::option::Option<alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(u8) -> dicom_rust::render::colorbar::StraightRgba + core::marker::Send + core::marker::Sync)>>
 pub dicom_rust::render::colorbar::WindowSpec::title: alloc::string::String
 pub dicom_rust::render::colorbar::WindowSpec::unit: alloc::string::String
 pub dicom_rust::render::colorbar::WindowSpec::window: dicom_rust::render::window::WindowLevel
@@ -38569,8 +38590,8 @@ pub fn dicom_rust::render::colorbar::format_value(f64, f64) -> alloc::string::St
 pub fn dicom_rust::render::colorbar::nice_ticks(f64, f64, i64) -> (core::option::Option<alloc::vec::Vec<f64>>, f64)
 pub fn dicom_rust::render::colorbar::pet_units_label(&str) -> &'static str
 pub fn dicom_rust::render::colorbar::window_range(&dicom_rust::render::window::WindowLevel) -> (f64, f64, bool)
-pub type dicom_rust::render::colorbar::ColorFn = alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(f64) -> dicom_rust::render::colorbar::Nrgba + core::marker::Send + core::marker::Sync)>
-pub type dicom_rust::render::colorbar::Nrgba = [u8; 4]
+pub type dicom_rust::render::colorbar::ColorFn = alloc::rcs::arc::Arc<(dyn core::ops::function::Fn(f64) -> dicom_rust::render::colorbar::StraightRgba + core::marker::Send + core::marker::Sync)>
+pub type dicom_rust::render::colorbar::StraightRgba = [u8; 4]
 pub mod dicom_rust::render::cpr
 pub struct dicom_rust::render::cpr::CprPath
 impl dicom_rust::render::cpr::CprPath
@@ -39017,11 +39038,11 @@ pub dicom_rust::render::frame::AutoWindowStrategy::MinMaxIgnoreExtremes
 impl dicom_rust::render::frame::AutoWindowStrategy
 pub fn dicom_rust::render::frame::AutoWindowStrategy::as_str(self) -> &'static str
 pub enum dicom_rust::render::frame::RenderImage
+pub dicom_rust::render::frame::RenderImage::Empty
 pub dicom_rust::render::frame::RenderImage::Gray
 pub dicom_rust::render::frame::RenderImage::Gray::height: usize
 pub dicom_rust::render::frame::RenderImage::Gray::pixels: alloc::vec::Vec<u8>
 pub dicom_rust::render::frame::RenderImage::Gray::width: usize
-pub dicom_rust::render::frame::RenderImage::Nil
 pub dicom_rust::render::frame::RenderImage::Rgba
 pub dicom_rust::render::frame::RenderImage::Rgba::height: usize
 pub dicom_rust::render::frame::RenderImage::Rgba::pixels: alloc::vec::Vec<u8>
@@ -39468,6 +39489,7 @@ pub dicom_rust::render::mpr_render::ObliqueSlab::thickness: i64
 pub const dicom_rust::render::mpr_render::DEFAULT_OBLIQUE_WORKING_SET_BYTES: i64
 pub const dicom_rust::render::mpr_render::MAX_OBLIQUE_OUTPUT_DIMENSION: i64
 pub const dicom_rust::render::mpr_render::MAX_OBLIQUE_SLAB_SAMPLES: i64
+pub fn dicom_rust::render::mpr_render::mip_projection_range(i64, i64, i64) -> (i64, i64)
 pub fn dicom_rust::render::mpr_render::render_mip(&dicom_rust::render::volume::Stack, &dicom_rust::render::window::WindowLevel) -> (dicom_rust::render::frame::RenderImage, core::option::Option<dicom_rust::render::error::RenderError>)
 pub fn dicom_rust::render::mpr_render::render_mpr_plane(&dicom_rust::render::volume::Stack, dicom_rust::render::mpr::MprPlane, i64, &dicom_rust::render::window::WindowLevel, dicom_rust::render::mpr_render::MprRenderOptions) -> (dicom_rust::render::frame::RenderImage, core::option::Option<dicom_rust::render::error::RenderError>)
 pub fn dicom_rust::render::mpr_render::render_slab(&dicom_rust::render::volume::Stack, dicom_rust::render::mpr::MprPlane, i64, i64, dicom_rust::render::mpr_render::SlabMode, &dicom_rust::render::window::WindowLevel, dicom_rust::render::mpr_render::MprRenderOptions) -> (dicom_rust::render::frame::RenderImage, core::option::Option<dicom_rust::render::error::RenderError>)
@@ -39720,8 +39742,8 @@ impl core::fmt::Display for dicom_rust::render::png_encode::PngError
 pub fn dicom_rust::render::png_encode::PngError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub enum dicom_rust::render::png_encode::PngSource<'a>
 pub dicom_rust::render::png_encode::PngSource::Gray(&'a [u8])
-pub dicom_rust::render::png_encode::PngSource::Nrgba(&'a [u8])
 pub dicom_rust::render::png_encode::PngSource::Rgba(&'a [u8])
+pub dicom_rust::render::png_encode::PngSource::StraightRgba(&'a [u8])
 pub fn dicom_rust::render::png_encode::encode_png(dicom_rust::render::png_encode::PngSource<'_>, usize, usize) -> core::result::Result<alloc::vec::Vec<u8>, dicom_rust::render::png_encode::PngError>
 pub mod dicom_rust::render::qualification
 pub enum dicom_rust::render::qualification::ErrorKind
@@ -40004,8 +40026,8 @@ pub mod dicom_rust::render::raster2d
 pub enum dicom_rust::render::raster2d::RasterImageKind
 pub dicom_rust::render::raster2d::RasterImageKind::Gray
 pub dicom_rust::render::raster2d::RasterImageKind::Gray16
-pub dicom_rust::render::raster2d::RasterImageKind::Nrgba
 pub dicom_rust::render::raster2d::RasterImageKind::Rgba
+pub dicom_rust::render::raster2d::RasterImageKind::StraightRgba
 pub struct dicom_rust::render::raster2d::Gray2dAxis
 pub dicom_rust::render::raster2d::Gray2dAxis::first: u32
 pub dicom_rust::render::raster2d::Gray2dAxis::inside: u32
@@ -40029,10 +40051,6 @@ pub dicom_rust::render::raster2d::Gray2dSource::levels: alloc::vec::Vec<f32>
 pub dicom_rust::render::raster2d::Gray2dSource::width: i64
 impl dicom_rust::render::raster2d::Gray2dSource
 pub fn dicom_rust::render::raster2d::Gray2dSource::gray_table(&self, core::option::Option<&'_ dyn dicom_rust::render::parallel::Cancellation>, &dicom_rust::render::window::WindowLevel) -> core::result::Result<alloc::vec::Vec<u32>, dicom_rust::render::error::RenderError>
-pub struct dicom_rust::render::raster2d::NrgbaRaster
-pub dicom_rust::render::raster2d::NrgbaRaster::height: usize
-pub dicom_rust::render::raster2d::NrgbaRaster::pix: alloc::vec::Vec<u8>
-pub dicom_rust::render::raster2d::NrgbaRaster::width: usize
 pub struct dicom_rust::render::raster2d::RasterImage
 pub dicom_rust::render::raster2d::RasterImage::kind: dicom_rust::render::raster2d::RasterImageKind
 pub dicom_rust::render::raster2d::RasterImage::pix: alloc::vec::Vec<u8>
@@ -40061,6 +40079,10 @@ pub fn dicom_rust::render::raster2d::Rect::contains(&self, i64, i64) -> bool
 pub fn dicom_rust::render::raster2d::Rect::empty(&self) -> bool
 pub const fn dicom_rust::render::raster2d::Rect::new(i64, i64, i64, i64) -> dicom_rust::render::raster2d::Rect
 pub fn dicom_rust::render::raster2d::Rect::size(&self) -> (i64, i64)
+pub struct dicom_rust::render::raster2d::StraightRgbaRaster
+pub dicom_rust::render::raster2d::StraightRgbaRaster::height: usize
+pub dicom_rust::render::raster2d::StraightRgbaRaster::pix: alloc::vec::Vec<u8>
+pub dicom_rust::render::raster2d::StraightRgbaRaster::width: usize
 pub const dicom_rust::render::raster2d::ERR_GRAY_2D_PROFILE: &str
 pub const dicom_rust::render::raster2d::ERR_RASTER_REGION_2D: &str
 pub const dicom_rust::render::raster2d::GRAY_2D_SHADER: &str
@@ -40070,8 +40092,8 @@ pub const dicom_rust::render::raster2d::RASTER_NEAREST_2D: u8
 pub fn dicom_rust::render::raster2d::check_gray_2d_profile(core::option::Option<&dicom_rust::render::frame::Frame>, u64) -> core::result::Result<(), dicom_rust::render::error::RenderError>
 pub fn dicom_rust::render::raster2d::plan_gray_2d_viewport((i64, i64), &dicom_rust::render::raster2d::RasterViewport2dRequest<'_>) -> core::result::Result<dicom_rust::render::raster2d::Gray2dPlan, dicom_rust::render::error::RenderError>
 pub fn dicom_rust::render::raster2d::prepare_gray_2d(core::option::Option<&'_ dyn dicom_rust::render::parallel::Cancellation>, core::option::Option<&dicom_rust::render::frame::Frame>, u64) -> core::result::Result<dicom_rust::render::raster2d::Gray2dSource, dicom_rust::render::error::RenderError>
-pub fn dicom_rust::render::raster2d::raster_viewport_2d(core::option::Option<&'_ dyn dicom_rust::render::parallel::Cancellation>, &dicom_rust::render::raster2d::RasterRegion2d, &dicom_rust::render::raster2d::RasterViewport2dRequest<'_>) -> core::result::Result<dicom_rust::render::raster2d::NrgbaRaster, dicom_rust::render::error::RenderError>
-pub fn dicom_rust::render::raster2d::raster_viewport_2d_presentation(core::option::Option<&'_ dyn dicom_rust::render::parallel::Cancellation>, &dicom_rust::render::raster2d::RasterRegion2d, &dicom_rust::render::raster2d::RasterViewport2dRequest<'_>) -> core::result::Result<(dicom_rust::render::raster2d::NrgbaRaster, bool), dicom_rust::render::error::RenderError>
+pub fn dicom_rust::render::raster2d::raster_viewport_2d(core::option::Option<&'_ dyn dicom_rust::render::parallel::Cancellation>, &dicom_rust::render::raster2d::RasterRegion2d, &dicom_rust::render::raster2d::RasterViewport2dRequest<'_>) -> core::result::Result<dicom_rust::render::raster2d::StraightRgbaRaster, dicom_rust::render::error::RenderError>
+pub fn dicom_rust::render::raster2d::raster_viewport_2d_presentation(core::option::Option<&'_ dyn dicom_rust::render::parallel::Cancellation>, &dicom_rust::render::raster2d::RasterRegion2d, &dicom_rust::render::raster2d::RasterViewport2dRequest<'_>) -> core::result::Result<(dicom_rust::render::raster2d::StraightRgbaRaster, bool), dicom_rust::render::error::RenderError>
 pub fn dicom_rust::render::raster2d::reduced_region(dicom_rust::render::raster2d::Rect, i64) -> dicom_rust::render::raster2d::Rect
 pub mod dicom_rust::render::render_cache
 pub struct dicom_rust::render::render_cache::CacheStats
@@ -40116,14 +40138,14 @@ pub dicom_rust::render::source_convolution::PyramidImage::Gray16
 pub dicom_rust::render::source_convolution::PyramidImage::Gray16::height: usize
 pub dicom_rust::render::source_convolution::PyramidImage::Gray16::pixels: alloc::vec::Vec<u16>
 pub dicom_rust::render::source_convolution::PyramidImage::Gray16::width: usize
-pub dicom_rust::render::source_convolution::PyramidImage::Nrgba
-pub dicom_rust::render::source_convolution::PyramidImage::Nrgba::height: usize
-pub dicom_rust::render::source_convolution::PyramidImage::Nrgba::pixels: alloc::vec::Vec<u8>
-pub dicom_rust::render::source_convolution::PyramidImage::Nrgba::width: usize
 pub dicom_rust::render::source_convolution::PyramidImage::Rgba
 pub dicom_rust::render::source_convolution::PyramidImage::Rgba::height: usize
 pub dicom_rust::render::source_convolution::PyramidImage::Rgba::pixels: alloc::vec::Vec<u8>
 pub dicom_rust::render::source_convolution::PyramidImage::Rgba::width: usize
+pub dicom_rust::render::source_convolution::PyramidImage::StraightRgba
+pub dicom_rust::render::source_convolution::PyramidImage::StraightRgba::height: usize
+pub dicom_rust::render::source_convolution::PyramidImage::StraightRgba::pixels: alloc::vec::Vec<u8>
+pub dicom_rust::render::source_convolution::PyramidImage::StraightRgba::width: usize
 impl dicom_rust::render::source_convolution::PyramidImage
 pub fn dicom_rust::render::source_convolution::PyramidImage::size(&self) -> (usize, usize)
 pub struct dicom_rust::render::source_convolution::ConvolvedFrame
@@ -40224,7 +40246,7 @@ pub dicom_rust::render::view_contracts::DeformationInspectionPlan::stride: u32
 pub struct dicom_rust::render::view_contracts::FrameFormat(pub u32)
 impl dicom_rust::render::view_contracts::FrameFormat
 pub const dicom_rust::render::view_contracts::FrameFormat::GRAY_F32_TOP_LEFT: dicom_rust::render::view_contracts::FrameFormat
-pub const dicom_rust::render::view_contracts::FrameFormat::RGBA8_NRGBA_TOP_LEFT: dicom_rust::render::view_contracts::FrameFormat
+pub const dicom_rust::render::view_contracts::FrameFormat::RGBA8_STRAIGHT_TOP_LEFT: dicom_rust::render::view_contracts::FrameFormat
 pub const dicom_rust::render::view_contracts::FrameFormat::SCALAR_VALIDITY_F32_TOP_LEFT: dicom_rust::render::view_contracts::FrameFormat
 pub const dicom_rust::render::view_contracts::FrameFormat::UNKNOWN: dicom_rust::render::view_contracts::FrameFormat
 pub struct dicom_rust::render::view_contracts::FrameOutput
@@ -40238,7 +40260,6 @@ pub dicom_rust::render::view_contracts::FrameOutput::presentation_generation: u6
 pub dicom_rust::render::view_contracts::FrameOutput::readback_time_ns: u64
 pub dicom_rust::render::view_contracts::FrameOutput::render_time_ns: u64
 pub dicom_rust::render::view_contracts::FrameOutput::stride_bytes: u64
-pub dicom_rust::render::view_contracts::FrameOutput::struct_size: u32
 pub dicom_rust::render::view_contracts::FrameOutput::view_generation: u64
 pub dicom_rust::render::view_contracts::FrameOutput::volume_generation: u64
 pub dicom_rust::render::view_contracts::FrameOutput::warning_bits: u64
@@ -40298,8 +40319,8 @@ pub fn dicom_rust::render::view_contracts::SurfaceProbeState::sample_count(&self
 pub fn dicom_rust::render::view_contracts::SurfaceProbeState::validate(&self) -> core::result::Result<(), dicom_rust::render::error::RenderError>
 pub struct dicom_rust::render::view_contracts::VolumeFilterMode(pub u32)
 impl dicom_rust::render::view_contracts::VolumeFilterMode
-pub const dicom_rust::render::view_contracts::VolumeFilterMode::BASIC_SMOOTH_5X5: dicom_rust::render::view_contracts::VolumeFilterMode
 pub const dicom_rust::render::view_contracts::VolumeFilterMode::GAUSSIAN: dicom_rust::render::view_contracts::VolumeFilterMode
+pub const dicom_rust::render::view_contracts::VolumeFilterMode::IN_PLANE_SMOOTH_5X5: dicom_rust::render::view_contracts::VolumeFilterMode
 pub const dicom_rust::render::view_contracts::VolumeFilterMode::MEDIAN_3X3X3: dicom_rust::render::view_contracts::VolumeFilterMode
 pub const dicom_rust::render::view_contracts::VolumeFilterMode::NONE: dicom_rust::render::view_contracts::VolumeFilterMode
 pub const dicom_rust::render::view_contracts::VolumeFilterMode::VESSEL_ENHANCE: dicom_rust::render::view_contracts::VolumeFilterMode
@@ -40329,7 +40350,6 @@ pub fn dicom_rust::render::view_contracts::VrFusionState::payload_bytes(&self) -
 pub fn dicom_rust::render::view_contracts::VrFusionState::validate(&self) -> core::result::Result<(), dicom_rust::render::error::RenderError>
 pub const dicom_rust::render::view_contracts::ERR_INVALID_FRAME_OUTPUT: &str
 pub const dicom_rust::render::view_contracts::FRAME_OUTPUT_CONTRACT_VERSION: u32
-pub const dicom_rust::render::view_contracts::FRAME_OUTPUT_HEADER_SIZE_V1: u32
 pub const dicom_rust::render::view_contracts::FRAME_WARNING_HOST_RENDER_TIMING: u64
 pub const dicom_rust::render::view_contracts::FRAME_WARNING_INTERACTIVE_LOD: u64
 pub const dicom_rust::render::view_contracts::FRAME_WARNING_MPR_ANTIALIAS_2X: u64
@@ -40347,7 +40367,7 @@ pub fn dicom_rust::render::view_contracts::validate_component_view_for_volume(&d
 pub fn dicom_rust::render::view_contracts::validate_frame_output(&dicom_rust::render::view_contracts::FrameOutput, &dicom_rust::render::view_state::ViewState) -> core::result::Result<(), dicom_rust::render::error::RenderError>
 pub fn dicom_rust::render::view_contracts::validate_surface_probe_normals(&[dicom_rust::render::vec3::Vec3], &[dicom_rust::render::vec3::Vec3], &[[u32; 3]]) -> core::result::Result<(), dicom_rust::render::error::RenderError>
 pub fn dicom_rust::render::view_contracts::validate_surface_probe_source(&dicom_rust::render::view_contracts::SurfaceProbeState, &dicom_rust::render::volume_store::VolumeDescriptor) -> core::result::Result<(), dicom_rust::render::error::RenderError>
-pub fn dicom_rust::render::view_contracts::volume_basic_smooth_kernel() -> [[f32; 5]; 5]
+pub fn dicom_rust::render::view_contracts::volume_in_plane_smooth_kernel() -> [[f32; 5]; 5]
 pub mod dicom_rust::render::view_state
 pub struct dicom_rust::render::view_state::CprColumn
 pub dicom_rust::render::view_state::CprColumn::origin_lps: [f64; 3]
@@ -40416,7 +40436,6 @@ pub dicom_rust::render::view_state::ViewState::mpr: dicom_rust::render::view_sta
 pub dicom_rust::render::view_state::ViewState::output_height: u32
 pub dicom_rust::render::view_state::ViewState::output_width: u32
 pub dicom_rust::render::view_state::ViewState::presentation_generation: u64
-pub dicom_rust::render::view_state::ViewState::struct_size: u32
 pub dicom_rust::render::view_state::ViewState::view_generation: u64
 pub dicom_rust::render::view_state::ViewState::volume_filter: dicom_rust::render::view_contracts::VolumeFilterState
 pub dicom_rust::render::view_state::ViewState::volume_generation: u64
@@ -40542,7 +40561,6 @@ pub const dicom_rust::render::view_state::VIEW_STATE_CONTRACT_VERSION_V6: u32
 pub const dicom_rust::render::view_state::VIEW_STATE_CONTRACT_VERSION_V7: u32
 pub const dicom_rust::render::view_state::VIEW_STATE_CONTRACT_VERSION_V8: u32
 pub const dicom_rust::render::view_state::VIEW_STATE_CONTRACT_VERSION_V9: u32
-pub const dicom_rust::render::view_state::VIEW_STATE_HEADER_SIZES: [u32; 30]
 pub const dicom_rust::render::view_state::VR_MODE_AVERAGE: i64
 pub const dicom_rust::render::view_state::VR_MODE_DVR: i64
 pub const dicom_rust::render::view_state::VR_MODE_ISO_SURFACE: i64
@@ -40663,6 +40681,7 @@ pub fn dicom_rust::render::volume::Volume::patient_to_voxel(&self, dicom_rust::r
 pub fn dicom_rust::render::volume::Volume::photometric(&self) -> &str
 pub fn dicom_rust::render::volume::Volume::regular_grid(&alloc::rcs::arc::Arc<Self>) -> core::result::Result<alloc::rcs::arc::Arc<dicom_rust::render::volume::Volume>, dicom_rust::render::error::RenderError>
 pub fn dicom_rust::render::volume::Volume::slice_spacing_source(&self) -> &'static str
+pub fn dicom_rust::render::volume::Volume::source_modality_samples(&self) -> core::result::Result<alloc::vec::Vec<f32>, dicom_rust::render::error::RenderError>
 pub fn dicom_rust::render::volume::Volume::value_at(&alloc::rcs::arc::Arc<Self>, i64, i64, i64) -> core::option::Option<(f64, alloc::string::String)>
 pub fn dicom_rust::render::volume::Volume::voxel_to_normalized(&self, dicom_rust::render::vec3::Vec3) -> dicom_rust::render::vec3::Vec3
 pub fn dicom_rust::render::volume::Volume::voxel_to_patient(&self, dicom_rust::render::vec3::Vec3) -> dicom_rust::render::vec3::Vec3
@@ -40945,7 +40964,6 @@ pub dicom_rust::render::volume_store::VolumeDescriptor::components: u32
 pub dicom_rust::render::volume_store::VolumeDescriptor::contract_version: u32
 pub dicom_rust::render::volume_store::VolumeDescriptor::derivation: dicom_rust::render::volume_store::VolumeDerivation
 pub dicom_rust::render::volume_store::VolumeDescriptor::dimensions: [u32; 3]
-pub dicom_rust::render::volume_store::VolumeDescriptor::header_size: u32
 pub dicom_rust::render::volume_store::VolumeDescriptor::index_to_patient_lps: dicom_rust::render::affine::GeometryAffine
 pub dicom_rust::render::volume_store::VolumeDescriptor::parent_generation: u64
 pub dicom_rust::render::volume_store::VolumeDescriptor::patient_lps_to_index: dicom_rust::render::affine::GeometryAffine
@@ -41070,7 +41088,6 @@ pub dicom_rust::render::volume_store::VolumeStoreStats::replacements: u64
 pub dicom_rust::render::volume_store::VolumeStoreStats::tracked_records: u64
 pub const dicom_rust::render::volume_store::VOLUME_SNAPSHOT_CONTRACT_VERSION: u32
 pub const dicom_rust::render::volume_store::VOLUME_SNAPSHOT_CONTRACT_VERSION_V2: u32
-pub const dicom_rust::render::volume_store::VOLUME_SNAPSHOT_HEADER_SIZE_V1: u32
 pub fn dicom_rust::render::volume_store::validate_modality_f32_conversion(&dicom_rust::render::volume_store::VolumeDescriptor) -> core::result::Result<(), dicom_rust::render::error::RenderError>
 pub type dicom_rust::render::volume_store::ReleaseFn = alloc::boxed::Box<(dyn core::ops::function::FnOnce() + core::marker::Send)>
 pub mod dicom_rust::render::vr_camera
@@ -41298,14 +41315,21 @@ pub fn dicom_rust::render::vr_illumination::vr_vascular_illumination() -> dicom_
 pub mod dicom_rust::render::vr_labels
 pub struct dicom_rust::render::vr_labels::VrLabelMap
 impl dicom_rust::render::vr_labels::VrLabelMap
+pub fn dicom_rust::render::vr_labels::VrLabelMap::device_bytes(&self) -> u64
 pub fn dicom_rust::render::vr_labels::VrLabelMap::dimensions(&self) -> (i64, i64, i64)
 pub fn dicom_rust::render::vr_labels::VrLabelMap::label_at(&self, i64, i64, i64) -> u16
 pub fn dicom_rust::render::vr_labels::VrLabelMap::label_bytes(&self) -> alloc::vec::Vec<u8>
 pub fn dicom_rust::render::vr_labels::VrLabelMap::max_label(&self) -> u16
+pub fn dicom_rust::render::vr_labels::VrLabelMap::members(&self) -> &[[u16; 4]]
 pub fn dicom_rust::render::vr_labels::VrLabelMap::new<T: core::marker::Copy + core::convert::Into<u16>>(i64, i64, i64, &[T], &[dicom_rust::render::vr_labels::VrLabelStyle], bool) -> core::result::Result<dicom_rust::render::vr_labels::VrLabelMap, dicom_rust::render::error::RenderError>
 pub fn dicom_rust::render::vr_labels::VrLabelMap::only_inside(&self) -> bool
+pub fn dicom_rust::render::vr_labels::VrLabelMap::originals(&self) -> &[dicom_rust::render::vr_labels::VrLabelStyle]
 pub fn dicom_rust::render::vr_labels::VrLabelMap::storage_bits(&self) -> u32
 pub fn dicom_rust::render::vr_labels::VrLabelMap::styles(&self) -> &[dicom_rust::render::vr_labels::VrLabelStyle]
+pub fn dicom_rust::render::vr_labels::VrLabelMap::surfaces(&self) -> bool
+pub fn dicom_rust::render::vr_labels::VrLabelMap::with_members(self, alloc::vec::Vec<alloc::vec::Vec<u16>>, alloc::vec::Vec<dicom_rust::render::vr_labels::VrLabelStyle>) -> core::result::Result<Self, dicom_rust::render::error::RenderError>
+pub fn dicom_rust::render::vr_labels::VrLabelMap::with_styles(&self, &[dicom_rust::render::vr_labels::VrLabelStyle], bool) -> core::result::Result<Self, dicom_rust::render::error::RenderError>
+pub fn dicom_rust::render::vr_labels::VrLabelMap::with_surfaces(self) -> Self
 pub struct dicom_rust::render::vr_labels::VrLabelStyle
 pub dicom_rust::render::vr_labels::VrLabelStyle::blend: f64
 pub dicom_rust::render::vr_labels::VrLabelStyle::color: dicom_rust::render::vr_transfer::Rgba
@@ -41393,7 +41417,6 @@ pub fn dicom_rust::render::vr_raycast::VrRenderError::from(dicom_rust::render::e
 impl core::error::Error for dicom_rust::render::vr_raycast::VrRenderError
 impl core::fmt::Display for dicom_rust::render::vr_raycast::VrRenderError
 pub fn dicom_rust::render::vr_raycast::VrRenderError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub fn dicom_rust::render::vr_raycast::adjust_vr_window(&dicom_rust::render::window::WindowLevel, f64, f64) -> dicom_rust::render::window::WindowLevel
 pub fn dicom_rust::render::vr_raycast::render_vr(core::option::Option<&'_ dyn dicom_rust::render::parallel::Cancellation>, core::option::Option<&alloc::rcs::arc::Arc<dicom_rust::render::volume::Volume>>, &dicom_rust::render::vr_settings::VrRenderSettings<'_>) -> (core::option::Option<dicom_rust::render::frame::RenderImage>, core::option::Option<dicom_rust::render::vr_raycast::VrRenderError>)
 pub fn dicom_rust::render::vr_raycast::render_vr_prepared(core::option::Option<&'_ dyn dicom_rust::render::parallel::Cancellation>, core::option::Option<&dicom_rust::render::vr_prepared::VrPreparedVolume>, &dicom_rust::render::vr_settings::VrRenderSettings<'_>) -> (core::option::Option<dicom_rust::render::frame::RenderImage>, core::option::Option<dicom_rust::render::vr_raycast::VrRenderError>)
 pub fn dicom_rust::render::vr_raycast::render_vr_prepared_preview(core::option::Option<&'_ dyn dicom_rust::render::parallel::Cancellation>, core::option::Option<&dicom_rust::render::vr_prepared::VrPreparedVolume>, &dicom_rust::render::vr_camera::VrCamera, &dicom_rust::render::vr_transfer::VrPreset, &dicom_rust::render::window::WindowLevel, core::option::Option<&dicom_rust::render::vr_clip::VrClip>, &dicom_rust::render::vr_quality::VrQuality) -> (core::option::Option<dicom_rust::render::frame::RenderImage>, core::option::Option<dicom_rust::render::vr_raycast::VrRenderError>)
@@ -41479,20 +41502,20 @@ pub dicom_rust::render::vr_transfer::VrOpacityMapping::LogarithmicInverse
 pub enum dicom_rust::render::vr_transfer::VrTransferDomain
 pub dicom_rust::render::vr_transfer::VrTransferDomain::Hu
 pub dicom_rust::render::vr_transfer::VrTransferDomain::Normalized
+pub struct dicom_rust::render::vr_transfer::ClinicalVrPreset
+pub dicom_rust::render::vr_transfer::ClinicalVrPreset::alpha: &'static [dicom_rust::render::vr_transfer::TfAlphaStop]
+pub dicom_rust::render::vr_transfer::ClinicalVrPreset::color: &'static [dicom_rust::render::vr_transfer::TfColorStop]
+pub dicom_rust::render::vr_transfer::ClinicalVrPreset::lighting: dicom_rust::render::vr_transfer::VrLightingMaterial
+pub dicom_rust::render::vr_transfer::ClinicalVrPreset::name: &'static str
+pub dicom_rust::render::vr_transfer::ClinicalVrPreset::window_hu: (f64, f64)
+impl dicom_rust::render::vr_transfer::ClinicalVrPreset
+pub fn dicom_rust::render::vr_transfer::ClinicalVrPreset::transfer_function(&self) -> dicom_rust::render::vr_transfer::VrTransferFunction
+pub fn dicom_rust::render::vr_transfer::ClinicalVrPreset::window(&self) -> (f64, f64)
 pub struct dicom_rust::render::vr_transfer::Rgba
 pub dicom_rust::render::vr_transfer::Rgba::a: f64
 pub dicom_rust::render::vr_transfer::Rgba::b: f64
 pub dicom_rust::render::vr_transfer::Rgba::g: f64
 pub dicom_rust::render::vr_transfer::Rgba::r: f64
-pub struct dicom_rust::render::vr_transfer::SlicerVrPreset
-pub dicom_rust::render::vr_transfer::SlicerVrPreset::alpha: &'static [dicom_rust::render::vr_transfer::TfAlphaStop]
-pub dicom_rust::render::vr_transfer::SlicerVrPreset::color: &'static [dicom_rust::render::vr_transfer::TfColorStop]
-pub dicom_rust::render::vr_transfer::SlicerVrPreset::lighting: dicom_rust::render::vr_transfer::VrLightingMaterial
-pub dicom_rust::render::vr_transfer::SlicerVrPreset::name: &'static str
-pub dicom_rust::render::vr_transfer::SlicerVrPreset::window_hu: (f64, f64)
-impl dicom_rust::render::vr_transfer::SlicerVrPreset
-pub fn dicom_rust::render::vr_transfer::SlicerVrPreset::transfer_function(&self) -> dicom_rust::render::vr_transfer::VrTransferFunction
-pub fn dicom_rust::render::vr_transfer::SlicerVrPreset::window(&self) -> (f64, f64)
 pub struct dicom_rust::render::vr_transfer::TfAlphaStop
 pub dicom_rust::render::vr_transfer::TfAlphaStop::a: f64
 pub dicom_rust::render::vr_transfer::TfAlphaStop::hu: f64
@@ -41508,8 +41531,8 @@ pub dicom_rust::render::vr_transfer::VrLightingMaterial::specular: f64
 pub dicom_rust::render::vr_transfer::VrLightingMaterial::specular_power: f64
 impl dicom_rust::render::vr_transfer::VrLightingMaterial
 pub fn dicom_rust::render::vr_transfer::VrLightingMaterial::basic_clinical() -> dicom_rust::render::vr_transfer::VrLightingMaterial
-pub fn dicom_rust::render::vr_transfer::VrLightingMaterial::glossy_vascular() -> dicom_rust::render::vr_transfer::VrLightingMaterial
-pub fn dicom_rust::render::vr_transfer::VrLightingMaterial::legacy() -> dicom_rust::render::vr_transfer::VrLightingMaterial
+pub fn dicom_rust::render::vr_transfer::VrLightingMaterial::default_surface() -> dicom_rust::render::vr_transfer::VrLightingMaterial
+pub fn dicom_rust::render::vr_transfer::VrLightingMaterial::glossy() -> dicom_rust::render::vr_transfer::VrLightingMaterial
 pub fn dicom_rust::render::vr_transfer::VrLightingMaterial::valid(&self) -> bool
 pub struct dicom_rust::render::vr_transfer::VrLut
 impl dicom_rust::render::vr_transfer::VrLut
@@ -41528,8 +41551,8 @@ pub const dicom_rust::render::vr_transfer::VrMode::MIP: dicom_rust::render::vr_t
 pub const dicom_rust::render::vr_transfer::VrMode::RAY_SUM: dicom_rust::render::vr_transfer::VrMode
 pub struct dicom_rust::render::vr_transfer::VrPrefilterId(pub u8)
 impl dicom_rust::render::vr_transfer::VrPrefilterId
-pub const dicom_rust::render::vr_transfer::VrPrefilterId::BASIC_SMOOTH_5X5: dicom_rust::render::vr_transfer::VrPrefilterId
 pub const dicom_rust::render::vr_transfer::VrPrefilterId::GAUSSIAN_1MM: dicom_rust::render::vr_transfer::VrPrefilterId
+pub const dicom_rust::render::vr_transfer::VrPrefilterId::IN_PLANE_SMOOTH_5X5: dicom_rust::render::vr_transfer::VrPrefilterId
 pub const dicom_rust::render::vr_transfer::VrPrefilterId::MEDIAN_3X3X3: dicom_rust::render::vr_transfer::VrPrefilterId
 pub const dicom_rust::render::vr_transfer::VrPrefilterId::NONE: dicom_rust::render::vr_transfer::VrPrefilterId
 pub const dicom_rust::render::vr_transfer::VrPrefilterId::VESSEL_ENHANCE: dicom_rust::render::vr_transfer::VrPrefilterId
@@ -41595,12 +41618,12 @@ pub const dicom_rust::render::vr_transfer::PRESET_BONES_SKIN_3: &str
 pub const dicom_rust::render::vr_transfer::PRESET_MIP_BW: &str
 pub const dicom_rust::render::vr_transfer::PRESET_MIP_BW_INVERSE: &str
 pub const dicom_rust::render::vr_transfer::PRESET_SKIN_BW: &str
-pub const dicom_rust::render::vr_transfer::SLICER_CT_CHEST_CONTRAST_ENHANCED: dicom_rust::render::vr_transfer::SlicerVrPreset
-pub const dicom_rust::render::vr_transfer::SLICER_CT_CORONARY_ARTERIES_3: dicom_rust::render::vr_transfer::SlicerVrPreset
-pub const dicom_rust::render::vr_transfer::SLICER_CT_MUSCLE: dicom_rust::render::vr_transfer::SlicerVrPreset
+pub const dicom_rust::render::vr_transfer::VR_CT_CHEST_CONTRAST_ENHANCED: dicom_rust::render::vr_transfer::ClinicalVrPreset
+pub const dicom_rust::render::vr_transfer::VR_CT_CORONARY_ARTERIES_3: dicom_rust::render::vr_transfer::ClinicalVrPreset
+pub const dicom_rust::render::vr_transfer::VR_CT_MUSCLE: dicom_rust::render::vr_transfer::ClinicalVrPreset
+pub fn dicom_rust::render::vr_transfer::clinical_vr_presets() -> [dicom_rust::render::vr_transfer::ClinicalVrPreset; 3]
 pub fn dicom_rust::render::vr_transfer::correct_vr_alpha(f64, f64, f64, f64) -> f64
 pub fn dicom_rust::render::vr_transfer::default_vr_preset() -> dicom_rust::render::vr_transfer::VrPreset
-pub fn dicom_rust::render::vr_transfer::slicer_vr_presets() -> [dicom_rust::render::vr_transfer::SlicerVrPreset; 3]
 pub fn dicom_rust::render::vr_transfer::source_rgb_vr_preset() -> dicom_rust::render::vr_transfer::VrPreset
 pub fn dicom_rust::render::vr_transfer::vr_linear_opacity(f64) -> f64
 pub fn dicom_rust::render::vr_transfer::vr_logarithmic_inverse_opacity(f64) -> f64
@@ -41955,16 +41978,11 @@ pub const fn dicom_rust::roi::advanced_geometry::Point2D::new(f64, f64) -> dicom
 pub struct dicom_rust::roi::advanced_geometry::Rectangle2D
 pub dicom_rust::roi::advanced_geometry::Rectangle2D::max: dicom_rust::roi::advanced_geometry::Point2D
 pub dicom_rust::roi::advanced_geometry::Rectangle2D::min: dicom_rust::roi::advanced_geometry::Point2D
-pub fn dicom_rust::roi::advanced_geometry::dynamic_angle_deg(dicom_rust::roi::ImagePoint, dicom_rust::roi::ImagePoint, dicom_rust::roi::ImagePoint, dicom_rust::roi::ImagePoint, dicom_rust::roi::measure_reslice::MeasureSpacing) -> core::option::Option<(f64, f64)>
-pub fn dicom_rust::roi::advanced_geometry::mean_axis_lines([dicom_rust::roi::ImagePoint; 4]) -> (dicom_rust::roi::advanced_geometry::Line2D, dicom_rust::roi::advanced_geometry::Line2D, bool)
-pub fn dicom_rust::roi::advanced_geometry::perpendicular_line_points(dicom_rust::roi::ImagePoint, dicom_rust::roi::ImagePoint, dicom_rust::roi::ImagePoint, dicom_rust::roi::ImagePoint) -> core::option::Option<[dicom_rust::roi::ImagePoint; 6]>
 pub fn dicom_rust::roi::advanced_geometry::polygon_intersects_rectangle(&[dicom_rust::roi::advanced_geometry::Point2D], dicom_rust::roi::advanced_geometry::Rectangle2D) -> bool
 pub fn dicom_rust::roi::advanced_geometry::polyline_intersects_rectangle(&[dicom_rust::roi::advanced_geometry::Point2D], dicom_rust::roi::advanced_geometry::Rectangle2D) -> bool
 pub fn dicom_rust::roi::advanced_geometry::project_point_to_line(dicom_rust::roi::ImagePoint, dicom_rust::roi::ImagePoint, dicom_rust::roi::ImagePoint) -> core::option::Option<dicom_rust::roi::advanced_geometry::Point2D>
 pub fn dicom_rust::roi::advanced_geometry::repulse_polyline(&[dicom_rust::roi::advanced_geometry::Point2D], dicom_rust::roi::advanced_geometry::Point2D, f64, f64) -> core::option::Option<alloc::vec::Vec<dicom_rust::roi::advanced_geometry::Point2D>>
 pub fn dicom_rust::roi::advanced_geometry::sphere_slice_radius_mm(f64, f64) -> core::option::Option<f64>
-pub fn dicom_rust::roi::advanced_geometry::subpixel_dynamic_angle_deg(dicom_rust::roi::advanced_geometry::Point2D, dicom_rust::roi::advanced_geometry::Point2D, dicom_rust::roi::advanced_geometry::Point2D, dicom_rust::roi::advanced_geometry::Point2D, dicom_rust::roi::measure_reslice::MeasureSpacing) -> core::option::Option<(f64, f64)>
-pub fn dicom_rust::roi::advanced_geometry::subpixel_perpendicular_line_points(dicom_rust::roi::advanced_geometry::Point2D, dicom_rust::roi::advanced_geometry::Point2D, dicom_rust::roi::advanced_geometry::Point2D, dicom_rust::roi::advanced_geometry::Point2D) -> core::option::Option<[dicom_rust::roi::advanced_geometry::Point2D; 6]>
 pub fn dicom_rust::roi::advanced_geometry::subpixel_project_point_to_line(dicom_rust::roi::advanced_geometry::Point2D, dicom_rust::roi::advanced_geometry::Point2D, dicom_rust::roi::advanced_geometry::Point2D) -> core::option::Option<dicom_rust::roi::advanced_geometry::Point2D>
 pub fn dicom_rust::roi::advanced_geometry::subpixel_triangle_perpendicular_bisectors([dicom_rust::roi::advanced_geometry::Point2D; 3]) -> core::option::Option<[dicom_rust::roi::advanced_geometry::Line2D; 3]>
 pub fn dicom_rust::roi::advanced_geometry::triangle_perpendicular_bisectors([dicom_rust::roi::ImagePoint; 3]) -> core::option::Option<[dicom_rust::roi::advanced_geometry::Line2D; 3]>
@@ -42718,6 +42736,7 @@ pub dicom_rust::roi::cpr_plaque::CprPlaqueOptions::calcium_margin_mm: f64
 pub dicom_rust::roi::cpr_plaque::CprPlaqueOptions::ignore_calcium: bool
 pub dicom_rust::roi::cpr_plaque::CprPlaqueOptions::lumen_neck_mm: f64
 pub dicom_rust::roi::cpr_plaque::CprPlaqueOptions::min_voxels_across: f64
+pub dicom_rust::roi::cpr_plaque::CprPlaqueOptions::relative_edge_fraction: f64
 pub dicom_rust::roi::cpr_plaque::CprPlaqueOptions::ring_coverage: f64
 pub dicom_rust::roi::cpr_plaque::CprPlaqueOptions::smallest_calcium_mm2: f64
 pub dicom_rust::roi::cpr_plaque::CprPlaqueOptions::wall: core::option::Option<dicom_rust::roi::cpr_wall::CprWallOptions>
@@ -42771,6 +42790,7 @@ pub fn dicom_rust::roi::cpr_plaque::analyze_cpr_plaque(core::option::Option<&dyn
 pub fn dicom_rust::roi::cpr_plaque::analyze_cpr_plaque_with(core::option::Option<&dyn dicom_rust::render::parallel::Cancellation>, &dyn core::ops::function::Fn(dicom_rust::render::vec3::Vec3) -> core::option::Option<f64>, f64, core::option::Option<&dicom_rust::render::cpr::CprPath>, dicom_rust::roi::cpr_lumen::CprLumenOptions, dicom_rust::roi::cpr_plaque::CprPlaqueOptions, core::option::Option<(f64, f64)>, &[dicom_rust::roi::cpr_plaque::CprSectionErasures]) -> core::result::Result<dicom_rust::roi::cpr_plaque::CprPlaqueProfile, dicom_rust::roi::Error>
 pub fn dicom_rust::roi::cpr_plaque::plaque_measurement_groups(&dicom_rust::roi::cpr_plaque::CprPlaqueProfile, dicom_rust::roi::cpr_plaque::CprStrokeCounts, &str, &dicom_rust::sr::CodedEntry) -> alloc::vec::Vec<dicom_rust::sr::measurement_report::MeasurementGroup>
 pub fn dicom_rust::roi::cpr_plaque::plaque_stenosis(&mut dicom_rust::roi::cpr_plaque::CprPlaqueProfile, &dicom_rust::roi::cpr_stenosis::CprStenosisReference) -> core::result::Result<dicom_rust::roi::cpr_stenosis::CprStenosis, dicom_rust::roi::Error>
+pub fn dicom_rust::roi::cpr_plaque::plaque_stenosis_between(&mut dicom_rust::roi::cpr_plaque::CprPlaqueProfile, &dicom_rust::roi::cpr_stenosis::CprStenosisReference, f64, core::option::Option<dicom_rust::roi::cpr_stenosis::CprReferenceRange>) -> core::result::Result<dicom_rust::roi::cpr_stenosis::CprStenosis, dicom_rust::roi::Error>
 pub fn dicom_rust::roi::cpr_plaque::plaque_stenosis_from(&mut dicom_rust::roi::cpr_plaque::CprPlaqueProfile, &dicom_rust::roi::cpr_stenosis::CprStenosisReference, f64) -> core::result::Result<dicom_rust::roi::cpr_stenosis::CprStenosis, dicom_rust::roi::Error>
 pub fn dicom_rust::roi::cpr_plaque::remeasure_cpr_plaque_section(core::option::Option<&dyn dicom_rust::render::parallel::Cancellation>, core::option::Option<&alloc::rcs::arc::Arc<dicom_rust::render::volume::Volume>>, core::option::Option<&dicom_rust::render::cpr::CprPath>, &mut dicom_rust::roi::cpr_plaque::CprPlaqueProfile, usize, &[dicom_rust::roi::cpr_plaque::CprLumenErasure], &[dicom_rust::roi::cpr_plaque::CprLumenErasure], &[dicom_rust::roi::cpr_plaque::CprLumenErasure]) -> core::result::Result<(), dicom_rust::roi::Error>
 pub fn dicom_rust::roi::cpr_plaque::remeasure_cpr_plaque_section_with(core::option::Option<&dyn dicom_rust::render::parallel::Cancellation>, &dyn core::ops::function::Fn(dicom_rust::render::vec3::Vec3) -> core::option::Option<f64>, core::option::Option<&dicom_rust::render::cpr::CprPath>, &mut dicom_rust::roi::cpr_plaque::CprPlaqueProfile, usize, &[dicom_rust::roi::cpr_plaque::CprLumenErasure], &[dicom_rust::roi::cpr_plaque::CprLumenErasure], &[dicom_rust::roi::cpr_plaque::CprLumenErasure]) -> core::result::Result<(), dicom_rust::roi::Error>
@@ -44999,16 +45019,16 @@ impl dicom_rust::rtplan::reflect::Reflect for dicom_rust::rtplan::reflect::Bytes
 pub fn dicom_rust::rtplan::reflect::Bytes::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
 pub fn dicom_rust::rtplan::reflect::Bytes::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
 pub fn dicom_rust::rtplan::reflect::Bytes::type_name() -> &'static str where Self: core::marker::Sized
-pub struct dicom_rust::rtplan::reflect::NilFloats(pub core::option::Option<alloc::vec::Vec<f64>>)
-impl dicom_rust::rtplan::reflect::NilFloats
-pub fn dicom_rust::rtplan::reflect::NilFloats::is_nil(&self) -> bool
-impl core::ops::deref::Deref for dicom_rust::rtplan::reflect::NilFloats
-pub type dicom_rust::rtplan::reflect::NilFloats::Target = [f64]
-pub fn dicom_rust::rtplan::reflect::NilFloats::deref(&self) -> &[f64]
-impl dicom_rust::rtplan::reflect::Reflect for dicom_rust::rtplan::reflect::NilFloats
-pub fn dicom_rust::rtplan::reflect::NilFloats::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
-pub fn dicom_rust::rtplan::reflect::NilFloats::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
-pub fn dicom_rust::rtplan::reflect::NilFloats::type_name() -> &'static str where Self: core::marker::Sized
+pub struct dicom_rust::rtplan::reflect::OptionalFloats(pub core::option::Option<alloc::vec::Vec<f64>>)
+impl dicom_rust::rtplan::reflect::OptionalFloats
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::is_missing(&self) -> bool
+impl core::ops::deref::Deref for dicom_rust::rtplan::reflect::OptionalFloats
+pub type dicom_rust::rtplan::reflect::OptionalFloats::Target = [f64]
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::deref(&self) -> &[f64]
+impl dicom_rust::rtplan::reflect::Reflect for dicom_rust::rtplan::reflect::OptionalFloats
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::type_name() -> &'static str where Self: core::marker::Sized
 pub struct dicom_rust::rtplan::reflect::Pair<'a>(pub &'static str, pub &'a dyn dicom_rust::rtplan::reflect::Reflect, pub &'static str, pub &'a dyn dicom_rust::rtplan::reflect::Reflect)
 pub trait dicom_rust::rtplan::reflect::Reflect
 pub fn dicom_rust::rtplan::reflect::Reflect::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
@@ -45290,10 +45310,10 @@ impl dicom_rust::rtplan::reflect::Reflect for dicom_rust::rtplan::reflect::Bytes
 pub fn dicom_rust::rtplan::reflect::Bytes::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
 pub fn dicom_rust::rtplan::reflect::Bytes::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
 pub fn dicom_rust::rtplan::reflect::Bytes::type_name() -> &'static str where Self: core::marker::Sized
-impl dicom_rust::rtplan::reflect::Reflect for dicom_rust::rtplan::reflect::NilFloats
-pub fn dicom_rust::rtplan::reflect::NilFloats::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
-pub fn dicom_rust::rtplan::reflect::NilFloats::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
-pub fn dicom_rust::rtplan::reflect::NilFloats::type_name() -> &'static str where Self: core::marker::Sized
+impl dicom_rust::rtplan::reflect::Reflect for dicom_rust::rtplan::reflect::OptionalFloats
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::type_name() -> &'static str where Self: core::marker::Sized
 impl dicom_rust::rtplan::reflect::Reflect for f32
 pub fn f32::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind
 pub fn f32::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
@@ -45326,7 +45346,6 @@ impl<T: dicom_rust::rtplan::reflect::Reflect> dicom_rust::rtplan::reflect::Refle
 pub fn dicom_rust::rtplan::Attribute<T>::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
 pub fn dicom_rust::rtplan::Attribute<T>::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
 pub fn dicom_rust::rtplan::Attribute<T>::type_name() -> &'static str
-pub fn dicom_rust::rtplan::reflect::dump(&dyn dicom_rust::rtplan::reflect::Reflect) -> alloc::string::String
 pub enum dicom_rust::rtplan::ErrorKind
 pub dicom_rust::rtplan::ErrorKind::InvalidObject
 pub dicom_rust::rtplan::ErrorKind::NoAperture
@@ -45407,7 +45426,7 @@ pub fn dicom_rust::rtplan::Beam::elem_kind() -> dicom_rust::rtplan::reflect::Ele
 pub fn dicom_rust::rtplan::Beam::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
 pub fn dicom_rust::rtplan::Beam::type_name() -> &'static str
 pub struct dicom_rust::rtplan::BeamLimitingDevice
-pub dicom_rust::rtplan::BeamLimitingDevice::leaf_boundaries: dicom_rust::rtplan::reflect::NilFloats
+pub dicom_rust::rtplan::BeamLimitingDevice::leaf_boundaries: dicom_rust::rtplan::reflect::OptionalFloats
 pub dicom_rust::rtplan::BeamLimitingDevice::pairs: i64
 pub dicom_rust::rtplan::BeamLimitingDevice::source_distance: core::option::Option<f64>
 pub dicom_rust::rtplan::BeamLimitingDevice::typ: alloc::string::String
@@ -45815,16 +45834,16 @@ pub dicom_rust::rtplan::Limits::max_spots: i64
 pub dicom_rust::rtplan::Limits::max_value_bytes: i64
 impl dicom_rust::rtplan::Limits
 pub fn dicom_rust::rtplan::Limits::normalized(&self) -> core::result::Result<dicom_rust::rtplan::Limits, dicom_rust::rtplan::Error>
-pub struct dicom_rust::rtplan::NilFloats(pub core::option::Option<alloc::vec::Vec<f64>>)
-impl dicom_rust::rtplan::reflect::NilFloats
-pub fn dicom_rust::rtplan::reflect::NilFloats::is_nil(&self) -> bool
-impl core::ops::deref::Deref for dicom_rust::rtplan::reflect::NilFloats
-pub type dicom_rust::rtplan::reflect::NilFloats::Target = [f64]
-pub fn dicom_rust::rtplan::reflect::NilFloats::deref(&self) -> &[f64]
-impl dicom_rust::rtplan::reflect::Reflect for dicom_rust::rtplan::reflect::NilFloats
-pub fn dicom_rust::rtplan::reflect::NilFloats::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
-pub fn dicom_rust::rtplan::reflect::NilFloats::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
-pub fn dicom_rust::rtplan::reflect::NilFloats::type_name() -> &'static str where Self: core::marker::Sized
+pub struct dicom_rust::rtplan::OptionalFloats(pub core::option::Option<alloc::vec::Vec<f64>>)
+impl dicom_rust::rtplan::reflect::OptionalFloats
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::is_missing(&self) -> bool
+impl core::ops::deref::Deref for dicom_rust::rtplan::reflect::OptionalFloats
+pub type dicom_rust::rtplan::reflect::OptionalFloats::Target = [f64]
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::deref(&self) -> &[f64]
+impl dicom_rust::rtplan::reflect::Reflect for dicom_rust::rtplan::reflect::OptionalFloats
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::type_name() -> &'static str where Self: core::marker::Sized
 pub struct dicom_rust::rtplan::PatientSetup
 pub dicom_rust::rtplan::PatientSetup::label: alloc::string::String
 pub dicom_rust::rtplan::PatientSetup::number: i64
@@ -46605,10 +46624,10 @@ impl dicom_rust::rtplan::reflect::Reflect for dicom_rust::rtplan::reflect::Bytes
 pub fn dicom_rust::rtplan::reflect::Bytes::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
 pub fn dicom_rust::rtplan::reflect::Bytes::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
 pub fn dicom_rust::rtplan::reflect::Bytes::type_name() -> &'static str where Self: core::marker::Sized
-impl dicom_rust::rtplan::reflect::Reflect for dicom_rust::rtplan::reflect::NilFloats
-pub fn dicom_rust::rtplan::reflect::NilFloats::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
-pub fn dicom_rust::rtplan::reflect::NilFloats::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
-pub fn dicom_rust::rtplan::reflect::NilFloats::type_name() -> &'static str where Self: core::marker::Sized
+impl dicom_rust::rtplan::reflect::Reflect for dicom_rust::rtplan::reflect::OptionalFloats
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind where Self: core::marker::Sized
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
+pub fn dicom_rust::rtplan::reflect::OptionalFloats::type_name() -> &'static str where Self: core::marker::Sized
 impl dicom_rust::rtplan::reflect::Reflect for f32
 pub fn f32::elem_kind() -> dicom_rust::rtplan::reflect::ElemKind
 pub fn f32::node(&self) -> dicom_rust::rtplan::reflect::Node<'_>
@@ -47088,8 +47107,10 @@ pub fn dicom_rust::seg::label_map_background(&dicom_rust::seg::Document) -> core
 pub fn dicom_rust::seg::overlaps(&dicom_rust::seg::Document) -> core::result::Result<dicom_rust::seg::OverlapReport, dicom_rust::seg::Error>
 pub fn dicom_rust::seg::read(&dicom_rust::object::Object) -> core::result::Result<dicom_rust::seg::Document, dicom_rust::seg::Error>
 pub fn dicom_rust::seg::read_context(core::option::Option<&dyn dicom_rust::render::parallel::Cancellation>, &dicom_rust::object::Object, &dicom_rust::seg::PixelDataReadOptions) -> core::result::Result<dicom_rust::seg::Document, dicom_rust::seg::Error>
+pub fn dicom_rust::seg::read_context_progress(core::option::Option<&dyn dicom_rust::render::parallel::Cancellation>, &dicom_rust::object::Object, &dicom_rust::seg::PixelDataReadOptions, &dyn core::ops::function::Fn(usize, usize) -> bool) -> core::result::Result<dicom_rust::seg::Document, dicom_rust::seg::Error>
 pub fn dicom_rust::seg::read_header(&dicom_rust::object::Object) -> core::result::Result<dicom_rust::seg::Document, dicom_rust::seg::Error>
 pub fn dicom_rust::seg::read_with_options(&dicom_rust::object::Object, dicom_rust::seg::ReadOptions) -> core::result::Result<(dicom_rust::seg::Document, dicom_rust::seg::ReadReport), dicom_rust::seg::Error>
+pub fn dicom_rust::seg::read_with_progress(&dicom_rust::object::Object, &dyn core::ops::function::Fn(usize, usize) -> bool) -> core::result::Result<dicom_rust::seg::Document, dicom_rust::seg::Error>
 pub fn dicom_rust::seg::resample(core::option::Option<&dyn dicom_rust::render::parallel::Cancellation>, &dicom_rust::seg::Document, &dicom_rust::roi::resample_grid::Grid, dicom_rust::seg::ResampleOptions) -> core::result::Result<dicom_rust::seg::Resampled, dicom_rust::seg::Error>
 pub fn dicom_rust::seg::rgb_to_dicom_cielab([i64; 3]) -> [u16; 3]
 pub fn dicom_rust::seg::to_binary(&dicom_rust::seg::Document, &dicom_rust::seg::BinaryOptions) -> core::result::Result<(dicom_rust::seg::Document, alloc::collections::btree::map::BTreeMap<i64, i64>), dicom_rust::seg::Error>
@@ -47324,7 +47345,6 @@ pub fn dicom_rust::siemens::series_protocol(&dicom_rust::object::Object, dicom_r
 pub fn dicom_rust::siemens::slice_normal_vector(&dicom_rust::object::Object, dicom_rust::siemens::LookupOptions) -> core::result::Result<[f64; 3], dicom_rust::siemens::Error>
 pub fn dicom_rust::siemens::uint16s(&dicom_rust::object::Object, dicom_rust::object::types::Tag) -> core::option::Option<alloc::vec::Vec<u16>>
 pub mod dicom_rust::spatialreg
-pub mod dicom_rust::spatialreg::nil
 pub enum dicom_rust::spatialreg::Kind
 pub dicom_rust::spatialreg::Kind::Canceled
 pub dicom_rust::spatialreg::Kind::Chain
@@ -47919,10 +47939,10 @@ pub dicom_rust::sr::error::Kind::InvalidMeasurementReport
 pub dicom_rust::sr::error::Kind::InvalidTemplateRegistry
 pub dicom_rust::sr::error::Kind::MeasurementContext
 pub dicom_rust::sr::error::Kind::MetadataSnapshot
+pub dicom_rust::sr::error::Kind::MissingDocument
 pub dicom_rust::sr::error::Kind::MissingReference
 pub dicom_rust::sr::error::Kind::MissingSopClassUid
 pub dicom_rust::sr::error::Kind::MissingSopInstanceUid
-pub dicom_rust::sr::error::Kind::NilDocument
 pub dicom_rust::sr::error::Kind::NoDataset
 pub dicom_rust::sr::error::Kind::NotKosRejection
 pub dicom_rust::sr::error::Kind::NumericRepresentation
@@ -48262,7 +48282,6 @@ pub dicom_rust::sr::measurement_report::MeasurementReport::image_library_order: 
 pub dicom_rust::sr::measurement_report::MeasurementReport::image_library_read_projection: bool
 pub dicom_rust::sr::measurement_report::MeasurementReport::instance_number: alloc::string::String
 pub dicom_rust::sr::measurement_report::MeasurementReport::language: dicom_rust::sr::CodedEntry
-pub dicom_rust::sr::measurement_report::MeasurementReport::legacy: bool
 pub dicom_rust::sr::measurement_report::MeasurementReport::observers: alloc::vec::Vec<dicom_rust::sr::measurement_report::Observer>
 pub dicom_rust::sr::measurement_report::MeasurementReport::predecessor_documents: alloc::vec::Vec<dicom_rust::sr::lifecycle::DocumentReference>
 pub dicom_rust::sr::measurement_report::MeasurementReport::procedures_reported: alloc::vec::Vec<dicom_rust::sr::CodedEntry>
@@ -48764,10 +48783,10 @@ pub dicom_rust::sr::Kind::InvalidMeasurementReport
 pub dicom_rust::sr::Kind::InvalidTemplateRegistry
 pub dicom_rust::sr::Kind::MeasurementContext
 pub dicom_rust::sr::Kind::MetadataSnapshot
+pub dicom_rust::sr::Kind::MissingDocument
 pub dicom_rust::sr::Kind::MissingReference
 pub dicom_rust::sr::Kind::MissingSopClassUid
 pub dicom_rust::sr::Kind::MissingSopInstanceUid
-pub dicom_rust::sr::Kind::NilDocument
 pub dicom_rust::sr::Kind::NoDataset
 pub dicom_rust::sr::Kind::NotKosRejection
 pub dicom_rust::sr::Kind::NumericRepresentation
@@ -51300,10 +51319,6 @@ pub dicom_rust::vps::MprGeometry::thickness_type: alloc::string::String
 pub dicom_rust::vps::MprGeometry::top_left: dicom_rust::render::vec3::Vec3
 pub dicom_rust::vps::MprGeometry::width: f64
 pub dicom_rust::vps::MprGeometry::width_direction: dicom_rust::render::vec3::Vec3
-pub struct dicom_rust::vps::ReadOptions
-pub dicom_rust::vps::ReadOptions::legacy_interleaved_bounding_box: bool
-pub dicom_rust::vps::ReadOptions::legacy_missing_alpha_descriptor: bool
-pub dicom_rust::vps::ReadOptions::legacy_sixteen_bit_alpha: bool
 pub struct dicom_rust::vps::ReferencedInstance
 pub dicom_rust::vps::ReferencedInstance::sop_class_uid: alloc::string::String
 pub dicom_rust::vps::ReferencedInstance::sop_instance_uid: alloc::string::String
@@ -51372,7 +51387,6 @@ pub const dicom_rust::vps::SHADING_SINGLE_SIDED: &str
 pub const dicom_rust::vps::VOLUME_RENDERING_VOLUMETRIC_PRESENTATION_STATE_STORAGE: &str
 pub fn dicom_rust::vps::apply(core::option::Option<&dicom_rust::vps::State>) -> core::result::Result<dicom_rust::vps::AppliedState, dicom_rust::vps::Error>
 pub fn dicom_rust::vps::read(core::option::Option<&dicom_rust::object::Object>) -> core::result::Result<dicom_rust::vps::State, dicom_rust::vps::Error>
-pub fn dicom_rust::vps::read_with_options(core::option::Option<&dicom_rust::object::Object>, dicom_rust::vps::ReadOptions) -> core::result::Result<dicom_rust::vps::State, dicom_rust::vps::Error>
 pub fn dicom_rust::vps::srgb_icc_profile() -> alloc::vec::Vec<u8>
 pub fn dicom_rust::vps::validate(core::option::Option<&dicom_rust::vps::State>) -> core::result::Result<(), dicom_rust::vps::Error>
 pub fn dicom_rust::vps::write(core::option::Option<&dicom_rust::vps::State>) -> core::result::Result<dicom_rust::object::File, dicom_rust::vps::Error>

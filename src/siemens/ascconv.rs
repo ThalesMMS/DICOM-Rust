@@ -109,7 +109,7 @@ impl Protocol {
         };
         parse_protocol_number(raw)
             .map(|v| (v, true))
-            .map_err(|e| Error::other(format!("dicom/siemens: ASCCONV {key}: {e}")))
+            .map_err(|e| Error::other(format!("siemens: ASCCONV {key}: {e}")))
     }
     pub fn int(&self, key: &str) -> Result<(i64, bool), Error> {
         let Some(raw) = self.value(key) else {
@@ -117,7 +117,7 @@ impl Protocol {
         };
         parse_int_base0(raw)
             .map(|v| (v, true))
-            .map_err(|e| Error::other(format!("dicom/siemens: ASCCONV {key}: {e}")))
+            .map_err(|e| Error::other(format!("siemens: ASCCONV {key}: {e}")))
     }
     pub fn slice_array(&self) -> Result<Vec<ProtocolSlice>, Error> {
         let (size, ok) = self.int("sSliceArray.lSize")?;
@@ -126,7 +126,7 @@ impl Protocol {
         }
         if size > MAX_PROTOCOL_SLICES {
             return Err(Error::other(format!(
-                "dicom/siemens: sSliceArray.lSize {size} exceeds {MAX_PROTOCOL_SLICES}"
+                "siemens: sSliceArray.lSize {size} exceeds {MAX_PROTOCOL_SLICES}"
             )));
         }
         let axes = ["dSag", "dCor", "dTra"];
@@ -154,13 +154,12 @@ fn parse_protocol_number(raw: &str) -> Result<f64, String> {
         return Err(e.to_string());
     }
     if !v.is_finite() {
-        return Err("invalid syntax".to_string());
+        return Err("not a finite number".to_string());
     }
     Ok(v)
 }
 pub(crate) fn parse_int_base0(s: &str) -> Result<i64, NumError> {
     let err = |kind| NumError {
-        func: "parse_int",
         num: s.to_string(),
         kind,
     };

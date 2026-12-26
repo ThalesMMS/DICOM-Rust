@@ -42,7 +42,7 @@ pub(crate) fn to_opaque_rgba(img: &PyramidImage) -> Rgba {
                 [g, g, g, 255]
             })
             .collect(),
-        PyramidImage::Nrgba { pixels, .. } => pixels
+        PyramidImage::StraightRgba { pixels, .. } => pixels
             .as_chunks::<4>()
             .0
             .iter()
@@ -516,11 +516,11 @@ fn gif_encode_all(
     }
     for (pm, delay) in frames.iter().zip(delays) {
         let fail = if pm.palette.is_empty() {
-            Some("gif: cannot encode image block with empty palette")
+            Some("a GIF image block needs a palette")
         } else if pm.width >= 1 << 16 || pm.height >= 1 << 16 {
-            Some("gif: image block is too large to encode")
+            Some("the image block is too large for GIF")
         } else if pm.width > width || pm.height > height {
-            Some("gif: image block is out of bounds")
+            Some("the image block is outside the GIF screen")
         } else {
             None
         };
@@ -666,12 +666,12 @@ struct BlockWriter<W: Write> {
     buf: Vec<u8>,
     err: Option<std::io::ErrorKind>,
 }
-const GO_BUFIO_SIZE: usize = 4096;
+const BUFFER_SIZE: usize = 4096;
 impl<W: Write> BlockWriter<W> {
     fn new(wr: W) -> Self {
         BlockWriter {
             wr,
-            buf: Vec::with_capacity(GO_BUFIO_SIZE),
+            buf: Vec::with_capacity(BUFFER_SIZE),
             err: None,
         }
     }
@@ -682,7 +682,7 @@ impl<W: Write> BlockWriter<W> {
         }
     }
     fn available(&self) -> usize {
-        GO_BUFIO_SIZE - self.buf.len()
+        BUFFER_SIZE - self.buf.len()
     }
     fn flush(&mut self) -> std::io::Result<()> {
         self.check()?;
@@ -1034,7 +1034,7 @@ pub fn encode_adaptive_gif_producer(
 }
 fn to_opaque_rgba_16(img: &PyramidImage) -> Rgba {
     match img {
-        PyramidImage::Nrgba {
+        PyramidImage::StraightRgba {
             width,
             height,
             pixels,
@@ -1230,7 +1230,7 @@ fn avi_chunk(data: &[u8]) -> Vec<u8> {
 fn encode_mjpeg_frame(img: &PyramidImage, quality: i64) -> Vec<u8> {
     let (w, h) = img.size();
     let rgb: Vec<u8> = match img {
-        PyramidImage::Nrgba { .. } => to_opaque_rgba_16(img),
+        PyramidImage::StraightRgba { .. } => to_opaque_rgba_16(img),
         other => to_opaque_rgba(other),
     }
     .pixels

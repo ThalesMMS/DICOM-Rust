@@ -73,7 +73,7 @@ pub fn reduced_region(region: Rect, level: i64) -> Rect {
 pub enum RasterImageKind {
     Gray,
     Gray16,
-    Nrgba,
+    StraightRgba,
     Rgba,
 }
 #[derive(Debug, Clone, PartialEq)]
@@ -96,7 +96,7 @@ impl RasterImage {
                 let v = self.pix[row + 2 * col];
                 [v, v, v, 255]
             }
-            RasterImageKind::Nrgba => {
+            RasterImageKind::StraightRgba => {
                 let o = row + 4 * col;
                 [
                     self.pix[o],
@@ -116,12 +116,12 @@ impl RasterImage {
                 if c[3] == 255 {
                     return c;
                 }
-                nrgba_of_rgba(c)
+                straight_rgba_of_rgba(c)
             }
         }
     }
 }
-fn nrgba_of_rgba(c: [u8; 4]) -> [u8; 4] {
+fn straight_rgba_of_rgba(c: [u8; 4]) -> [u8; 4] {
     let wide = |v: u8| {
         let v = u32::from(v);
         v | v << 8
@@ -164,7 +164,7 @@ pub struct RasterViewport2dRequest<'a> {
     pub source_color: Option<SourceColorFn<'a>>,
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct NrgbaRaster {
+pub struct StraightRgbaRaster {
     pub width: usize,
     pub height: usize,
     pub pix: Vec<u8>,
@@ -173,21 +173,21 @@ pub fn raster_viewport_2d(
     ctx: Ctx<'_>,
     source: &RasterRegion2d,
     request: &RasterViewport2dRequest<'_>,
-) -> Result<NrgbaRaster, RenderError> {
+) -> Result<StraightRgbaRaster, RenderError> {
     raster(ctx, source, request).map(|(out, _)| out)
 }
 pub fn raster_viewport_2d_presentation(
     ctx: Ctx<'_>,
     source: &RasterRegion2d,
     request: &RasterViewport2dRequest<'_>,
-) -> Result<(NrgbaRaster, bool), RenderError> {
+) -> Result<(StraightRgbaRaster, bool), RenderError> {
     raster(ctx, source, request)
 }
 fn raster(
     ctx: Ctx<'_>,
     source: &RasterRegion2d,
     request: &RasterViewport2dRequest<'_>,
-) -> Result<(NrgbaRaster, bool), RenderError> {
+) -> Result<(StraightRgbaRaster, bool), RenderError> {
     if let Some(e) = ctx_err(ctx) {
         return Err(e);
     }
@@ -320,7 +320,7 @@ fn raster(
         return Err(e);
     }
     Ok((
-        NrgbaRaster {
+        StraightRgbaRaster {
             width: w,
             height: h,
             pix,

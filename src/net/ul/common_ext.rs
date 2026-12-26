@@ -46,7 +46,7 @@ pub(crate) fn validate_common_extended_negotiation_item(
             return Err(Error::wrap(
                 Kind::LengthOverflow,
                 format!(
-                    "common extended negotiation UID length {} exceeds uint16",
+                    "common extended negotiation UID length {} does not fit 16 bits",
                     uid.len()
                 ),
             ));

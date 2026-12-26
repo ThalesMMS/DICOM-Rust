@@ -81,17 +81,12 @@ pub fn decode(
     };
     let frames =
         jpeglossless::decode_frames(&[&codestream], &md, options).map_err(|e| e.to_string())?;
-    let diagnostics = if frames.diagnostics.is_empty() {
-        serde_json::Value::Null
-    } else {
-        json!(frames.diagnostics)
-    };
     Ok(json!({
         "data": ints(&frames.data[0]),
         "rows": frames.rows,
         "columns": frames.columns,
         "photometric": frames.photometric_interpretation,
-        "diagnostics": diagnostics,
+        "diagnostics": frames.diagnostics,
     }))
 }
 fn encoder(selection_value: i64) -> Result<Encoder, String> {
@@ -140,7 +135,7 @@ pub fn encoder_transfer_syntax(selection_value: i64) -> Result<String, String> {
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Decode" => {
+        "decode" => {
             let out = decode(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -158,7 +153,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Encode" => {
+        "encode" => {
             let out = encode(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -175,7 +170,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "EncoderTransferSyntax" => {
+        "encoder_transfer_syntax" => {
             let out = encoder_transfer_syntax(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

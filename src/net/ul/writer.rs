@@ -16,7 +16,7 @@ pub fn encode_pdu(pdu: &Pdu) -> Result<Vec<u8>> {
     if body_length as u64 > u32::MAX as u64 {
         return Err(Error::wrap(
             Kind::LengthOverflow,
-            format!("PDU body length {body_length} exceeds uint32"),
+            format!("PDU body length {body_length} does not fit 32 bits"),
         ));
     }
     buf[0] = pdu_type;
@@ -287,7 +287,7 @@ fn write_user_item(buf: &mut Vec<u8>, item: &UserItem) -> Result<()> {
                 return Err(Error::wrap(
                     Kind::LengthOverflow,
                     format!(
-                        "SOP class UID length {} exceeds uint16",
+                        "SOP class UID length {} does not fit 16 bits",
                         e.sop_class_uid.len()
                     ),
                 ));
@@ -306,7 +306,7 @@ fn write_user_item(buf: &mut Vec<u8>, item: &UserItem) -> Result<()> {
                 return Err(Error::wrap(
                     Kind::LengthOverflow,
                     format!(
-                        "SOP class UID length {} exceeds uint16",
+                        "SOP class UID length {} does not fit 16 bits",
                         r.sop_class_uid.len()
                     ),
                 ));
@@ -344,7 +344,7 @@ fn write_common_extended_negotiation(
         return Err(Error::wrap(
             Kind::LengthOverflow,
             format!(
-                "related general SOP class identification length {} exceeds uint16",
+                "related general SOP class identification length {} does not fit 16 bits",
                 related.len()
             ),
         ));
@@ -372,7 +372,10 @@ fn write_pdata_tf(buf: &mut Vec<u8>, pdata: &PDataTf) -> Result<()> {
         if value.data.len() as u64 > u32::MAX as u64 - 2 {
             return Err(Error::wrap(
                 Kind::LengthOverflow,
-                format!("P-DATA value length {} exceeds uint32", value.data.len()),
+                format!(
+                    "P-DATA value length {} does not fit 32 bits",
+                    value.data.len()
+                ),
             ));
         }
         buf.extend_from_slice(&(value.data.len() as u32 + 2).to_be_bytes());
@@ -394,7 +397,7 @@ fn write_item(buf: &mut Vec<u8>, item_type: u8, data: &[u8]) -> Result<()> {
         return Err(Error::wrap(
             Kind::LengthOverflow,
             format!(
-                "item 0x{item_type:02x} length {} exceeds uint16",
+                "item 0x{item_type:02x} length {} does not fit 16 bits",
                 data.len()
             ),
         ));
@@ -409,7 +412,7 @@ fn write_u16_length_bytes(buf: &mut Vec<u8>, data: &[u8]) -> Result<()> {
     if data.len() > u16::MAX as usize {
         return Err(Error::wrap(
             Kind::LengthOverflow,
-            format!("length {} exceeds uint16", data.len()),
+            format!("length {} does not fit 16 bits", data.len()),
         ));
     }
     buf.extend_from_slice(&(data.len() as u16).to_be_bytes());

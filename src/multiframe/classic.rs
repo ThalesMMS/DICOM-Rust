@@ -237,9 +237,9 @@ pub struct ClassicReport {
 }
 pub(crate) fn conversion_error(stage: &str, frame: i64, err: Error) -> Error {
     let text = if frame >= 0 {
-        format!("dicom/multiframe: conversion failed during {stage} for frame {frame}")
+        format!("multiframe: conversion failed during {stage} for frame {frame}")
     } else {
-        format!("dicom/multiframe: conversion failed during {stage}")
+        format!("multiframe: conversion failed during {stage}")
     };
     Error::conversion(text, err)
 }
@@ -384,7 +384,7 @@ pub(crate) fn validate_equipment(e: &ContributingEquipment) -> Result<(), Error>
         if v.len() > 64 || v.contains('\\') {
             return Err(Error::wrap(
                 Kind::InvalidOptions,
-                "Equipment.SoftwareVersions contains an invalid DICOM value",
+                "equipment software_versions contains an invalid DICOM value",
             ));
         }
     }
@@ -419,7 +419,7 @@ fn selected_frames(indices: &Option<Vec<i64>>, frames: i64, max: i64) -> Result<
     if indices.is_empty() {
         return Err(Error::wrap(
             Kind::InvalidOptions,
-            "FrameIndices must not be empty",
+            "frame_indices must not be empty",
         ));
     }
     if indices.len() as i64 > max {
@@ -463,7 +463,7 @@ pub fn convert_to_classic(
     let Some(uid_for_frame) = opts.sop_instance_uid_for_frame else {
         return Err(options_err(Error::wrap(
             Kind::InvalidOptions,
-            "SOPInstanceUIDForFrame is required",
+            "sop_instance_uid_for_frame is required",
         )));
     };
     validate_equipment(&opts.equipment).map_err(options_err)?;

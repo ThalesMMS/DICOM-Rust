@@ -177,7 +177,7 @@ fn prepare_source(
     }
     if limit < 0 {
         return Err(Error::msg(format!(
-            "{ERR_RECOVERY_POLICY}: MaxNonSeekableBytes must not be negative"
+            "{ERR_RECOVERY_POLICY}: max_non_seekable_bytes must not be negative"
         )));
     }
     let mut hard_total_limit = false;

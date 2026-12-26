@@ -354,6 +354,54 @@ fn client_of(origin: &str) -> Client {
         options: Options::default(),
     }
 }
+#[test]
+fn original_syntax_fallback_is_shared_and_reset_on_alternate_refusal() {
+    for status in [400, 404, 406] {
+        let count = AtomicUsize::new(0);
+        let (item, payload) = instance(1);
+        let (origin, seen) = scripted_peer(Arc::new(move |_| {
+            let index = count.fetch_add(1, Ordering::SeqCst);
+            Answer {
+                status: if index == 0 || index == 3 {
+                    status
+                } else {
+                    200
+                },
+                headers: vec![("Content-Type".into(), "application/dicom".into())],
+                body: payload.clone(),
+            }
+        }));
+        let mut observations = Vec::new();
+        for ok in [true, true, false, true] {
+            let mut client = client_of(&origin);
+            client.endpoint.wado_uri_path = "wado".into();
+            client.options.bearer_token = "fixture".into();
+            let result = client.retrieve_wado_uri_observed(
+                &Ctx::background(),
+                &item,
+                "*",
+                false,
+                &mut |code| observations.push(code),
+                Some(&mut |_| Ok(())),
+            );
+            assert_eq!(result.is_ok(), ok, "{result:?}");
+        }
+        assert_eq!(observations, [i64::from(status)]);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 5);
+        for (request, wildcard) in seen.iter().zip([true, false, false, false, true]) {
+            assert_eq!(request.target.contains("transferSyntax=*"), wildcard);
+            assert!(request.target.contains("useOrig=true"));
+            assert!(request.target.contains("objectUID="));
+            assert!(
+                request
+                    .headers
+                    .values()
+                    .any(|value| value == "Bearer fixture")
+            );
+        }
+    }
+}
 const PEER_STUDIES: usize = 7;
 const PEER_PAGE: usize = 3;
 fn capped_peer(warn: bool) -> Script {
@@ -401,6 +449,51 @@ fn qido_pager_reads_every_page_of_a_peer_that_caps_its_pages() {
         .map(|s| query_value(&s.target, "offset"))
         .collect();
     assert_eq!(offsets, [None, Some(3), Some(6)]);
+}
+#[test]
+fn qido_enumeration_stops_on_missing_overlap_and_result_limit_at_each_level() {
+    use dicom_rust::net::dicomweb::{
+        ERR_SEARCH_MISSING_UID, ERR_SEARCH_OVERLAP, ERR_SEARCH_RESULTS,
+    };
+    for tag in ["0020000D", "0020000E", "00080018"] {
+        for reason in [
+            ERR_SEARCH_MISSING_UID,
+            ERR_SEARCH_OVERLAP,
+            ERR_SEARCH_RESULTS,
+        ] {
+            let size = if reason == ERR_SEARCH_RESULTS {
+                10_000
+            } else {
+                2
+            };
+            let (origin, _) = scripted_peer(Arc::new(move |seen| {
+                let item = |n| format!(r#"{{"{tag}":{{"vr":"UI","Value":["2.25.{n}"]}}}}"#);
+                let rows = if query_value(&seen.target, "offset").is_none() {
+                    (1..=size).map(item).collect::<Vec<_>>().join(",")
+                } else if reason == ERR_SEARCH_MISSING_UID {
+                    "{}".to_string()
+                } else if reason == ERR_SEARCH_OVERLAP {
+                    format!("{},{}", item(2), item(3))
+                } else {
+                    item(10001)
+                };
+                Answer::json(format!("[{rows}]"), &[])
+            }));
+            let client = client_of(&origin);
+            let opts = SearchPagerOptions {
+                page_size: size,
+                ..Default::default()
+            };
+            let mut pager = match tag {
+                "0020000D" => client.study_pager(&Values::new(), opts),
+                "0020000E" => client.series_pager("2.25.1", &Values::new(), opts),
+                _ => client.instance_pager("2.25.1", "2.25.2", &Values::new(), opts),
+            };
+            let (partial, error) = pager.all(&Ctx::background());
+            assert_eq!(partial.len() as i64, size);
+            assert_eq!(error.unwrap().to_string(), reason);
+        }
+    }
 }
 #[test]
 fn qido_pager_refuses_a_peer_that_repeats_its_first_page() {

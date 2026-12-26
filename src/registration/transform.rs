@@ -31,10 +31,10 @@ pub enum ErrorKind {
 impl ErrorKind {
     pub fn text(self) -> &'static str {
         match self {
-            ErrorKind::InvalidParameters => "dicom/registration: invalid parameters",
-            ErrorKind::InvalidMatrix => "dicom/registration: invalid matrix",
-            ErrorKind::SingularMatrix => "dicom/registration: singular matrix",
-            ErrorKind::UnsupportedTransform => "dicom/registration: unsupported transform",
+            ErrorKind::InvalidParameters => "registration: invalid parameters",
+            ErrorKind::InvalidMatrix => "registration: invalid matrix",
+            ErrorKind::SingularMatrix => "registration: singular matrix",
+            ErrorKind::UnsupportedTransform => "registration: unsupported transform",
         }
     }
 }

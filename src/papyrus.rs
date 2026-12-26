@@ -133,7 +133,7 @@ pub(crate) fn convert_with_uids(
     if opts.max_images < 0 {
         return Err(Error::detail(
             ErrorKind::InvalidOptions,
-            "negative MaxImages",
+            "negative max_images",
         ));
     }
     let max_images = if opts.max_images == 0 {

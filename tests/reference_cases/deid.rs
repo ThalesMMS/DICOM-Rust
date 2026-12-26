@@ -35,7 +35,7 @@ fn header(e: &Element) -> String {
 }
 fn value(v: &Value) -> String {
     match v {
-        Value::Nil => "nil".to_string(),
+        Value::Nil => "none".to_string(),
         Value::Raw(raw) => format!("raw {}", payload(raw)),
         Value::Fragments {
             offset_table,
@@ -174,7 +174,7 @@ fn remapper(key: &str) -> UidRemapper {
     }
 }
 fn parse_tag(s: &str) -> Result<Tag, String> {
-    let bad = || format!("deid harness: bad tag {}", quote(s));
+    let bad = || format!("case: bad tag {}", quote(s));
     if s.len() != 8 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(bad());
     }
@@ -205,7 +205,7 @@ fn private_policy(spec: &str) -> Result<Option<PrivateTagPolicy>, String> {
         }
         return Ok(Some(deid::allow_private_tags(&list)));
     }
-    Err(format!("deid harness: bad private policy {}", quote(spec)))
+    Err(format!("case: bad private policy {}", quote(spec)))
 }
 fn render_report(r: &Report) -> String {
     format!(
@@ -350,7 +350,7 @@ fn profile_options(spec: &str) -> Result<(BasicProfileOptions, UidRemapper, bool
                         "panic" => panic!("cleaner panic"),
                         "badtag" => Ok(raw(Tag::new(0x0009, 0x0001), vr, b"X ")),
                         "badvr" => Ok(raw(tag, if vr == Vr::LO { Vr::SH } else { Vr::LO }, b"X ")),
-                        "nil" => Ok(Element {
+                        "none" => Ok(Element {
                             header: ElementHeader {
                                 tag,
                                 vr,
@@ -475,7 +475,7 @@ fn profile_options(spec: &str) -> Result<(BasicProfileOptions, UidRemapper, bool
                     max_report_bytes: int(n[6]),
                 };
             }
-            _ => return Err(format!("deid harness: bad profile key {}", quote(key))),
+            _ => return Err(format!("case: bad profile key {}", quote(key))),
         }
     }
     Ok((opts, uids, invalid_option))
@@ -566,7 +566,7 @@ pub fn pseudonyms(
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Anonymize" => {
+        "anonymize" => {
             let out = anonymize(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -578,7 +578,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "AnonymizeFile" => {
+        "anonymize_file" => {
             let out = anonymize_file(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -590,31 +590,31 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "RemapHierarchy" => {
+        "remap_hierarchy" => {
             let out = remap_hierarchy(arg(args, 0)?, arg(args, 1)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "AssessRisk" => {
+        "assess_risk" => {
             let out = assess_risk(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "ResolveAction" => {
+        "resolve_action" => {
             let out = resolve_action(arg(args, 0)?, arg(args, 1)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Profile" => {
+        "profile" => {
             let out = profile(arg(args, 0)?, arg(args, 1)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "ProfileFile" => {
+        "profile_file" => {
             let out = profile_file(arg(args, 0)?, arg(args, 1)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "ProfileTwice" => {
+        "profile_twice" => {
             let out = profile_twice(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Pseudonyms" => {
+        "pseudonyms" => {
             let out = pseudonyms(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?, arg(args, 3)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

@@ -428,7 +428,7 @@ fn format_g32(f: f32) -> String {
 mod tests {
     use super::*;
     #[test]
-    fn formats_float32_like_go() {
+    fn formats_float32() {
         for (f, want) in [
             (1.5f32, "1.5"),
             (-0.0, "-0"),

@@ -46,8 +46,8 @@ impl fmt::Display for AssociationConfigError {
             AssociationConfigError::InvalidLine(n) => write!(f, "{TEXT_INVALID}: line {n}"),
             AssociationConfigError::Limit => f.write_str(TEXT_LIMIT),
             AssociationConfigError::Io(_) => write!(f, "{TEXT_INVALID}: I/O failure"),
-            AssociationConfigError::Context(Kind::Canceled) => f.write_str("context canceled"),
-            AssociationConfigError::Context(_) => f.write_str("context deadline exceeded"),
+            AssociationConfigError::Context(Kind::Canceled) => f.write_str("canceled"),
+            AssociationConfigError::Context(_) => f.write_str("deadline exceeded"),
         }
     }
 }

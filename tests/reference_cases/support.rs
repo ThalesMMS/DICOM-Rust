@@ -59,46 +59,8 @@ fn expand(v: Value) -> Value {
         other => other,
     }
 }
-fn base64(text: &str) -> Option<Vec<u8>> {
-    let value = |c: u8| match c {
-        b'A'..=b'Z' => Some(c - b'A'),
-        b'a'..=b'z' => Some(c - b'a' + 26),
-        b'0'..=b'9' => Some(c - b'0' + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    };
-    let text = text.as_bytes();
-    if !text.len().is_multiple_of(4) {
-        return None;
-    }
-    let mut out = Vec::with_capacity(text.len() / 4 * 3);
-    for chunk in text.chunks(4) {
-        let pad = chunk.iter().rev().take_while(|&&c| c == b'=').count();
-        let mut n = 0u32;
-        for &c in &chunk[..4 - pad] {
-            n = n << 6 | u32::from(value(c)?);
-        }
-        n <<= 6 * pad as u32;
-        let bytes = n.to_be_bytes();
-        out.extend_from_slice(&bytes[1..4 - pad]);
-    }
-    Some(out)
-}
-fn byte_array(items: &[Value]) -> Option<Vec<u8>> {
-    items
-        .iter()
-        .map(|v| v.as_u64().and_then(|n| u8::try_from(n).ok()))
-        .collect()
-}
 fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::String(s), Value::Array(items)) | (Value::Array(items), Value::String(s)) => {
-            match (base64(s), byte_array(items)) {
-                (Some(x), Some(y)) => x == y,
-                _ => false,
-            }
-        }
         (Value::Number(x), Value::Number(y)) => match (x.as_i64(), y.as_i64()) {
             (Some(x), Some(y)) => x == y,
             _ => match (x.as_u64(), y.as_u64()) {

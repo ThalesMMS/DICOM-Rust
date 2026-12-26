@@ -182,8 +182,8 @@ pub struct TemporalError {
     pub kind: TemporalErrorKind,
     text: String,
 }
-const ERR_ADMISSION: &str = "dicom/dynamic: temporal map admission";
-const ERR_DATA: &str = "dicom/dynamic: invalid temporal data";
+const ERR_ADMISSION: &str = "dynamic: temporal map admission";
+const ERR_DATA: &str = "dynamic: invalid temporal data";
 impl TemporalError {
     fn admission(detail: impl fmt::Display) -> TemporalError {
         TemporalError {
@@ -216,9 +216,9 @@ fn ctx_err(ctx: &Ctx) -> Result<(), TemporalError> {
         Some(kind) => Err(TemporalError::bare(
             TemporalErrorKind::Context(kind),
             if kind == CtxKind::Canceled {
-                "context canceled"
+                "canceled"
             } else {
-                "context deadline exceeded"
+                "deadline exceeded"
             },
         )),
     }
@@ -277,7 +277,7 @@ pub fn moving_temporal_mean(
     if options.border == TemporalWindowBorder::RequireFull && (crosses_start || crosses_end) {
         return Err(TemporalError::bare(
             TemporalErrorKind::Window,
-            "dicom/dynamic: incomplete temporal window",
+            "dynamic: incomplete temporal window",
         ));
     }
     let start = if crosses_start { 0 } else { target - left };
@@ -435,7 +435,7 @@ fn compute(
     if voxels == 0 {
         return Err(TemporalError::bare(
             TemporalErrorKind::NoSamples,
-            "dicom/dynamic: no temporal samples",
+            "dynamic: no temporal samples",
         ));
     }
     let deviation = options.statistic == TemporalStatistic::StandardDeviation;

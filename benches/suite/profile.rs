@@ -1,3 +1,7 @@
+#![cfg_attr(
+    not(all(windows, target_arch = "x86_64")),
+    allow(dead_code, unused_imports)
+)]
 use crate::codecs::{self, Img};
 use crate::inputs::Inputs;
 use dicom_rust::codec::jpeg2000::{self, CoreOptions, Registration, encoder as j2k_encoder};

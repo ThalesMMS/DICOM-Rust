@@ -333,7 +333,7 @@ mod tests {
         let err = parse_elscint_protocol(&blob[..blob.len() - 1], Limits::default()).unwrap_err();
         assert_eq!(
             err.to_string(),
-            "group 0: dicom/vendors: invalid private blob: unterminated string at byte 32"
+            "group 0: vendors: invalid private blob: unterminated string at byte 32"
         );
     }
     #[test]

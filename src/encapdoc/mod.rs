@@ -297,7 +297,7 @@ fn build_model(k: DocKind, opts: &ModelOptions) -> Result<File> {
         return Err(Error::wrap(
             Kind::InvalidDocument,
             &format!(
-                "incomplete measurement units {{Value:{} Scheme:{} Meaning:{}}}",
+                "incomplete measurement units {{value: {} scheme: {} meaning: {}}}",
                 units.value, units.scheme, units.meaning
             ),
         ));

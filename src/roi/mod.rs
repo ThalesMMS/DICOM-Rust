@@ -140,9 +140,9 @@ pub struct ImageRect {
     pub min: ImagePoint,
     pub max: ImagePoint,
 }
-pub const ERR_CONTEXT_CANCELED: &str = "context canceled";
+pub const ERR_CONTEXT_CANCELED: &str = "canceled";
 #[doc(hidden)]
-pub const ERR_CONTEXT_DEADLINE_EXCEEDED: &str = "context deadline exceeded";
+pub const ERR_CONTEXT_DEADLINE_EXCEEDED: &str = "deadline exceeded";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
     sentinel: &'static str,

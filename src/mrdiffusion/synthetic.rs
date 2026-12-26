@@ -166,8 +166,8 @@ mod tests {
         let b_values = [0.0, 50.0, 800.0];
         let images = acquired(&b_values);
         let at_800 = synthesize_dwi(&b_values, &images, 800.0).unwrap();
-        for i in 0..VOXELS.len() {
-            assert!((at_800.values[i] - images[2][i]).abs() < 0.05);
+        for (i, &expected) in images[2][..VOXELS.len()].iter().enumerate() {
+            assert!((at_800.values[i] - expected).abs() < 0.05);
         }
         let at_0 = synthesize_dwi(&[50.0, 800.0], &acquired(&[50.0, 800.0]), 0.0).unwrap();
         for (i, &(s0, _)) in VOXELS.iter().enumerate() {

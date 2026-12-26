@@ -23,7 +23,7 @@ fn now_date_time() -> (String, String) {
 }
 pub fn write(doc: Option<&Document>) -> Result<File, Error> {
     let Some(doc) = doc else {
-        return Err(super::invalid("document is nil"));
+        return Err(super::invalid("document is missing"));
     };
     let surfaces = doc.resolved()?;
     let identification = doc

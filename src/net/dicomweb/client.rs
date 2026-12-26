@@ -101,8 +101,8 @@ pub enum TokenError {
 impl std::fmt::Display for TokenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            TokenError::Canceled => "context canceled",
-            TokenError::DeadlineExceeded => "context deadline exceeded",
+            TokenError::Canceled => "canceled",
+            TokenError::DeadlineExceeded => "deadline exceeded",
             TokenError::SignInRequired => ERR_BEARER_SIGN_IN_REQUIRED,
             TokenError::Unavailable => ERR_BEARER_TOKEN_UNAVAILABLE,
         })
@@ -321,6 +321,33 @@ pub fn retry_after_at(value: &str, now: std::time::SystemTime) -> Option<i64> {
         .signed_duration_since(chrono::DateTime::<chrono::Utc>::from(now));
     Some(delay.num_nanoseconds().unwrap_or(i64::MAX).max(0))
 }
+pub fn valid_api_key_header(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+        && !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "host"
+                | "content-length"
+                | "content-type"
+                | "accept"
+                | "cookie"
+                | "set-cookie"
+                | "transfer-encoding"
+                | "connection"
+                | "te"
+                | "trailer"
+                | "upgrade"
+                | "proxy-authorization"
+                | "keep-alive"
+                | "proxy-connection"
+                | "expect"
+                | "range"
+                | "accept-encoding"
+        )
+}
 #[derive(Clone, Default)]
 pub struct Options {
     pub timeout: Nanos,
@@ -332,6 +359,7 @@ pub struct Options {
     pub max_metadata_parts: i64,
     pub basic_username: String,
     pub basic_password: String,
+    pub api_key: Option<(String, String)>,
     pub bearer_token: String,
     pub bearer_token_source: Option<Arc<dyn BearerTokenSource>>,
     pub retry: Option<RetryPolicy>,
@@ -519,6 +547,59 @@ pub struct PartStream<'r> {
     pub transfer_syntax_uid: String,
     pub content_location: String,
     pub reader: &'r mut dyn ByteRead,
+}
+pub type IdentifiedObjectReader = dyn Fn(&Response, &mut dyn ByteRead, [usize; 4], super::PartHandler<'_>) -> Result<(), ClientError>
+    + Send
+    + Sync;
+pub struct IdentifiedObjects(pub Arc<IdentifiedObjectReader>);
+#[derive(Clone)]
+pub struct AttemptObserver {
+    pub record: Arc<dyn Fn(AttemptStatus) + Send + Sync>,
+    pub may_retry: Arc<dyn Fn() -> bool + Send + Sync>,
+}
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
+pub struct AttemptStatus {
+    pub status: i64,
+    pub delay: Option<u64>,
+    pub length: Option<u64>,
+    pub dicom_status: Option<u16>,
+    pub warning: Option<String>,
+}
+impl AttemptObserver {
+    pub(super) fn allows(ctx: &Ctx) -> bool {
+        ctx.value::<Self>().is_none_or(|watch| (watch.may_retry)())
+    }
+}
+fn observe_response(ctx: &Ctx, response: Option<&HttpResponse>) {
+    if let Some(observer) = ctx.value::<AttemptObserver>() {
+        let status = response.map_or(0, |r| r.status_code);
+        let delay = response.and_then(|r| {
+            let raw = r.header.get("Retry-After").trim();
+            (!raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| raw.parse::<u64>().unwrap_or(u64::MAX))
+        });
+        let mut detail = AttemptStatus {
+            status,
+            delay,
+            ..Default::default()
+        };
+        if let Some(response) = response {
+            detail.length = response.header.get("Content-Length").trim().parse().ok();
+            let raw = response.header.get("X-DICOMweb-Error-Code").trim();
+            let code = raw
+                .strip_prefix("0x")
+                .or_else(|| raw.strip_prefix("0X"))
+                .unwrap_or(raw);
+            if code.len() == 4 {
+                detail.dicom_status = u16::from_str_radix(code, 16).ok();
+            }
+            let warning = response.header.get("Warning").trim();
+            if !warning.is_empty() {
+                detail.warning = Some(interactive::warning_summary(warning));
+            }
+        }
+        (observer.record)(detail);
+    }
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MetadataResult {
@@ -865,7 +946,7 @@ impl ByteRead for StowBody<'_> {
             let step = if let Some(payload) = self.payload.as_mut() {
                 Some(payload.read(buf))
             } else if let Some(pos) = self.data_pos.as_mut() {
-                Some(SliceReaderAt(&self.instances[self.index].data, pos).read(buf))
+                Some(SliceCursor(&self.instances[self.index].data, pos).read(buf))
             } else {
                 None
             };
@@ -927,8 +1008,8 @@ impl ByteRead for StowBody<'_> {
         }
     }
 }
-struct SliceReaderAt<'a>(&'a [u8], &'a mut usize);
-impl SliceReaderAt<'_> {
+struct SliceCursor<'a>(&'a [u8], &'a mut usize);
+impl SliceCursor<'_> {
     fn read(&mut self, buf: &mut [u8]) -> (usize, Option<ReadErr>) {
         if *self.1 >= self.0.len() {
             return (0, Some(ReadErr::Eof));
@@ -975,7 +1056,7 @@ impl Client {
             && !trim_space(&self.options.basic_username).is_empty()
     }
     fn redirect_check_bound(&self) -> Result<bool, String> {
-        let basic = self.uses_basic_auth();
+        let basic = self.uses_basic_auth() || self.options.api_key.is_some();
         Ok(match self.options.redirect_policy {
             RedirectPolicy::Default => basic,
             RedirectPolicy::Authenticated => {
@@ -1002,6 +1083,23 @@ impl Client {
             })
         };
         let basic = self.uses_basic_auth();
+        if self.options.api_key.is_some() {
+            if self.options.redirect_policy == RedirectPolicy::Invalid
+                || !target.scheme.eq_ignore_ascii_case("https")
+                || target.user.is_some()
+                || self
+                    .options
+                    .https
+                    .as_ref()
+                    .is_some_and(|h| h.insecure_skip_verify)
+            {
+                return Err(invalid(
+                    "API key requires verified HTTPS".into(),
+                    CauseClass::Other,
+                ));
+            }
+            return Ok(RedirectCheck::SameOrigin);
+        }
         let origin_bound = match self.options.redirect_policy {
             RedirectPolicy::Default => basic,
             RedirectPolicy::Authenticated => {
@@ -1052,13 +1150,35 @@ impl Client {
         if !content_type.is_empty() {
             headers.push(("Content-Type".to_string(), content_type.to_string()));
         }
+        if let Some((name, value)) = &self.options.api_key {
+            if !valid_api_key_header(name)
+                || value.is_empty()
+                || !value.bytes().all(|b| b.is_ascii_graphic())
+                || !url.scheme.eq_ignore_ascii_case("https")
+                || url.user.is_some()
+                || self
+                    .options
+                    .https
+                    .as_ref()
+                    .is_some_and(|h| h.insecure_skip_verify)
+                || !super::urlrules::parse(&self.endpoint.base_url)
+                    .is_ok_and(|base| super::http::same_origin(&base, url))
+                || self.options.bearer_token_source.is_some()
+                || !self.options.bearer_token.is_empty()
+                || !self.options.basic_username.is_empty()
+            {
+                return Err(request_failure(
+                    "invalid API key configuration or destination",
+                ));
+            }
+            headers.push((name.clone(), value.clone()));
+            return Ok((headers, None));
+        }
         if let Some(source) = &self.options.bearer_token_source {
             let token_error = |e: TokenError| {
                 let (text, class) = match e {
-                    TokenError::Canceled => ("context canceled", CauseClass::Canceled),
-                    TokenError::DeadlineExceeded => {
-                        ("context deadline exceeded", CauseClass::Timeout)
-                    }
+                    TokenError::Canceled => ("canceled", CauseClass::Canceled),
+                    TokenError::DeadlineExceeded => ("deadline exceeded", CauseClass::Timeout),
                     TokenError::SignInRequired => {
                         (ERR_BEARER_SIGN_IN_REQUIRED, CauseClass::SignInRequired)
                     }
@@ -1137,14 +1257,15 @@ impl Client {
             https: self.options.https.as_ref(),
             identity: self.options.https_identity.as_ref(),
         };
-        let mut response = http::send(request, check, &request_ctx)
-            .map_err(|e| transport_error(method, &raw_url, &e, basic))?;
+        let attempt = http::send(request, check, &request_ctx);
+        observe_response(ctx, attempt.as_ref().ok());
+        let mut response = attempt.map_err(|e| transport_error(method, &raw_url, &e, basic))?;
         if response.status_code == 401
             && let (Some(token), Some(source)) = (&token, &self.options.bearer_token_source)
             && source.can_invalidate()
         {
             source.invalidate(token);
-            if !has_body {
+            if !has_body && AttemptObserver::allows(ctx) {
                 drop(response);
                 let (mut headers, _) =
                     self.request_headers(&request_ctx, url, content_type, accept)?;
@@ -1157,8 +1278,9 @@ impl Client {
                     https: self.options.https.as_ref(),
                     identity: self.options.https_identity.as_ref(),
                 };
-                response = http::send(retry, check, &request_ctx)
-                    .map_err(|e| transport_error(method, &raw_url, &e, basic))?;
+                let attempt = http::send(retry, check, &request_ctx);
+                observe_response(ctx, attempt.as_ref().ok());
+                response = attempt.map_err(|e| transport_error(method, &raw_url, &e, basic))?;
             }
         }
         Ok(response)
@@ -1250,7 +1372,15 @@ impl Client {
         loop {
             let mut response = self.do_http(ctx, "GET", url, None, "", &accepts[i])?;
             let last = i + 1 == accepts.len();
-            if !accept_refused(response.status_code) || (last && response.status_code != 406) {
+            let wildcard = accepts[i]
+                .split(',')
+                .next()
+                .is_some_and(|first| first.contains("transfer-syntax=*"));
+            if !AttemptObserver::allows(ctx)
+                || !accept_refused(response.status_code)
+                || (response.status_code == 500 && wildcard)
+                || (last && response.status_code != 406)
+            {
                 return Ok(response);
             }
             response.body = Body::empty();
@@ -1372,7 +1502,7 @@ impl Client {
     }
     pub(super) fn validate_metadata_response_options(&self) -> Result<(), ClientError> {
         if self.options.max_metadata_parts < 0 {
-            return Err(request_failure("MaxMetadataParts must not be negative"));
+            return Err(request_failure("max_metadata_parts must not be negative"));
         }
         self.limits().map(|_| ())
     }
@@ -1541,7 +1671,7 @@ impl Client {
         limits: &ParseLimits,
     ) -> Result<Option<Vec<Dataset>>, Cause> {
         if self.options.max_metadata_parts < 0 {
-            return Err(Cause::text("MaxMetadataParts must not be negative"));
+            return Err(Cause::text("max_metadata_parts must not be negative"));
         }
         let maximum_parts = self.metadata_dataset_limit(limits);
         let maximum_bytes = limits.max_part_bytes;
@@ -1860,7 +1990,37 @@ impl Client {
         }
         let mut policy = DICOM_OBJECT_POLICY;
         policy.require_multipart = require_multipart;
-        self.stream_object_parts(&resp, &mut http.body, &policy, handle)
+        if resp.header.get("Server").starts_with("DicomWebServices ")
+            && resp.header.values("Server").len() == 1
+            && let Some(reader) = ctx.value::<IdentifiedObjects>()
+        {
+            let limits = self.limits()?;
+            let content = response::response_content_type(resp.header.values("Content-Type"))
+                .map_err(|e| decode_kind(&resp, e))?;
+            let outer = response::validate_outer_response_media_type(&content, &policy, &limits)
+                .map_err(|e| decode_kind(&resp, e))?;
+            if outer.media_type == "multipart/related" {
+                let sizes = [
+                    limits.max_parts,
+                    limits.max_header_bytes,
+                    limits.max_part_bytes,
+                    self.max_body_bytes(),
+                ]
+                .map(|n| usize::try_from(n).unwrap_or(usize::MAX));
+                (reader.0)(&resp, &mut http.body, sizes, handle)?;
+                return if resp.status_code == 206 {
+                    Err(status_error(&resp))
+                } else {
+                    Ok(())
+                };
+            }
+        }
+        self.stream_object_parts(&resp, &mut http.body, &policy, handle)?;
+        if resp.status_code == 206 {
+            Err(status_error(&resp))
+        } else {
+            Ok(())
+        }
     }
     pub fn retrieve_frames(
         &self,
@@ -1918,7 +2078,7 @@ impl Client {
             return Err(decode_error(
                 &resp,
                 Cause::text(format!(
-                    "RetrieveFrames returned {count} parts for {} frames",
+                    "the server returned {count} parts for {} frames",
                     frames.len()
                 )),
             ));

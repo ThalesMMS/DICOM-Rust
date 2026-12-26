@@ -65,7 +65,7 @@ pub fn reformat(value: String, mode: String) -> Result<Value, String> {
         "with" => info.with_trailing_nulls(),
         "without" => info.without_trailing_nulls(),
         "withoutEmpty" => info.without_empty_groups(),
-        _ => return Err(format!("harness: unknown mode {}", quote(&mode))),
+        _ => return Err(format!("case: unknown mode {}", quote(&mode))),
     };
     info_json(&info)
 }
@@ -113,23 +113,23 @@ pub fn info_level_name(level_: i64) -> Result<String, String> {
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Parse" => {
+        "parse" => {
             let out = parse(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "ParseErrorKinds" => {
+        "parse_error_kinds" => {
             let out = parse_error_kinds(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Display" => {
+        "display" => {
             let out = display(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Reformat" => {
+        "reformat" => {
             let out = reformat(arg(args, 0)?, arg(args, 1)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "FormatDCM" => {
+        "format_dcm" => {
             let out = format_dcm(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -139,7 +139,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "GroupDCM" => {
+        "group_dcm" => {
             let out = group_dcm(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -150,11 +150,11 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "GroupLevelName" => {
+        "group_level_name" => {
             let out = group_level_name(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "InfoLevelName" => {
+        "info_level_name" => {
             let out = info_level_name(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

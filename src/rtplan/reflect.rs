@@ -1,5 +1,5 @@
 use super::{Error, ErrorKind, Limits, path_error};
-use crate::numtext::{format_float, parse_float_value};
+use crate::numtext::parse_float_value;
 use crate::object::Tag;
 use crate::object::element_setters::format_ds;
 use std::fmt::Write as _;
@@ -139,19 +139,19 @@ impl Reflect for Bytes {
     }
 }
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct NilFloats(pub Option<Vec<f64>>);
-impl NilFloats {
-    pub fn is_nil(&self) -> bool {
+pub struct OptionalFloats(pub Option<Vec<f64>>);
+impl OptionalFloats {
+    pub fn is_missing(&self) -> bool {
         self.0.is_none()
     }
 }
-impl std::ops::Deref for NilFloats {
+impl std::ops::Deref for OptionalFloats {
     type Target = [f64];
     fn deref(&self) -> &[f64] {
         self.0.as_deref().unwrap_or(&[])
     }
 }
-impl Reflect for NilFloats {
+impl Reflect for OptionalFloats {
     fn node(&self) -> Node<'_> {
         Node::Slice(
             "float64",
@@ -416,67 +416,4 @@ pub(crate) fn format_float32(x: f32) -> String {
         out.push_str(&digits[dp as usize..]);
     }
     out
-}
-pub fn dump(v: &dyn Reflect) -> String {
-    let mut out = String::new();
-    match v.node() {
-        Node::Struct(_, fields) => {
-            for (name, value) in fields {
-                out.push_str(name);
-                out.push_str(": ");
-                dump_value(&mut out, value);
-                out.push('\n');
-            }
-        }
-        _ => {
-            dump_value(&mut out, v);
-            out.push('\n');
-        }
-    }
-    out
-}
-fn dump_value(out: &mut String, v: &dyn Reflect) {
-    match v.node() {
-        Node::Nil => out.push_str("nil"),
-        Node::Ptr(inner) => {
-            out.push('&');
-            dump_value(out, inner);
-        }
-        Node::Struct(_, fields) => {
-            out.push('{');
-            for (i, (name, value)) in fields.iter().enumerate() {
-                if i > 0 {
-                    out.push(' ');
-                }
-                out.push_str(name);
-                out.push(':');
-                dump_value(out, *value);
-            }
-            out.push('}');
-        }
-        Node::Slice(_, _, items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(' ');
-                }
-                dump_value(out, *item);
-            }
-            out.push(']');
-        }
-        Node::Bytes(b) => {
-            let _ = write!(out, "bytes({}:", b.len());
-            for byte in b.iter().take(64) {
-                let _ = write!(out, "{byte:02x}");
-            }
-            out.push(')');
-        }
-        Node::Str(s) => out.push_str(&crate::textfmt::quote(s)),
-        Node::F64(x) => out.push_str(&format_float(x, 'g', -1)),
-        Node::F32(x) => out.push_str(&format_float32(x)),
-        Node::Int(n) => {
-            let _ = write!(out, "{n}");
-        }
-        Node::Bool(b) => out.push_str(if b { "true" } else { "false" }),
-    }
 }

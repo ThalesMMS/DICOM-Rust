@@ -559,8 +559,11 @@ fn paged_search(
     Ok(result)
 }
 fn skipped_device_name(entry: &Entry) -> String {
-    single(entry, "dicomDeviceName", true)
-        .unwrap_or_else(|_| crate::textfmt::runes(&entry.dn).into_iter().collect())
+    single(entry, "dicomDeviceName", true).unwrap_or_else(|_| {
+        crate::textfmt::decode_chars(&entry.dn)
+            .into_iter()
+            .collect()
+    })
 }
 fn read_devices(
     session: &mut Session,

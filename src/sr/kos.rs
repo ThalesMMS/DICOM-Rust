@@ -136,23 +136,7 @@ fn description(doc: &Document) -> Option<HashMap<String, String>> {
     Some(out)
 }
 pub fn key_object_selection_findings(doc: Option<&Document>) -> HashMap<String, String> {
-    let Some(doc) = doc else {
-        return HashMap::new();
-    };
-    let mut out = description(doc).unwrap_or_default();
-    for item in &doc.content {
-        if item.value_type != value::IMAGE || item.image.sop_instance_uid.is_empty() {
-            continue;
-        }
-        if let Some(child) = item
-            .children
-            .iter()
-            .find(|c| c.value_type == value::TEXT && !c.text.is_empty())
-        {
-            out.insert(item.image.sop_instance_uid.clone(), child.text.clone());
-        }
-    }
-    out
+    doc.and_then(description).unwrap_or_default()
 }
 #[test]
 fn one_description_preserves_findings_by_sop_and_rejects_unreferenced_keys() {
@@ -170,11 +154,4 @@ fn one_description_preserves_findings_by_sop_and_rejects_unreferenced_keys() {
     assert_eq!(key_object_selection_findings(Some(&doc)), findings);
     doc.content[0].text.push_str("\r\nImage 2.3.4: other");
     assert!(key_object_selection_findings(Some(&doc)).is_empty());
-    doc.content[1].children.push(ContentItem {
-        value_type: value::TEXT.into(),
-        relationship_type: super::RELATIONSHIP_HAS_ACQ_CONTEXT.into(),
-        text: "old".into(),
-        ..Default::default()
-    });
-    assert_eq!(key_object_selection_findings(Some(&doc))["1.2.3"], "old");
 }

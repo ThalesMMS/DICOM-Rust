@@ -29,6 +29,9 @@ pub const DEFAULT_SEARCH_PAGE_SIZE: i64 = 100;
 pub const DEFAULT_MAX_SEARCH_PAGES: i64 = 1000;
 pub const ERR_SEARCH_PAGE_LIMIT: &str = "dicomweb: QIDO-RS search exceeded the page limit";
 pub const ERR_SEARCH_PAGINATION: &str = "dicomweb: QIDO-RS pagination did not advance";
+pub const ERR_SEARCH_MISSING_UID: &str = "dicomweb: incomplete QIDO-RS result, missing identifier";
+pub const ERR_SEARCH_OVERLAP: &str = "dicomweb: incomplete QIDO-RS result, overlapping identifiers";
+pub const ERR_SEARCH_RESULTS: &str = "dicomweb: incomplete QIDO-RS result, over 10000 records";
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SearchPagerOptions {
     pub page_size: i64,
@@ -59,7 +62,6 @@ pub struct SearchPager {
     opts: SearchPagerOptions,
     identity_tag: &'static str,
     seen: HashSet<String>,
-    previous: Option<Vec<Dataset>>,
     offset: i64,
     pages: i64,
     results: i64,
@@ -79,11 +81,6 @@ pub(crate) fn search_warns_more_results(warnings: &[String]) -> bool {
         text.contains("additional result") || text.contains("exceed") || text.contains("truncat")
     })
 }
-fn sorted_dataset(dataset: &Dataset) -> Dataset {
-    let mut sorted = dataset.clone();
-    sorted.sort_by(|a, b| a.0.cmp(&b.0));
-    sorted
-}
 impl SearchPager {
     fn new(
         client: &Client,
@@ -99,7 +96,6 @@ impl SearchPager {
             opts,
             identity_tag,
             seen: HashSet::new(),
-            previous: None,
             offset: 0,
             pages: 0,
             results: 0,
@@ -179,15 +175,18 @@ impl SearchPager {
             }
             return Ok(None);
         }
+        if self.results.saturating_add(count) > 10_000 {
+            self.done = true;
+            return Err(ClientError::Other(ERR_SEARCH_RESULTS.into()));
+        }
         if count > limit || self.offset > i64::MAX - count {
             self.done = true;
             return Err(ClientError::SearchPagination);
         }
         let offset = self.offset;
-        let Some(fresh) = self.new_results(datasets) else {
-            self.done = true;
-            return Err(ClientError::SearchPagination);
-        };
+        let fresh = self
+            .new_results(datasets)
+            .inspect_err(|_| self.done = true)?;
         self.offset += count;
         self.results += fresh.len() as i64;
         if (self.opts.max_results > 0 && self.results >= self.opts.max_results)
@@ -212,31 +211,21 @@ impl SearchPager {
             _ => None,
         }
     }
-    fn new_results(&mut self, datasets: Vec<Dataset>) -> Option<Vec<Dataset>> {
-        let has_unidentified = datasets.iter().any(|d| self.result_uid(d).is_none());
-        if has_unidentified {
-            let fingerprint: Vec<Dataset> = datasets.iter().map(sorted_dataset).collect();
-            if self.previous.as_ref() == Some(&fingerprint) {
-                return None;
-            }
-            self.previous = Some(fingerprint);
-        } else {
-            self.previous = None;
+    fn new_results(&mut self, datasets: Vec<Dataset>) -> Result<Vec<Dataset>, ClientError> {
+        let before = self.seen.len();
+        for dataset in &datasets {
+            let uid = self
+                .result_uid(dataset)
+                .ok_or_else(|| ClientError::Other(ERR_SEARCH_MISSING_UID.into()))?;
+            self.seen.insert(uid.to_owned());
         }
-        let mut results = Vec::with_capacity(datasets.len());
-        for dataset in datasets {
-            if let Some(uid) = self.result_uid(&dataset) {
-                if self.seen.contains(uid) {
-                    continue;
-                }
-                self.seen.insert(uid.to_string());
-            }
-            results.push(dataset);
+        if before == self.seen.len() {
+            return Err(ClientError::SearchPagination);
         }
-        if results.is_empty() {
-            return None;
+        if self.seen.len() - before != datasets.len() {
+            return Err(ClientError::Other(ERR_SEARCH_OVERLAP.into()));
         }
-        Some(results)
+        Ok(datasets)
     }
     pub fn all(&mut self, ctx: &Ctx) -> (Vec<Dataset>, Option<ClientError>) {
         let mut all = Vec::new();
@@ -359,7 +348,7 @@ const WADO_URI_POLICY: MediaPolicy = MediaPolicy {
     single: &["application/dicom"],
     parts: &[],
 };
-static LEGACY_ORIGINAL: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+static PLAIN_ORIGINAL: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 pub fn normalize_wado_uri_path(value: &str) -> Result<String, crate::MessageError> {
     if value.contains(['\\', '?', '#', ':', '%']) || value.chars().any(char::is_control) {
         return Err("WADO-URI path must be a relative HTTP service path".into());
@@ -426,7 +415,7 @@ impl Client {
         ctx: &Ctx,
         instance: &InstanceRef,
         syntax: &str,
-        legacy_for_batch: bool,
+        plain_for_batch: bool,
         fallback_status: &mut dyn FnMut(i64),
         handle: Option<PartHandler>,
     ) -> Result<(), ClientError> {
@@ -438,17 +427,20 @@ impl Client {
         let mut url = self.endpoint.wado_uri_instance_url(instance)?;
         let original = syntax == "*";
         let mut fallback = None;
+        let mut alternate = None;
         if original {
             let service = format!("{}://{}{}", url.scheme, url.host, url.escaped_path());
-            let legacy = LEGACY_ORIGINAL
+            let asks_plain = PLAIN_ORIGINAL
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .contains(&service);
-            if !legacy && !legacy_for_batch {
+            if !asks_plain && !plain_for_batch {
                 let mut plain = url.clone();
                 plain.raw_query.push_str("&useOrig=true");
                 fallback = Some((service, plain));
                 url.raw_query.push_str("&transferSyntax=*");
+            } else {
+                alternate = Some(service);
             }
             url.raw_query.push_str("&useOrig=true");
         } else if !syntax.is_empty() {
@@ -469,7 +461,8 @@ impl Client {
         let mut http = get(&url)?;
         let mut resp = response_from_http(&url.string(), &http);
         let mut learned = None;
-        if matches!(resp.status_code, 400 | 404)
+        if matches!(resp.status_code, 400 | 404 | 406)
+            && super::client::AttemptObserver::allows(ctx)
             && let Some((service, plain)) = fallback
         {
             fallback_status(resp.status_code);
@@ -477,6 +470,14 @@ impl Client {
             http = get(&plain)?;
             resp = response_from_http(&plain.string(), &http);
             learned = Some(service);
+        }
+        if matches!(resp.status_code, 400 | 404 | 406)
+            && let Some(service) = alternate.as_ref().or(learned.as_ref())
+        {
+            PLAIN_ORIGINAL
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|s| s != service);
         }
         if resp.status_code != 200 {
             return Err(status_error(&resp));
@@ -492,12 +493,12 @@ impl Client {
             handle(part)
         })?;
         if let Some(service) = learned {
-            let mut legacy = LEGACY_ORIGINAL.lock().unwrap_or_else(|e| e.into_inner());
-            if !legacy.contains(&service) {
-                if legacy.len() >= 128 {
-                    legacy.pop_front();
+            let mut services = PLAIN_ORIGINAL.lock().unwrap_or_else(|e| e.into_inner());
+            if !services.contains(&service) {
+                if services.len() >= 128 {
+                    services.pop_front();
                 }
-                legacy.push_back(service);
+                services.push_back(service);
             }
         }
         Ok(())

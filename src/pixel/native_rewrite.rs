@@ -77,8 +77,8 @@ impl fmt::Display for RewriteError {
             RewriteError::Unsupported(detail) => write!(f, "{ERR_NATIVE_REWRITE}: {detail}"),
             RewriteError::Pixel(e) => e.fmt(f),
             RewriteError::Other(text) => f.write_str(text),
-            RewriteError::Context(CtxKind::Canceled) => f.write_str("context canceled"),
-            RewriteError::Context(_) => f.write_str("context deadline exceeded"),
+            RewriteError::Context(CtxKind::Canceled) => f.write_str("canceled"),
+            RewriteError::Context(_) => f.write_str("deadline exceeded"),
         }
     }
 }

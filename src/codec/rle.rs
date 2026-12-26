@@ -1177,7 +1177,7 @@ mod tests {
         assert_eq!(region.data[0], dst);
     }
     #[test]
-    fn malformed_headers_keep_go_texts() {
+    fn malformed_headers_have_their_texts() {
         let mut fragment = vec![0u8; 64];
         fragment[0] = 16;
         let err = decode(&[&fragment], &[], &mono8(2, 2), Recovery::default()).unwrap_err();

@@ -427,7 +427,7 @@ fn validate_lut(name: &str, lut: &Lut, min_first_mapped: i64) -> Result<(), Erro
         &[count, lut.first_mapped, lut.bits_per_entry],
         lut.entries.clone(),
     )
-    .map_err(|e| Error::other(format!("dicom/gsps: {name}: {e}")))?;
+    .map_err(|e| Error::other(format!("gsps: {name}: {e}")))?;
     Ok(())
 }
 pub(crate) fn modality_lut_elements(m: Option<&ModalityLut>) -> Vec<Element> {
@@ -467,7 +467,7 @@ pub(crate) fn read_modality_lut(obj: &Object) -> Result<Option<ModalityLut>, Err
     }
     let (transform, err) = modality_lut_from_object(obj, LutOptions::default());
     if let Some(err) = err {
-        return Err(Error::other(format!("dicom/gsps: Modality LUT: {err}")));
+        return Err(Error::other(format!("gsps: Modality LUT: {err}")));
     }
     let mut out = ModalityLut {
         slope: transform.slope,
@@ -512,7 +512,7 @@ pub(crate) fn read_presentation_lut(obj: &Object) -> Result<(Option<Lut>, String
         return Ok((None, String::new()));
     };
     let lut = lut_from_item(Some(first), false, LutOptions::default())
-        .map_err(|e| Error::other(format!("dicom/gsps: Presentation LUT: {e}")))?;
+        .map_err(|e| Error::other(format!("gsps: Presentation LUT: {e}")))?;
     Ok((Some(lut), dio::clean_string(first, TAG_LUT_EXPLANATION)))
 }
 pub(crate) fn lut_item_elements(lut: &Lut, explanation: &str) -> Vec<Element> {

@@ -107,7 +107,7 @@ impl State<'_> {
             } else if elem.vr() == Vr::SQ {
                 return Err(options_error());
             } else if !discard && !remove && matches!(elem.value, Value::Nil) {
-                self.check_nil(&elem, nested, ancestors)?;
+                self.check_missing(&elem, nested, ancestors)?;
             }
             if remove {
                 changed = true;
@@ -117,7 +117,7 @@ impl State<'_> {
         }
         Ok(changed.then_some(out))
     }
-    fn check_nil(
+    fn check_missing(
         &self,
         elem: &Element,
         nested: bool,

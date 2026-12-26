@@ -152,7 +152,7 @@ pub(crate) fn read_ion(r: &mut Reader, obj: &Object, p: &mut Plan) {
             let dp = item(&path, ft(0x300a03a4), j);
             let typ = r.code(d, tagRTBeamLimitingDeviceType);
             let pairs = r.required_int(d, tagNumberOfLeafJawPairs, &dp, "Number of Leaf/Jaw Pairs");
-            let leaf_boundaries = NilFloats(r.numbers(d, tagLeafPositionBoundaries, &dp));
+            let leaf_boundaries = OptionalFloats(r.numbers(d, tagLeafPositionBoundaries, &dp));
             let source_distance = r.float_opt(d, ft(0x300a00bb), &dp);
             b.devices.push(BeamLimitingDevice {
                 typ,

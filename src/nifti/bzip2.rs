@@ -4,7 +4,7 @@ const BLOCK_MAGIC: u64 = 0x3141_5926_5359;
 const FINAL_MAGIC: u64 = 0x1772_4538_5090;
 const INVALID_NODE: u16 = 0xffff;
 fn structural(text: &str) -> Terminal {
-    Terminal::Other(format!("bzip2 data invalid: {text}"))
+    Terminal::Other(format!("malformed bzip2 data: {text}"))
 }
 struct BitReader {
     data: Vec<u8>,
@@ -120,7 +120,7 @@ impl HuffmanTree {
                 return Err(structural("empty Huffman tree"));
             }
             if level == 31 {
-                return Err(structural("equal symbols in Huffman tree"));
+                return Err(structural("two equal symbols in a Huffman tree"));
             }
             if left.is_empty() {
                 return self.build(right, level + 1);
@@ -225,12 +225,12 @@ impl Reader {
         if need_magic {
             let magic = self.br.read_bits(16);
             if magic as u64 != FILE_MAGIC {
-                return Err(structural("bad magic value"));
+                return Err(structural("wrong signature"));
             }
         }
         let t = self.br.read_bits(8);
         if t != b'h' as i64 {
-            return Err(structural("non-Huffman entropy encoding"));
+            return Err(structural("unknown entropy coding"));
         }
         let level = self.br.read_bits(8);
         if !(b'1' as i64..=b'9' as i64).contains(&level) {
@@ -334,13 +334,13 @@ impl Reader {
                         return (0, self.br.err.clone());
                     };
                     if b != b'B' || z != b'Z' {
-                        return (0, Some(structural("bad magic value in continuation file")));
+                        return (0, Some(structural("wrong signature of a following stream")));
                     }
                     if let Err(err) = self.setup(false) {
                         return (0, Some(err));
                     }
                 }
-                _ => return (0, Some(structural("bad magic value found"))),
+                _ => return (0, Some(structural("wrong block signature"))),
             }
         }
     }
@@ -349,7 +349,7 @@ impl Reader {
         self.block_crc = 0;
         self.file_crc = self.file_crc.rotate_left(1) ^ self.want_block_crc;
         if self.br.read_bits(1) != 0 {
-            return Err(structural("deprecated randomized files"));
+            return Err(structural("randomized blocks are not supported"));
         }
         let orig_ptr = self.br.read_bits(24) as usize;
         let symbol_range_used_bitmap = self.br.read_bits(16);
@@ -367,7 +367,7 @@ impl Reader {
             }
         }
         if num_symbols == 0 {
-            return Err(structural("no symbols in input"));
+            return Err(structural("a block without symbols"));
         }
         let num_huffman_trees = self.br.read_bits(3) as usize;
         if !(2..=6).contains(&num_huffman_trees) {
@@ -415,7 +415,7 @@ impl Reader {
         }
         let mut selector_index = 1usize;
         if tree_indexes.is_empty() {
-            return Err(structural("no tree selectors given"));
+            return Err(structural("a block without tree selectors"));
         }
         if tree_indexes[0] as usize >= huffman_trees.len() {
             return Err(structural("tree selector out of range"));
@@ -429,9 +429,7 @@ impl Reader {
         loop {
             if decoded == 50 {
                 if selector_index >= num_selectors {
-                    return Err(structural(
-                        "insufficient selector indices for number of symbols",
-                    ));
+                    return Err(structural("fewer tree selectors than the symbols need"));
                 }
                 if tree_indexes[selector_index] as usize >= huffman_trees.len() {
                     return Err(structural("tree selector out of range"));
@@ -455,7 +453,7 @@ impl Reader {
             }
             if repeat > 0 {
                 if repeat > self.block_size - buf_index {
-                    return Err(structural("repeats past end of block"));
+                    return Err(structural("a repeat runs past the end of the block"));
                 }
                 let b = mtf[0];
                 for _ in 0..repeat {
@@ -470,14 +468,14 @@ impl Reader {
             }
             let b = mtf_decode(&mut mtf, v - 1);
             if buf_index >= self.block_size {
-                return Err(structural("data exceeds block size"));
+                return Err(structural("more data than the block size"));
             }
             self.tt[buf_index] = b as u32;
             self.c[b as usize] += 1;
             buf_index += 1;
         }
         if orig_ptr >= buf_index {
-            return Err(structural("origPtr out of bounds"));
+            return Err(structural("the origin pointer is outside the block"));
         }
         self.pre_rle_len = buf_index;
         self.pre_rle_used = 0;

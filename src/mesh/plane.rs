@@ -279,7 +279,7 @@ impl<'a> PlaneRun<'a> {
     pub fn new(m: Option<&'a Mesh>, mut p: Plane, o: &PlaneOptions) -> Result<Self, MeshError> {
         let o = plane_options(o.clone())?;
         let Some(m) = m.filter(|_| vec_finite(p.origin) && vec_finite(p.normal)) else {
-            return Err(plane_error("nil mesh/nonfinite plane"));
+            return Err(plane_error("missing mesh/nonfinite plane"));
         };
         let length = fmath::hypot(fmath::hypot(p.normal[0], p.normal[1]), p.normal[2]);
         if length.is_nan() || length <= 0.0 || !length.is_finite() {
@@ -449,8 +449,8 @@ impl<'a> PlaneRun<'a> {
         }
         let mut p = self.m.point(a);
         if self.side[a as usize] == 0 {
-            for k in 0..3 {
-                p[k] -= self.dist[a as usize] * self.plane.normal[k];
+            for (coord, normal) in p.iter_mut().zip(self.plane.normal) {
+                *coord -= self.dist[a as usize] * normal;
             }
         }
         let id = self.vertex(PlaneVertex { p, a, b: a, w: 0.0 })?;
@@ -1202,10 +1202,10 @@ pub fn clip_closed_by_plane(
                     ids.push(id);
                     let pv = r.vertices[id as usize];
                     let mut q = [0f32; 3];
-                    for k in 0..3 {
-                        q[k] = pv.p[k] as f32;
-                        if !q[k].is_finite() {
-                            return Err(plane_error("float32 output overflow"));
+                    for (coord, value) in q.iter_mut().zip(pv.p) {
+                        *coord = value as f32;
+                        if !coord.is_finite() {
+                            return Err(plane_error("output outside the 32-bit float range"));
                         }
                     }
                     out.vertices.push(q);
@@ -1276,8 +1276,7 @@ impl PlaneClipResult {
                 vec_v(self.plane.normal),
                 self.keep_positive
             ),
-            "source triangle correspondence is provided in PlaneClipResult.SourceTriangles; cap=-1"
-                .to_string(),
+            "source triangle correspondence is provided in source_triangles; cap=-1".to_string(),
         ];
         let mut out = Vec::new();
         write_ply(

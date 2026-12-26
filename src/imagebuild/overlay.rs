@@ -308,7 +308,7 @@ impl<'a> OverlayBuilder<'a> {
             ..derivation::Source::default()
         });
         let image = CaptureImage {
-            kind: CaptureKind::Nrgba,
+            kind: CaptureKind::StraightRgba,
             min_x: 0,
             min_y: 0,
             max_x: self.opts.columns,

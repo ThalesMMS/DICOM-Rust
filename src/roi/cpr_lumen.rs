@@ -9,7 +9,7 @@
 use super::advanced_geometry::Point2D;
 use super::marching_squares::iso_contours;
 use super::measure_subpixel::closed_polygon_area;
-use super::pdqsort::sort_float64s;
+use super::pdqsort::sort_f64;
 use super::polygon_feret::polygon_feret_diameters_context;
 use super::{Cancellation, Error, ctx_err};
 use crate::codes::{dcm, sct, ucum};
@@ -133,7 +133,7 @@ pub(crate) fn normalize(
         positions.push(fmath::min(length, i as f64 * o.section_step_mm));
     }
     positions.push(o.reference_arc_mm);
-    sort_float64s(&mut positions);
+    sort_f64(&mut positions);
     let mut unique: Vec<f64> = Vec::with_capacity(positions.len());
     for &arc in &positions {
         if unique.last().is_none_or(|&last| (arc - last).abs() > 1e-9) {

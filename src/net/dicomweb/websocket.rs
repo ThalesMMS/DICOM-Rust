@@ -246,14 +246,14 @@ impl Conn {
                 {
                     if self.closed.load(Ordering::SeqCst) {
                         return Err(WsError::Io {
-                            text: "use of closed network connection".into(),
+                            text: "the connection is closed".into(),
                             timeout: false,
                         });
                     }
                     let deadline = self.read_deadline.lock().ok().and_then(|d| *d);
                     if deadline.is_some_and(|d| Instant::now() >= d) {
                         return Err(WsError::Io {
-                            text: "i/o timeout".into(),
+                            text: "timed out".into(),
                             timeout: true,
                         });
                     }

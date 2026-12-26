@@ -692,7 +692,7 @@ fn write_data_set(
     None
 }
 fn has_deferred_sequence_value(obj: &Object) -> bool {
-    fn nested_nil(elements: &[Element], nested: bool) -> bool {
+    fn nested_missing(elements: &[Element], nested: bool) -> bool {
         elements.iter().any(|e| {
             if nested
                 && matches!(e.value, Value::Nil)
@@ -704,12 +704,12 @@ fn has_deferred_sequence_value(obj: &Object) -> bool {
                 return true;
             }
             match &e.value {
-                Value::Sequence(items) => items.iter().any(|i| nested_nil(&i.elements, true)),
+                Value::Sequence(items) => items.iter().any(|i| nested_missing(&i.elements, true)),
                 _ => false,
             }
         })
     }
-    obj.has_value_provider() && nested_nil(obj.elements(), false)
+    obj.has_value_provider() && nested_missing(obj.elements(), false)
 }
 pub struct ValidationWriter {
     op: WriteOperation,

@@ -333,7 +333,6 @@ pub(crate) fn union_run_lists(first: &[MaskRun], second: &[MaskRun], columns: i6
     }
     out
 }
-#[allow(dead_code)]
 pub(crate) fn intersect_run_lists(first: &[MaskRun], second: &[MaskRun]) -> Vec<MaskRun> {
     let mut out = Vec::with_capacity(first.len().min(second.len()));
     let (mut fi, mut si) = (0, 0);

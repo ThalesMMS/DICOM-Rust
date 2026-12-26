@@ -825,9 +825,9 @@ pub fn validate_with_functional_groups(
     if err.is_some() {
         return (structural, err);
     }
-    let (mut legacy, err) = super::validate(obj, opts);
+    let (mut report, err) = super::validate(obj, opts);
     if err.is_some() {
-        return (legacy, err);
+        return (report, err);
     }
     let max = if opts.max_findings <= 0 {
         1000
@@ -835,21 +835,21 @@ pub fn validate_with_functional_groups(
         opts.max_findings
     };
     for f in structural.findings {
-        let duplicate = legacy
+        let duplicate = report
             .findings
             .iter()
             .any(|old| old.path == f.path && old.kind == f.kind && old.rule == f.rule);
         if duplicate {
             continue;
         }
-        if legacy.findings.len() as i64 >= max {
-            legacy.truncated += 1;
+        if report.findings.len() as i64 >= max {
+            report.truncated += 1;
         } else {
-            legacy.findings.push(f);
+            report.findings.push(f);
         }
     }
-    legacy.truncated += structural.truncated;
-    (legacy, None)
+    report.truncated += structural.truncated;
+    (report, None)
 }
 pub(super) fn fg_raw_sequence(obj: &Object, tag: Tag) -> Option<Vec<DataSet>> {
     let e = obj.get(tag)?;

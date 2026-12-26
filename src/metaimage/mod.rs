@@ -8,7 +8,7 @@ use crate::nifti::{self, ByteStream, NewVolumeOptions, ReadLimits, Terminal, Vol
 use crate::numtext;
 use crate::object::error::quote_bytes;
 use crate::render::{GeometryAffine, Vec3};
-use crate::textfmt::{decode_rune, runes};
+use crate::textfmt::{decode_char, decode_chars};
 pub use plan::{PlanWriteError, write_plan};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -115,7 +115,7 @@ fn element_type_by_datatype(datatype: i16) -> Option<&'static str> {
 pub(crate) fn lossy_text(bytes: &[u8]) -> String {
     match std::str::from_utf8(bytes) {
         Ok(text) => text.to_string(),
-        Err(_) => runes(bytes).into_iter().collect(),
+        Err(_) => decode_chars(bytes).into_iter().collect(),
     }
 }
 fn simple_case(c: char, upper: bool) -> char {
@@ -138,8 +138,8 @@ fn map_case(s: &[u8], upper: bool) -> String {
     let mut out = String::with_capacity(s.len());
     let mut at = 0;
     while at < s.len() {
-        let (rune, size) = decode_rune(&s[at..]);
-        out.push(simple_case(rune.unwrap_or('\u{FFFD}'), upper));
+        let (ch, size) = decode_char(&s[at..]);
+        out.push(simple_case(ch.unwrap_or('\u{FFFD}'), upper));
         at += size.max(1);
     }
     out
@@ -455,7 +455,7 @@ pub fn read(data: &[u8], options: &ReadOptions) -> Result<Image, Error> {
     if !equal_fold(&header.data_file, "LOCAL") {
         return Err(wrap(
             Sentinel::Unsupported,
-            "separate data file; use ReadFile",
+            "separate data file; use read_file",
         ));
     }
     decode(header, ByteStream::plain(&data[consumed..]), None, options)
@@ -574,12 +574,12 @@ fn decode(
     let mut dims = [1i64; 4];
     dims[..n].copy_from_slice(&h.dim_size);
     let mut columns = [Vec3::ZERO; 3];
-    for axis in 0..spatial {
+    for (axis, column) in columns.iter_mut().enumerate().take(spatial) {
         let mut d = [0.0f64; 3];
         for (j, slot) in d.iter_mut().enumerate().take(spatial) {
             *slot = h.direction[axis * n + j] * h.spacing[axis];
         }
-        columns[axis] = Vec3::new(d[0], d[1], d[2]);
+        *column = Vec3::new(d[0], d[1], d[2]);
     }
     match spatial {
         1 => {
@@ -592,10 +592,10 @@ fn decode(
     let mut o = [0.0f64; 3];
     o[..spatial].copy_from_slice(&h.offset[..spatial]);
     let mut affine = GeometryAffine::default();
-    for column in 0..3 {
-        affine.0[column] = columns[column].x;
-        affine.0[4 + column] = columns[column].y;
-        affine.0[8 + column] = columns[column].z;
+    for (column, direction) in columns.iter().enumerate() {
+        affine.0[column] = direction.x;
+        affine.0[4 + column] = direction.y;
+        affine.0[8 + column] = direction.z;
     }
     (affine.0[3], affine.0[7], affine.0[11], affine.0[15]) = (o[0], o[1], o[2], 1.0);
     let volume = nifti::new_volume_exact(

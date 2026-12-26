@@ -222,9 +222,9 @@ impl BoundsBuilder {
             (self.lo, self.hi, self.filled) = (p, p, true);
             return;
         }
-        for i in 0..3 {
-            self.lo[i] = self.lo[i].min(p[i]);
-            self.hi[i] = self.hi[i].max(p[i]);
+        for (i, coord) in p.into_iter().enumerate() {
+            self.lo[i] = self.lo[i].min(coord);
+            self.hi[i] = self.hi[i].max(coord);
         }
     }
     pub(crate) fn index_box(&self) -> (IndexBox, bool) {

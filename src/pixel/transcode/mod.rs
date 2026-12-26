@@ -84,7 +84,7 @@ pub enum ErrorKind {
     DecompressResourceLimit,
     InvalidDecompressLimits,
     UnsupportedDecompression,
-    CodecRegistryNil,
+    CodecRegistryMissing,
     EncoderUnavailable,
     EncoderCapabilitiesInvalid,
     UnsupportedEncoderMetadata,
@@ -479,12 +479,12 @@ pub(super) fn uses_codestream_transcoder(
     source: &Syntax,
     target: &Syntax,
     options: &TranscodeOptions,
-    legacy_repair: bool,
+    pixel_repair: bool,
 ) -> Option<CodestreamTranscoder> {
     let transcoder = options.codestream_transcoder?;
     (mode == Mode::DecodeEncode
         && !options.force_reencode
-        && !legacy_repair
+        && !pixel_repair
         && source.encapsulated
         && source.uid != UID_ENCAPSULATED_UNCOMPRESSED
         && transcoder.can_transcode(&source.uid, &target.uid))
@@ -1342,11 +1342,11 @@ pub(crate) fn transcode_top_recovering(
     measure(dataset, &input_limits(&limits))?;
     let source = canonical_source(source)?;
     let target = canonical_target(target)?;
-    let legacy_repair = recovery.requires_legacy_pixel_repair();
-    let force = options.force_reencode || legacy_repair;
+    let pixel_repair = recovery.requires_pixel_repair();
+    let force = options.force_reencode || pixel_repair;
     let has_pixels = has_any_pixel_data(dataset);
     let mut mode = build_plan(&source, &target, force, has_pixels);
-    if legacy_repair && has_pixels && mode == Mode::NativeClone {
+    if pixel_repair && has_pixels && mode == Mode::NativeClone {
         mode = Mode::DecodeNative;
     }
     if (source.uid != target.uid || force)
@@ -1386,7 +1386,7 @@ pub(crate) fn transcode_top_recovering(
         ));
     }
     if let Some(transcoder) =
-        uses_codestream_transcoder(mode, &source, &target, options, legacy_repair)
+        uses_codestream_transcoder(mode, &source, &target, options, pixel_repair)
     {
         return transcode_codestreams(
             dataset, &metadata, &pixel, &source, &target, transcoder, &limits,
@@ -1396,7 +1396,7 @@ pub(crate) fn transcode_top_recovering(
         && source.uid != UID_ENCAPSULATED_UNCOMPRESSED
         && options.decoder.is_none()
     {
-        return Err(decompress::codec_registry_nil(&source.uid));
+        return Err(decompress::codec_registry_missing(&source.uid));
     }
     DecoderRegistry::refuse(options.decoder, &source.uid)?;
     let (decompressed, decode_diagnostics) = if recovery == DecodeRecovery::default() {

@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 pub fn read(ctx: &Context, src: Option<&Object>, opts: ReadOptions) -> Result<Results> {
     let mut b = operation(ctx, opts.limits)?;
     let Some(src) = src else {
-        return Err(invalid("nil Object"));
+        return Err(invalid("missing Object"));
     };
     let o = b.facade(src)?;
     let mut r = Results {

@@ -42,8 +42,8 @@ impl fmt::Display for QuantizeError {
                 )
             }
             QuantizeError::Pixel(e) => e.fmt(f),
-            QuantizeError::Context(CtxKind::Canceled) => f.write_str("context canceled"),
-            QuantizeError::Context(_) => f.write_str("context deadline exceeded"),
+            QuantizeError::Context(CtxKind::Canceled) => f.write_str("canceled"),
+            QuantizeError::Context(_) => f.write_str("deadline exceeded"),
         }
     }
 }
@@ -232,8 +232,8 @@ fn build(
                     | (usize::from(rgb[1] >> 3) << 5)
                     | usize::from(rgb[2] >> 3)];
                 bin.count = bin.count.saturating_add(1);
-                for c in 0..3 {
-                    bin.sum[c] = bin.sum[c].saturating_add(u64::from(rgb[c]));
+                for (sum, channel) in bin.sum.iter_mut().zip(rgb) {
+                    *sum = sum.saturating_add(u64::from(channel));
                 }
             }
         }

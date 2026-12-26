@@ -91,7 +91,7 @@ pub(crate) fn rasterize_polygon_scanlines(mask: &mut RasterMask, points: &[Point
             let (xi, yi, xj, yj) = (cp.x, cp.y, pp.x, pp.y);
             intersections.push((xj - xi) * (py - yi) / (yj - yi) + xi);
         }
-        pdqsort::sort_float64s(&mut intersections);
+        pdqsort::sort_f64(&mut intersections);
         let mut runs: Vec<MaskRun> = Vec::with_capacity(intersections.len() / 2);
         let mut i = 0;
         while i + 1 < intersections.len() {

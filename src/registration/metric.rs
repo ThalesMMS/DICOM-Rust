@@ -36,7 +36,10 @@ impl<'a> Evaluator<'a> {
                 moving,
                 domain,
             }),
-            _ => Err(RegError::new(Sentinel::Image, "nil fixed or moving image")),
+            _ => Err(RegError::new(
+                Sentinel::Image,
+                "missing fixed or moving image",
+            )),
         }
     }
     pub(crate) fn point_count(&self) -> usize {

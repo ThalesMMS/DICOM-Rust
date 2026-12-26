@@ -48,18 +48,18 @@ impl HuffTable {
             diff_value: [0; 256],
         };
         let mut k = 0usize;
-        for l in 1..=16usize {
-            if counts[l] == 0 {
+        for (l, &count) in counts.iter().enumerate().skip(1) {
+            if count == 0 {
                 t.maxcode[l] = -1;
                 continue;
             }
             t.valptr[l] = k as i64;
             t.mincode[l] = codes[k];
-            k += counts[l];
+            k += count;
             t.maxcode[l] = codes[k - 1];
             if l <= 8 {
-                for i in t.valptr[l] as usize..k {
-                    let first = (codes[i] << (8 - l)) as usize;
+                for (i, &code) in codes[..k].iter().enumerate().skip(t.valptr[l] as usize) {
+                    let first = (code << (8 - l)) as usize;
                     for prefix in first..first + (1 << (8 - l)) {
                         let value = t.values[i];
                         t.look_length[prefix] = l as u8;

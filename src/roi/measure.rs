@@ -188,7 +188,7 @@ fn stats_2d_impl(
         stats.skewness = (moments.m3 / n) / fmath::pow(stats.std_dev, 3.0);
         stats.kurtosis = (moments.m4 / n) / (stats.variance * stats.variance) - 3.0;
     }
-    pdqsort::sort_float64s(&mut values);
+    pdqsort::sort_f64(&mut values);
     let middle = values.len() / 2;
     if values.len().is_multiple_of(2) {
         stats.median = (values[middle - 1] + values[middle]) / 2.0;

@@ -25,7 +25,7 @@ impl Cancellation for CtxAdapter<'_> {
         self.0
             .err()
             .err()
-            .map(|_| RenderError::new(RenderKind::Canceled, "context canceled"))
+            .map(|_| RenderError::new(RenderKind::Canceled, "canceled"))
     }
 }
 pub(crate) fn ctx_check(ctx: Context<'_>) -> Result<(), RegError> {
@@ -123,7 +123,7 @@ pub struct Method<'a> {
 }
 fn level_v(l: &Level) -> String {
     format!(
-        "{{Shrink:{} SmoothingSigmaMM:{} SamplingPercentage:{}}}",
+        "{{shrink: {} smoothing_sigma_mm: {} sampling_percentage: {}}}",
         l.shrink,
         float_v(l.smoothing_sigma_mm),
         float_v(l.sampling_percentage)

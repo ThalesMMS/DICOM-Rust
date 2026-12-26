@@ -6,10 +6,9 @@ use super::volume::{Payload, Stack, Volume, build_volume, checked_voxel_count};
 use super::volume_plans::{VolumeRegularizationPlan, plan_volume_regularization};
 use super::volume_store::{
     ReleaseFn, VOLUME_SNAPSHOT_CONTRACT_VERSION, VOLUME_SNAPSHOT_CONTRACT_VERSION_V2,
-    VOLUME_SNAPSHOT_HEADER_SIZE_V1, VolumeDerivation, VolumeDescriptor, VolumeLease,
-    VolumeMemoryKind, VolumeMemoryLease, VolumeResidencyKey, VolumeSampleDomain,
-    VolumeScalarFormat, VolumeStore, VolumeStoreIdentity, VolumeStoreOptions, VolumeStoreStats,
-    validate_descriptor,
+    VolumeDerivation, VolumeDescriptor, VolumeLease, VolumeMemoryKind, VolumeMemoryLease,
+    VolumeResidencyKey, VolumeSampleDomain, VolumeScalarFormat, VolumeStore, VolumeStoreIdentity,
+    VolumeStoreOptions, VolumeStoreStats, validate_descriptor,
 };
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -269,7 +268,6 @@ impl Volume {
         let slice_stride = self.rows as u64 * row_stride;
         Ok(VolumeDescriptor {
             contract_version: version,
-            header_size: VOLUME_SNAPSHOT_HEADER_SIZE_V1,
             volume_generation: 0,
             parent_generation: parent,
             derivation,
@@ -1602,7 +1600,7 @@ fn le_bytes(view: BandView<'_>) -> Option<&[u8]> {
 fn write_exact(dst: &mut dyn Write, payload: &[u8]) -> Result<(), RenderError> {
     match dst.write(payload) {
         Err(e) => Err(RenderError::new(ErrorKind::Other, e.to_string())),
-        Ok(n) if n != payload.len() => Err(RenderError::new(ErrorKind::Other, "short write")),
+        Ok(n) if n != payload.len() => Err(RenderError::new(ErrorKind::Other, "incomplete write")),
         Ok(_) => Ok(()),
     }
 }

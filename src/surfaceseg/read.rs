@@ -264,7 +264,7 @@ pub fn read(obj: Option<&Object>) -> Result<Document, Error> {
 }
 pub fn read_with_limits(obj: Option<&Object>, limits: ReadLimits) -> Result<Document, Error> {
     let Some(obj) = obj else {
-        return Err(invalid("data set is nil"));
+        return Err(invalid("data set is missing"));
     };
     let sop_class = dio::clean_uid(obj, dio::TAG_SOP_CLASS_UID);
     if sop_class != SURFACE_SEGMENTATION_STORAGE {

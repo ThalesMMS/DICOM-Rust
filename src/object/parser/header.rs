@@ -10,7 +10,7 @@ use crate::object::types::{ElementHeader, Tag, UNDEFINED_LENGTH, Vr};
 pub(super) fn read_u16(r: &mut dyn ByteRead, big: bool) -> Result<u16> {
     let mut b = [0u8; 2];
     if let (_, Some(err)) = source::read_full(r, &mut b) {
-        return Err(Error::wrap("dicom: read uint16", err));
+        return Err(Error::wrap("dicom: read 16-bit value", err));
     }
     Ok(if big {
         u16::from_be_bytes(b)
@@ -21,7 +21,7 @@ pub(super) fn read_u16(r: &mut dyn ByteRead, big: bool) -> Result<u16> {
 pub(super) fn read_u32(r: &mut dyn ByteRead, big: bool) -> Result<u32> {
     let mut b = [0u8; 4];
     if let (_, Some(err)) = source::read_full(r, &mut b) {
-        return Err(Error::wrap("dicom: read uint32", err));
+        return Err(Error::wrap("dicom: read 32-bit value", err));
     }
     Ok(if big {
         u32::from_be_bytes(b)

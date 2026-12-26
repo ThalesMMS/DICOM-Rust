@@ -28,12 +28,12 @@ impl CancelToken {
 impl Cancellation for CancelToken {
     fn err(&self) -> Option<RenderError> {
         if self.canceled.load(Ordering::SeqCst) {
-            return Some(RenderError::new(ErrorKind::Canceled, "context canceled"));
+            return Some(RenderError::new(ErrorKind::Canceled, "canceled"));
         }
         if self.deadline.is_some_and(|d| Instant::now() >= d) {
             return Some(RenderError::new(
                 ErrorKind::DeadlineExceeded,
-                "context deadline exceeded",
+                "deadline exceeded",
             ));
         }
         None
@@ -434,6 +434,6 @@ mod tests {
         token.cancel();
         let err = do_items(Some(&token), 10, 2, |_| {}).unwrap_err();
         assert!(err.is(ErrorKind::Canceled));
-        assert_eq!(err.to_string(), "context canceled");
+        assert_eq!(err.to_string(), "canceled");
     }
 }

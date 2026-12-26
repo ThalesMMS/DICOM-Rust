@@ -31,8 +31,8 @@ pub(crate) const TAG_IMAGE_POSITION_PATIENT: Tag = Tag::new(0x0020, 0x0032);
 pub(crate) const TAG_IMAGE_ORIENTATION_PATIENT: Tag = Tag::new(0x0020, 0x0037);
 pub(crate) const TAG_FRAME_TRANSFORMATION_MATRIX: Tag = Tag::new(0x3006, 0x00C6);
 pub(crate) const TAG_FRAME_TRANSFORMATION_MATRIX_TYPE: Tag = Tag::new(0x0070, 0x030C);
-fn nil_dataset() -> Error {
-    Error::new(Kind::InvalidObject, "dataset is nil")
+fn missing_dataset() -> Error {
+    Error::new(Kind::InvalidObject, "dataset is missing")
 }
 fn append_unique_string(values: &mut Vec<String>, value: &str) {
     let value = trim_unicode_space(value);
@@ -48,7 +48,7 @@ fn affine_from(values: &[f64]) -> GeometryAffine {
 }
 pub fn read_affine_dataset(dataset: Option<&DataObject>) -> Result<AffineObject, Error> {
     let Some(dataset) = dataset else {
-        return Err(nil_dataset());
+        return Err(missing_dataset());
     };
     let sop_class = dio::clean_uid(dataset, dio::TAG_SOP_CLASS_UID);
     if sop_class != SPATIAL_REGISTRATION_STORAGE {
@@ -205,12 +205,12 @@ pub fn read_dataset_with_options(
     opts: Options,
 ) -> Result<Object, Error> {
     let Some(dataset) = dataset else {
-        return Err(nil_dataset());
+        return Err(missing_dataset());
     };
     if opts.max_registrations < 0 {
         return Err(Error::new(
             Kind::InvalidObject,
-            "MaxRegistrations must not be negative",
+            "max_registrations must not be negative",
         ));
     }
     let opts = opts.normalized();
@@ -347,7 +347,7 @@ fn read_grid(item: &DataObject, opts: &Options) -> Result<Grid, Error> {
     }
     let Some(voxel_count) = checked_product64(&dimensions.map(u64::from)) else {
         return Err(Error::plain(
-            "Grid Dimensions multiplication overflows uint64",
+            "the product of Grid Dimensions does not fit 64 bits",
         ));
     };
     if voxel_count > opts.max_grid_voxels {
@@ -359,7 +359,7 @@ fn read_grid(item: &DataObject, opts: &Options) -> Result<Grid, Error> {
     }
     let Some(encoded_bytes) = checked_product64(&[voxel_count, 3, 4]) else {
         return Err(Error::plain(
-            "Vector Grid Data byte length overflows uint64",
+            "Vector Grid Data byte length does not fit 64 bits",
         ));
     };
     if encoded_bytes > opts.max_grid_bytes {

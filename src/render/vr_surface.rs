@@ -200,7 +200,7 @@ pub(crate) fn gradient_at(s: &Sampler, tex: Vec3) -> Vec3 {
     Vec3::new(hx1 - hx0, hy1 - hy0, hz1 - hz0)
 }
 fn shade_with_gradient(grad: Vec3, view_dir: Vec3) -> (f64, f64) {
-    let material = VrLightingMaterial::legacy();
+    let material = VrLightingMaterial::default_surface();
     let g = grad.length();
     if g < 1e-6 {
         return (material.ambient, 0.0);

@@ -211,8 +211,8 @@ pub fn slab_centerline(
     let mut sums = vec![([0.0f64; 3], 0usize); slabs];
     for p in points {
         let k = (((p[axis] - low[axis]) / slab_mm).floor() as usize).min(slabs - 1);
-        for a in 0..3 {
-            sums[k].0[a] += p[a];
+        for (sum, coord) in sums[k].0.iter_mut().zip(p) {
+            *sum += coord;
         }
         sums[k].1 += 1;
     }

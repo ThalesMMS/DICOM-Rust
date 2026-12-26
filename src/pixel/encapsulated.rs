@@ -27,7 +27,7 @@ impl Error {
             ErrorKind::FrameCount => FRAME_COUNT,
             ErrorKind::ResourceLimit => RESOURCE_LIMIT,
             ErrorKind::Source => SOURCE,
-            ErrorKind::Canceled => "context canceled",
+            ErrorKind::Canceled => "canceled",
             ErrorKind::Other => "",
         };
         Error {
@@ -365,14 +365,14 @@ pub struct ItemRange {
     pub offset: i64,
     pub length: u64,
 }
-pub struct ReaderAtSource<'a, R: ReadAt + ?Sized> {
+pub struct ReadAtSource<'a, R: ReadAt + ?Sized> {
     reader: &'a R,
     items: &'a [ItemRange],
 }
-pub fn reader_at<'a, R: ReadAt + ?Sized>(
+pub fn read_at_source<'a, R: ReadAt + ?Sized>(
     reader: &'a R,
     items: &'a [ItemRange],
-) -> Result<ReaderAtSource<'a, R>, Error> {
+) -> Result<ReadAtSource<'a, R>, Error> {
     let mut previous_end = 0i64;
     for (i, item) in items.iter().enumerate() {
         if item.offset < 0
@@ -388,9 +388,9 @@ pub fn reader_at<'a, R: ReadAt + ?Sized>(
         }
         previous_end = item.offset.saturating_add(item.length as i64);
     }
-    Ok(ReaderAtSource { reader, items })
+    Ok(ReadAtSource { reader, items })
 }
-impl<R: ReadAt + ?Sized> Source for ReaderAtSource<'_, R> {
+impl<R: ReadAt + ?Sized> Source for ReadAtSource<'_, R> {
     fn fragment_count(&self) -> usize {
         self.items.len()
     }

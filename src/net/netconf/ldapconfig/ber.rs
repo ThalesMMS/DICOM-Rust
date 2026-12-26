@@ -261,13 +261,13 @@ fn read_packet(r: &mut Reader) -> Result<(Packet, usize), ()> {
                 }
             },
             TAG_PRINTABLE => {
-                failed = !crate::textfmt::runes(&content)
+                failed = !crate::textfmt::decode_chars(&content)
                     .iter()
                     .all(|&c| c.is_ascii_alphanumeric() || "'()+,-./:=? ".contains(c));
                 Value::None
             }
             TAG_IA5 => {
-                failed = crate::textfmt::runes(&content)
+                failed = crate::textfmt::decode_chars(&content)
                     .iter()
                     .any(|&c| c as u32 >= 0x7f);
                 Value::None

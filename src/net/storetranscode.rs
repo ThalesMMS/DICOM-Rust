@@ -210,6 +210,7 @@ struct State {
     digest: Option<[u8; 32]>,
 }
 pub struct NativeSource {
+    required_lossless: Option<&'static str>,
     base: Box<dyn StoreSource>,
     opts: NativeOptions,
     limits: TranscodeLimits,
@@ -234,6 +235,7 @@ pub fn new_native_source(base: Box<dyn StoreSource>, opts: NativeOptions) -> Res
     let mut opts = opts;
     opts.transcode.limits = limits;
     Ok(NativeSource {
+        required_lossless: None,
         base,
         opts,
         limits,
@@ -357,6 +359,21 @@ struct Snapshot {
     digest: [u8; 32],
 }
 impl NativeSource {
+    pub fn require_lossless(mut self, uid: &'static str) -> Result<Self> {
+        let supported = self
+            .opts
+            .transcode
+            .encoders
+            .as_ref()
+            .and_then(|registry| registry.capabilities_of(uid))
+            .is_some_and(|caps| caps.lossless);
+        if !supported || !registered(uid).is_some_and(|s| s.encapsulated) || media_payload(uid) {
+            return Err(options_error());
+        }
+        self.required_lossless = Some(uid);
+        lock(&self.state).descriptor = None;
+        Ok(self)
+    }
     fn check_source_access(&self, ctx: &Ctx) -> Result<()> {
         let Some(check) = &self.opts.before_source_read else {
             return Ok(());
@@ -426,6 +443,21 @@ impl NativeSource {
                     sizes.insert(syntax.to_string(), self.limits.max_output_bytes);
                 }
             }
+        }
+        if let Some(required) = self.required_lossless {
+            if !producible && required != uid {
+                return Err(Failure::kind(Kind::StoreTransferSyntax).into_error());
+            }
+            output.writable_transfer_syntax_uids = vec![required.into()];
+            sizes.clear();
+            sizes.insert(
+                required.into(),
+                if required == uid {
+                    output.size
+                } else {
+                    self.limits.max_output_bytes
+                },
+            );
         }
         output.transfer_syntax_sizes = Some(sizes);
         state.input = Some(input);
@@ -595,6 +627,24 @@ impl NativeSource {
             read_options,
         )
         .map_err(Failure::object)?;
+        if self.required_lossless.is_some() {
+            let mut signed = false;
+            dataset
+                .walk_path_with(
+                    object::WalkOptions {
+                        max_depth: limits.max_depth,
+                        max_elements: limits.max_elements,
+                    },
+                    |_, element| {
+                        signed |= element.tag() == object::Tag::new(0xfffa, 0xfffa);
+                        Ok(())
+                    },
+                )
+                .map_err(Failure::object)?;
+            if signed || !dataset.has(object::Tag::PIXEL_DATA) {
+                return Err(Failure::kind(Kind::StoreInvalidSource));
+            }
+        }
         let file = Arc::new(File {
             preamble: Vec::new(),
             meta: object::Object::default(),
@@ -840,8 +890,11 @@ impl StoreSource for NativeSource {
     }
     fn open(&self, ctx: &Ctx) -> Result<OpenedStoreSource> {
         let descriptor = self.inspect_inner(ctx)?;
-        let syntax = registered(&descriptor.transfer_syntax_uid)
-            .ok_or_else(|| Failure::kind(Kind::StoreInvalidSource).into_error())?;
+        let syntax = registered(
+            self.required_lossless
+                .unwrap_or(&descriptor.transfer_syntax_uid),
+        )
+        .ok_or_else(|| Failure::kind(Kind::StoreInvalidSource).into_error())?;
         self.open_target(ctx, &syntax).map_err(Failure::into_error)
     }
     fn open_for_transfer_syntax(

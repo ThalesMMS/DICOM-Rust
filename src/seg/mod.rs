@@ -26,12 +26,14 @@ use crate::roi::RasterMask;
 use crate::roi::segmentation::Segmentation3D;
 use crate::textfmt::quote;
 pub use algorithm::AlgorithmIdentification;
-pub use encapsulated::{PixelDataReadOptions, read_context};
+pub use encapsulated::{PixelDataReadOptions, read_context, read_context_progress};
 pub use frame_masks::{FrameMask, FrameMaskExtractor};
 pub use labelmap::{BinaryOptions, LabelMapOptions, label_map_background, to_binary, to_label_map};
 pub use overlap::{OverlapReport, SegmentOverlap, overlaps};
 pub(crate) use read::read_document_header;
-pub use read::{read, read_header, read_with_options, read_with_options_report};
+pub use read::{
+    read, read_header, read_with_options, read_with_options_report, read_with_progress,
+};
 pub use resample::{ResampleOptions, Resampled, ResampledSegment, Resampler, resample};
 pub use samples::{DEFAULT_FRACTIONAL_THRESHOLD, fractional_cutoff};
 use std::collections::HashMap;
@@ -76,17 +78,17 @@ pub enum Kind {
 impl Kind {
     pub fn text(self) -> &'static str {
         match self {
-            Kind::UnsupportedSopClass => "dicom/seg: unsupported SOP class",
-            Kind::UnsupportedSegmentationType => "dicom/seg: unsupported segmentation type",
-            Kind::UnsupportedPixelData => "dicom/seg: unsupported Pixel Data",
-            Kind::UnsupportedFramePayload => "dicom/seg: unsupported frame payload",
-            Kind::ResourceLimitExceeded => "dicom/seg: resource limit exceeded",
-            Kind::InvalidObject => "dicom/seg: invalid object",
-            Kind::MissingReference => "dicom/seg: missing reference",
-            Kind::TruncatedPixelData => "dicom/seg: truncated Pixel Data",
-            Kind::OverlappingSegments => "dicom/seg: segments overlap",
-            Kind::InvalidEncapsulation => "dicom/seg: invalid encapsulated Pixel Data",
-            Kind::NoGeometry => "dicom/seg: segmentation has no usable plane geometry",
+            Kind::UnsupportedSopClass => "seg: unsupported SOP class",
+            Kind::UnsupportedSegmentationType => "seg: unsupported segmentation type",
+            Kind::UnsupportedPixelData => "seg: unsupported Pixel Data",
+            Kind::UnsupportedFramePayload => "seg: unsupported frame payload",
+            Kind::ResourceLimitExceeded => "seg: resource limit exceeded",
+            Kind::InvalidObject => "seg: invalid object",
+            Kind::MissingReference => "seg: missing reference",
+            Kind::TruncatedPixelData => "seg: truncated Pixel Data",
+            Kind::OverlappingSegments => "seg: segments overlap",
+            Kind::InvalidEncapsulation => "seg: invalid encapsulated Pixel Data",
+            Kind::NoGeometry => "seg: segmentation has no usable plane geometry",
             Kind::Other => "",
         }
     }
@@ -449,7 +451,7 @@ pub fn from_roi_masks(opts: &FromRoiMasksOptions) -> Result<Document, Error> {
     let mut reference_indexes: HashMap<String, usize> = HashMap::new();
     for (i, input) in opts.masks.iter().enumerate() {
         let Some(mask) = &input.mask else {
-            return Err(invalid(format!("ROI mask {i} is nil")));
+            return Err(invalid(format!("ROI mask {i} is missing")));
         };
         if mask.is_empty() {
             return Err(invalid(format!("ROI mask {i} is empty")));
@@ -461,10 +463,7 @@ pub fn from_roi_masks(opts: &FromRoiMasksOptions) -> Result<Document, Error> {
             )));
         }
         let reference = normalize_reference(&input.source_image);
-        if reference.series_instance_uid.is_empty()
-            || reference.sop_class_uid.is_empty()
-            || reference.sop_instance_uid.is_empty()
-        {
+        if reference.sop_class_uid.is_empty() || reference.sop_instance_uid.is_empty() {
             return Err(Error::wrap(
                 Kind::MissingReference,
                 format!("ROI mask {i} missing source image reference"),
@@ -713,13 +712,10 @@ impl SourceReferenceIndex {
                     format!("referenced image {ref_index} missing {what}"),
                 )
             };
-            if reference.series_instance_uid.is_empty() {
-                return Err(missing("Series Instance UID"));
-            }
-            if reference.sop_class_uid.is_empty() {
+            if reference.sop_class_uid.trim().is_empty() {
                 return Err(missing("SOP Class UID"));
             }
-            if reference.sop_instance_uid.is_empty() {
+            if reference.sop_instance_uid.trim().is_empty() {
                 return Err(missing("SOP Instance UID"));
             }
             let existing = index
@@ -743,13 +739,21 @@ impl SourceReferenceIndex {
             };
             let entry = &mut index.entries[entry_index];
             if existing.is_some()
-                && (entry.first.series_instance_uid != reference.series_instance_uid
+                && ((!entry.first.series_instance_uid.is_empty()
+                    && !reference.series_instance_uid.is_empty()
+                    && entry.first.series_instance_uid != reference.series_instance_uid)
                     || entry.first.sop_class_uid != reference.sop_class_uid)
             {
                 return Err(invalid(format!(
                     "referenced images {} and {ref_index} conflict for SOP Instance UID {}",
                     entry.first_index, reference.sop_instance_uid
                 )));
+            }
+            if entry.first.series_instance_uid.is_empty() {
+                entry
+                    .first
+                    .series_instance_uid
+                    .clone_from(&reference.series_instance_uid);
             }
             if reference.frames.is_empty() {
                 if let Some((_, wildcard_index)) = &entry.wildcard {
@@ -793,7 +797,18 @@ impl SourceReferenceIndex {
                         ref_index,
                     ));
                 }
-                index.by_frame.insert(key, (reference.clone(), ref_index));
+                index.by_frame.insert(
+                    key,
+                    (
+                        ReferencedImage {
+                            series_instance_uid: reference.series_instance_uid.clone(),
+                            sop_class_uid: reference.sop_class_uid.clone(),
+                            sop_instance_uid: reference.sop_instance_uid.clone(),
+                            frames: vec![frame_number],
+                        },
+                        ref_index,
+                    ),
+                );
                 if entry.first_selector_index < 0 {
                     entry.first_selector_index = ref_index as i64;
                 }

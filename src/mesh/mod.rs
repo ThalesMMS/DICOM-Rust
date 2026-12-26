@@ -201,7 +201,7 @@ impl Mesh {
 #[doc(hidden)]
 pub fn validate_opt(m: Option<&Mesh>) -> Result<(), MeshError> {
     match m {
-        None => Err(MeshError::invalid("nil mesh")),
+        None => Err(MeshError::invalid("missing mesh")),
         Some(m) => m.validate(),
     }
 }
@@ -383,7 +383,7 @@ pub(crate) fn format_f32(c: f32) -> String {
 mod tests {
     use super::*;
     #[test]
-    fn float32_text_like_go() {
+    fn float32_texts() {
         assert_eq!(format_f32(18.914_063), "18.914062");
         assert_eq!(format_f32(0.1), "0.1");
         assert_eq!(format_f32(-0.0), "-0");

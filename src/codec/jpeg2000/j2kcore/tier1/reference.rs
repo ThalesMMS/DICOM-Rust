@@ -2,7 +2,7 @@ use self::mq::{MqContext, MqDecoder};
 use super::super::codestream::{BLOCK_HT, BLOCK_RESET, BLOCK_SEG_SYM, BLOCK_VSC};
 use super::super::geometry::{BAND_HH, BAND_HL};
 use super::super::packet::{CodeBlockData, raw_pass};
-use super::super::{CoreError, Result, errorf};
+use super::super::{CoreError, Result, core_error};
 use crate::codec::jpeg2000::htj2k;
 use std::sync::OnceLock;
 pub(super) mod mq {
@@ -605,7 +605,7 @@ impl BlockDecoder {
             &mut self.data,
             bound,
         ) {
-            return Err(errorf(format_args!("HT code-block: {e}")));
+            return Err(core_error(format_args!("HT code-block: {e}")));
         }
         let limit = 1i64 << 30;
         for v in self.data.iter_mut() {
@@ -615,7 +615,7 @@ impl BlockDecoder {
             let mu = (*v as i64).abs();
             let mut halves = (2 * mu + 1) << plane;
             if halves >= limit {
-                return Err(errorf("HT code-block value past what an int32 holds"));
+                return Err(core_error("HT code-block value outside the 32-bit range"));
             }
             if *v < 0 {
                 halves = -halves;
@@ -631,10 +631,10 @@ pub(in super::super) fn decode_block(
 ) -> Result<Vec<i32>> {
     let (w, h) = (block.block.width(), block.block.height());
     if w <= 0 || h <= 0 {
-        return Err(errorf(format_args!("a code-block of {w}x{h} samples")));
+        return Err(core_error(format_args!("a code-block of {w}x{h} samples")));
     }
     if w > 1 << 12 || h > 1 << 12 || w * h > 1 << 22 {
-        return Err(errorf(format_args!(
+        return Err(core_error(format_args!(
             "a code-block of {w}x{h} samples is larger than any legal one"
         )));
     }
@@ -645,8 +645,8 @@ pub(in super::super) fn decode_block(
         return Ok(d.data);
     }
     if plane > 29 {
-        return Err(errorf(format_args!(
-            "a code-block claims bit plane {plane}, past what an int32 holds"
+        return Err(core_error(format_args!(
+            "a code-block claims bit plane {plane}, outside the 32-bit range"
         )));
     }
     if block.style & BLOCK_HT != 0 {
@@ -655,7 +655,7 @@ pub(in super::super) fn decode_block(
     }
     let limit = 3 * (plane + 1) - 2;
     if block.passes > limit {
-        return Err(errorf(format_args!(
+        return Err(core_error(format_args!(
             "a code-block claims {} coding passes, of the {limit} its {} bit planes hold",
             block.passes,
             plane + 1
@@ -683,7 +683,7 @@ pub(in super::super) fn decode_block(
             }
         }
         if raw != segment_raw {
-            return Err(errorf(
+            return Err(core_error(
                 "a codeword segment mixes raw and arithmetic coding passes",
             ));
         }

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 use crate::textfmt::is_print;
-fn peer_rune_safe(r: Option<char>) -> bool {
+fn peer_char_safe(r: Option<char>) -> bool {
     match r {
         None => false,
         Some('\\') => false,
@@ -16,7 +16,7 @@ pub(crate) fn escape_peer_bytes(s: &[u8]) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     let mut i = 0;
     while i < s.len() {
-        let (r, size) = crate::textfmt::decode_rune(&s[i..]);
+        let (r, size) = crate::textfmt::decode_char(&s[i..]);
         match r {
             None => {
                 out.push_str("\\x");
@@ -27,7 +27,7 @@ pub(crate) fn escape_peer_bytes(s: &[u8]) -> String {
             Some('\n') => out.push_str("\\n"),
             Some('\r') => out.push_str("\\r"),
             Some('\t') => out.push_str("\\t"),
-            Some(c) if !peer_rune_safe(r) => {
+            Some(c) if !peer_char_safe(r) => {
                 let v = c as u32;
                 if v < 0x80 {
                     out.push_str(&format!("\\x{v:02x}"));

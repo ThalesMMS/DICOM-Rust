@@ -125,15 +125,32 @@ struct Callback {
 }
 impl Client {
     pub fn begin_login(self: &Arc<Self>, ctx: &Ctx) -> Result<LoginSession, OidcError> {
+        self.begin_login_on(ctx, std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+    }
+    pub fn begin_login_on(
+        self: &Arc<Self>,
+        ctx: &Ctx,
+        address: std::net::SocketAddr,
+    ) -> Result<LoginSession, OidcError> {
         let metadata = self.discover(ctx)?;
         if self.config.flow == FLOW_DEVICE_CODE {
             return self.begin_device_login(ctx, metadata);
         }
-        self.begin_authorization_code_login(metadata)
+        if !address.ip().is_loopback() {
+            return Err(errors::new_error(
+                ERROR_LOGIN,
+                "validate loopback address",
+                0,
+                "",
+                None,
+            ));
+        }
+        self.begin_authorization_code_login(metadata, address)
     }
     fn begin_authorization_code_login(
         self: &Arc<Self>,
         metadata: Metadata,
+        address: std::net::SocketAddr,
     ) -> Result<LoginSession, OidcError> {
         let secrets = (
             random_url_token(32),
@@ -149,15 +166,19 @@ impl Client {
                 None,
             ));
         };
-        let Ok(listener) = TcpListener::bind("127.0.0.1:0") else {
-            return Err(errors::new_error(
+        let listener = TcpListener::bind(address).map_err(|err| {
+            errors::new_error(
                 ERROR_LOGIN,
-                "listen for callback",
+                if err.kind() == std::io::ErrorKind::AddrInUse {
+                    "callback port already in use"
+                } else {
+                    "listen for callback"
+                },
                 0,
                 "",
                 None,
-            ));
-        };
+            )
+        })?;
         let Ok(address) = listener.local_addr() else {
             return Err(errors::new_error(
                 ERROR_LOGIN,

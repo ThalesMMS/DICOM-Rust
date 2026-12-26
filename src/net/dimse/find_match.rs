@@ -179,7 +179,7 @@ pub fn project_find_response(
     unsupported: &[Tag],
 ) -> Result<Object> {
     let Some(query) = query else {
-        return Err(Error::new("dicom dimse: nil C-FIND Identifier"));
+        return Err(Error::new("dicom dimse: missing C-FIND Identifier"));
     };
     project_find_response_elements(query.elements(), candidate, retrieve_ae_title, unsupported)
 }

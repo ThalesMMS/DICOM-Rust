@@ -32,6 +32,7 @@ const RING_DIRECTIONS: usize = 72;
 const RING_REACH_MM: f64 = 1.0;
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct CprPlaqueOptions {
+    pub relative_edge_fraction: f64,
     pub calcium_fraction: f64,
     pub calcium_margin_mm: f64,
     pub smallest_calcium_mm2: f64,
@@ -56,7 +57,8 @@ impl CprPlaqueOptions {
             self.min_voxels_across = CPR_MIN_VOXELS_ACROSS;
         }
         let (low, high) = CPR_CALCIUM_FRACTION_LIMITS;
-        let ok = self.calcium_fraction >= low
+        let ok = (0.0..=1.0).contains(&self.relative_edge_fraction)
+            && self.calcium_fraction >= low
             && self.calcium_fraction <= high
             && self.calcium_margin_mm.is_finite()
             && self.calcium_margin_mm >= 0.0
@@ -585,7 +587,13 @@ impl Measure<'_> {
             center_value: center,
             ..Default::default()
         };
-        let Some(mask) = self.opened_lumen(ctx, grid, &mut CprLumenSection::default(), &quality)?
+        let Some(mask) = self.opened_lumen(
+            ctx,
+            grid,
+            &mut CprLumenSection::default(),
+            &quality,
+            self.opts.threshold_min,
+        )?
         else {
             return Ok(None);
         };
@@ -609,6 +617,7 @@ impl Measure<'_> {
         grid: &SectionGrid,
         section: &mut CprLumenSection,
         quality: &CprSectionQuality,
+        threshold_min: f64,
     ) -> Result<Option<Vec<bool>>, Error> {
         let Some(found) = grow_lumen(ctx, grid, section)? else {
             return Ok(None);
@@ -625,7 +634,7 @@ impl Measure<'_> {
         let neck = neck_mm * (1.0 / opts.pixel_spacing_mm);
         let mut found = open_by_neck(&found, side, seed, neck);
         let lower = if quality.center_value > 0.0 {
-            opts.threshold_min / quality.center_value
+            threshold_min / quality.center_value
         } else {
             0.5
         };
@@ -633,7 +642,7 @@ impl Measure<'_> {
             &mut found,
             side,
             &grid.values,
-            opts.threshold_min,
+            threshold_min,
             tissue_radius(neck, lower, quality.strut_ring_missed),
             seed,
         );
@@ -654,6 +663,20 @@ impl Measure<'_> {
             center_value: center_value(&grid).unwrap_or(0.0),
             ..Default::default()
         };
+        let mut threshold_min = opts.threshold_min;
+        if plaque.relative_edge_fraction > 0.0 {
+            let seed = grid.values.len() / 2;
+            let center = grid.values[seed];
+            if !grid.inside[seed] || !center.is_finite() || center <= 0.0 {
+                section.reason = "centerline seed outside threshold or source".into();
+                return Ok((section, quality, None));
+            }
+            threshold_min = threshold_min.max(center * plaque.relative_edge_fraction);
+            for (i, &value) in grid.values.iter().enumerate() {
+                grid.inside[i] &= value >= threshold_min;
+                grid.score[i] = grid.score[i].min(value - threshold_min);
+            }
+        }
         let beyond = match struts {
             StrutVerdict::Told(beyond) if beyond.len() == grid.inside.len() => {
                 for (inside, out) in grid.inside.iter_mut().zip(&beyond) {
@@ -668,14 +691,15 @@ impl Measure<'_> {
             }
             _ => None,
         };
-        let Some(found) = self.opened_lumen(ctx, &grid, &mut section, &quality)? else {
+        let Some(found) = self.opened_lumen(ctx, &grid, &mut section, &quality, threshold_min)?
+        else {
             return Ok((section, quality, None));
         };
         let side = self.side as usize;
         let seed = (side / 2) * side + side / 2;
         let pixel = opts.pixel_spacing_mm;
         for (i, inside) in found.iter().enumerate() {
-            if *inside && grid.available[i] && grid.values[i] < opts.threshold_min {
+            if *inside && grid.available[i] && grid.values[i] < threshold_min {
                 grid.score[i] = grid.score[i].abs();
             }
         }
@@ -1058,7 +1082,19 @@ pub fn plaque_stenosis_from(
     reference: &CprStenosisReference,
     from_mm: f64,
 ) -> Result<CprStenosis, Error> {
-    let stenosis = cpr_stenosis_from(&profile.profile, reference, from_mm)?;
+    plaque_stenosis_between(profile, reference, from_mm, None)
+}
+pub fn plaque_stenosis_between(
+    profile: &mut CprPlaqueProfile,
+    reference: &CprStenosisReference,
+    from_mm: f64,
+    interval: Option<super::cpr_stenosis::CprReferenceRange>,
+) -> Result<CprStenosis, Error> {
+    let stenosis = if interval.is_none() {
+        cpr_stenosis_from(&profile.profile, reference, from_mm)?
+    } else {
+        super::cpr_stenosis::stenosis_within(&profile.profile, reference, from_mm, interval)?
+    };
     let distal = stenosis.distal;
     let lumen = &mut profile.profile;
     lumen.reference_index = lumen
@@ -1354,6 +1390,57 @@ mod tests {
             erasures,
         )
         .unwrap_or_else(|e| panic!("{e}"))
+    }
+    #[test]
+    fn relative_edge_tracks_the_local_connected_tube() {
+        let tube = |p: Vec3| {
+            let center = if (10.0..11.0).contains(&p.z) {
+                80.0
+            } else if p.z < 10.0 {
+                400.0
+            } else {
+                700.0
+            };
+            let radius = p.x.hypot(p.y);
+            Some(if radius <= 1.5 {
+                center
+            } else if radius <= 2.0 {
+                0.6 * center
+            } else if (p.x - 2.5).hypot(p.y) <= 0.6 {
+                2000.0
+            } else if (p.x + 3.0).hypot(p.y) <= 0.6 {
+                center
+            } else {
+                40.0
+            })
+        };
+        let measure = |fraction| {
+            analyze(
+                &tube,
+                CprPlaqueOptions {
+                    relative_edge_fraction: fraction,
+                    ignore_calcium: true,
+                    ..Default::default()
+                },
+                &[],
+            )
+        };
+        let low = measure(0.5);
+        let high = measure(0.75);
+        for i in [2, 18] {
+            assert!((low.profile.sections[i].area_mm2 - 4.0 * std::f64::consts::PI).abs() < 0.8);
+            assert!((high.profile.sections[i].area_mm2 - 2.25 * std::f64::consts::PI).abs() < 0.8);
+        }
+        assert!(!high.profile.sections[10].valid);
+        assert!(!low.profile.sections[10].valid);
+        assert!(
+            CprPlaqueOptions {
+                relative_edge_fraction: 1.01,
+                ..Default::default()
+            }
+            .normalized()
+            .is_none()
+        );
     }
     fn lens(a: f64, b: f64, d: f64) -> f64 {
         let x = (d * d + a * a - b * b) / (2.0 * d);

@@ -961,7 +961,7 @@ pub(crate) fn validate_role_selection_item(role: &RoleSelectionItem) -> Result<(
         return Err(Error::wrap(
             Kind::LengthOverflow,
             format!(
-                "role selection SOP class UID length {} exceeds uint16",
+                "role selection SOP class UID length {} does not fit 16 bits",
                 role.sop_class_uid.len()
             ),
         ));
@@ -981,7 +981,7 @@ pub(crate) fn validate_sop_class_extended_negotiation_item(
         return Err(Error::wrap(
             Kind::LengthOverflow,
             format!(
-                "extended negotiation SOP class UID length {} exceeds uint16",
+                "extended negotiation SOP class UID length {} does not fit 16 bits",
                 item.sop_class_uid.len()
             ),
         ));
@@ -1046,7 +1046,7 @@ pub(crate) fn validate_user_identity_request(req: &UserIdentityRequest) -> Resul
         return Err(Error::wrap(
             Kind::InvalidUserIdentity,
             format!(
-                "primary field length {} exceeds uint16",
+                "primary field length {} does not fit 16 bits",
                 req.primary_field.len()
             ),
         ));
@@ -1055,7 +1055,7 @@ pub(crate) fn validate_user_identity_request(req: &UserIdentityRequest) -> Resul
         return Err(Error::wrap(
             Kind::InvalidUserIdentity,
             format!(
-                "secondary field length {} exceeds uint16",
+                "secondary field length {} does not fit 16 bits",
                 req.secondary_field.len()
             ),
         ));
@@ -1171,8 +1171,5 @@ pub(crate) fn process_association_ac(
         });
     }
     let outcomes = presentation_context_outcomes_from_results(proposed, &ac.presentation_contexts);
-    if accepted.is_empty() {
-        return Err(Error::no_accepted(outcomes));
-    }
     Ok((accepted, outcomes))
 }

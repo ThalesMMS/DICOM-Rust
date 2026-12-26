@@ -1127,7 +1127,7 @@ fn compound_fits_target(graphic: &CompoundGraphic, target: &ImageState) -> bool 
 }
 pub fn capture_annotation_state(state: Option<&State>) -> Result<State, Error> {
     let Some(state) = state else {
-        return Err(invalid("annotation state is nil"));
+        return Err(invalid("annotation state is missing"));
     };
     const LIMIT: usize = 1 << 20;
     let mut remaining = LIMIT;

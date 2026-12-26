@@ -76,9 +76,9 @@ case "$job" in
     ;;
   miri)
     cargo "+$nightly" miri setup "$@"
-    cargo "+$nightly" miri test -p "$pkg" --no-default-features "$@" --lib -- render::plane_buffer net::dimse::pdata
-    cargo "+$nightly" miri test -p "$pkg" --no-default-features "$@" --test progressive_shared_planes
-    cargo "+$nightly" miri test -p "$pkg" --no-default-features "$@" --test volume_link_race -- a_waiter
+    cargo "+$nightly" miri test -p "$pkg" --no-default-features --features render,net "$@" --lib -- render::plane_buffer net::dimse::pdata
+    cargo "+$nightly" miri test -p "$pkg" --no-default-features --features render "$@" --test progressive_shared_planes
+    cargo "+$nightly" miri test -p "$pkg" --no-default-features --features render "$@" --test volume_link_race -- a_waiter
     ;;
   fuzz)
     seconds="${1:-10}"

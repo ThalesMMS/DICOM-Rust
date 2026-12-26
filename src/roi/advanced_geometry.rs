@@ -1,8 +1,5 @@
 use super::ImagePoint;
-use super::measure_reslice::MeasureSpacing;
 use crate::fmath;
-use crate::render::grid::nearest_index;
-use std::f64::consts::PI;
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Point2D {
     pub x: f64,
@@ -22,18 +19,6 @@ pub struct Line2D {
 pub struct Rectangle2D {
     pub min: Point2D,
     pub max: Point2D,
-}
-pub fn mean_axis_lines(points: [ImagePoint; 4]) -> (Line2D, Line2D, bool) {
-    let primary = Line2D {
-        start: midpoint(points[0], points[1]),
-        end: midpoint(points[2], points[3]),
-    };
-    let secondary = Line2D {
-        start: midpoint(points[0], points[3]),
-        end: midpoint(points[1], points[2]),
-    };
-    let valid = primary.start != primary.end && secondary.start != secondary.end;
-    (primary, secondary, valid)
 }
 pub fn triangle_perpendicular_bisectors(points: [ImagePoint; 3]) -> Option<[Line2D; 3]> {
     subpixel_triangle_perpendicular_bisectors([
@@ -98,76 +83,6 @@ pub fn subpixel_project_point_to_line(
     }
     let u = ((point.x - start.x) * dx + (point.y - start.y) * dy) / denominator;
     Some(Point2D::new(start.x + u * dx, start.y + u * dy))
-}
-pub fn perpendicular_line_points(
-    b_end: ImagePoint,
-    c_end: ImagePoint,
-    main_start: ImagePoint,
-    main_end: ImagePoint,
-) -> Option<[ImagePoint; 6]> {
-    let sub = subpixel_perpendicular_line_points(
-        point_2d(b_end),
-        point_2d(c_end),
-        point_2d(main_start),
-        point_2d(main_end),
-    )?;
-    Some([
-        ImagePoint::new(nearest_index(sub[0].x), nearest_index(sub[0].y)),
-        b_end,
-        ImagePoint::new(nearest_index(sub[2].x), nearest_index(sub[2].y)),
-        c_end,
-        main_start,
-        main_end,
-    ])
-}
-pub fn subpixel_perpendicular_line_points(
-    b_end: Point2D,
-    c_end: Point2D,
-    main_start: Point2D,
-    main_end: Point2D,
-) -> Option<[Point2D; 6]> {
-    let b_foot = subpixel_project_point_to_line(b_end, main_start, main_end)?;
-    let c_foot = subpixel_project_point_to_line(c_end, main_start, main_end)?;
-    Some([b_foot, b_end, c_foot, c_end, main_start, main_end])
-}
-pub fn dynamic_angle_deg(
-    line1_start: ImagePoint,
-    line1_end: ImagePoint,
-    line2_start: ImagePoint,
-    line2_end: ImagePoint,
-    spacing: MeasureSpacing,
-) -> Option<(f64, f64)> {
-    subpixel_dynamic_angle_deg(
-        point_2d(line1_start),
-        point_2d(line1_end),
-        point_2d(line2_start),
-        point_2d(line2_end),
-        spacing,
-    )
-}
-pub fn subpixel_dynamic_angle_deg(
-    line1_start: Point2D,
-    line1_end: Point2D,
-    line2_start: Point2D,
-    line2_end: Point2D,
-    spacing: MeasureSpacing,
-) -> Option<(f64, f64)> {
-    if !spacing.valid() {
-        return None;
-    }
-    let (x, y) = spacing.spacing_xy();
-    let v1x = (line1_end.x - line1_start.x) * x;
-    let v1y = (line1_end.y - line1_start.y) * y;
-    let v2x = (line2_end.x - line2_start.x) * x;
-    let v2y = (line2_end.y - line2_start.y) * y;
-    if fmath::hypot(v1x, v1y) == 0.0 || fmath::hypot(v2x, v2y) == 0.0 {
-        return None;
-    }
-    let mut delta = ((fmath::atan2(v1y, v1x) - fmath::atan2(v2y, v2x)).abs() * 180.0 / PI) % 180.0;
-    if delta > 90.0 {
-        delta = 180.0 - delta;
-    }
-    Some((delta, 360.0 - delta))
 }
 pub fn sphere_slice_radius_mm(radius_mm: f64, plane_offset_mm: f64) -> Option<f64> {
     if radius_mm <= 0.0 || !radius_mm.is_finite() || !plane_offset_mm.is_finite() {
@@ -374,10 +289,4 @@ pub(crate) fn finite_point(point: Point2D) -> bool {
 }
 pub(crate) fn finite_number(value: f64) -> bool {
     value.is_finite()
-}
-fn midpoint(a: ImagePoint, b: ImagePoint) -> Point2D {
-    Point2D::new(
-        a.x.wrapping_add(b.x) as f64 / 2.0,
-        a.y.wrapping_add(b.y) as f64 / 2.0,
-    )
 }

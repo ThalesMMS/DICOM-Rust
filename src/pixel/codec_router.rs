@@ -42,15 +42,13 @@ pub struct DecodeContext {
 }
 pub(crate) fn context_error(ctx: &Ctx) -> Option<PixelError> {
     Some(match ctx.err()? {
-        CtxKind::DeadlineExceeded => {
-            PixelError::custom(PixelErrorKind::Other, "context deadline exceeded")
-        }
-        _ => PixelError::custom(PixelErrorKind::Other, "context canceled"),
+        CtxKind::DeadlineExceeded => PixelError::custom(PixelErrorKind::Other, "deadline exceeded"),
+        _ => PixelError::custom(PixelErrorKind::Other, "canceled"),
     })
 }
 fn is_context_termination(err: &PixelError) -> bool {
     let text = err.to_string();
-    text.ends_with("context canceled") || text.ends_with("context deadline exceeded")
+    text.ends_with("canceled") || text.ends_with("deadline exceeded")
 }
 pub trait Codec: Send + Sync {
     fn decode(
@@ -466,7 +464,7 @@ fn table_attribute(obj: &Object, tag: Tag) -> Option<TableAttribute<'_>> {
         vr_ov: e.vr() == Vr::OV,
         value: match &e.value {
             Value::Raw(raw) => TableValue::Raw(raw),
-            _ => TableValue::Unsupported("core.Value"),
+            _ => TableValue::Unsupported("not raw bytes"),
         },
     })
 }
@@ -779,7 +777,7 @@ impl CodecRouter {
         let results = results.into_inner().unwrap_or_else(|e| e.into_inner());
         results
             .into_iter()
-            .map(|r| r.ok_or_else(|| PixelError::custom(PixelErrorKind::Other, "context canceled")))
+            .map(|r| r.ok_or_else(|| PixelError::custom(PixelErrorKind::Other, "canceled")))
             .collect()
     }
     #[allow(clippy::type_complexity)]

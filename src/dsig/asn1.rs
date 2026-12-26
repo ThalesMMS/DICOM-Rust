@@ -5,7 +5,7 @@ use std::fmt;
 pub(super) struct Asn1Error;
 impl fmt::Display for Asn1Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("asn1: structure error")
+        f.write_str("malformed ASN.1 structure")
     }
 }
 pub(super) type Result<T> = std::result::Result<T, Asn1Error>;

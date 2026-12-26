@@ -16,6 +16,7 @@ use super::{
     parse_frames, request_accept_header, resource_parts,
 };
 use crate::net::ul::Ctx;
+use crate::object::{Object, Tag};
 use std::io::{self, Read};
 type Served = Result<usize, (usize, ServerError)>;
 fn fail(err: ServerError) -> Served {
@@ -212,6 +213,23 @@ pub(super) fn header_with(content_type: &str, location: &str) -> Header {
     h.set("Content-Type", content_type);
     h.set("Content-Location", location);
     h
+}
+pub(super) fn set_sample_layout(header: &mut Header, dataset: &Object) {
+    let photometric = dataset
+        .get_string(Tag::new(0x0028, 0x0004))
+        .unwrap_or_default();
+    let photometric = photometric.trim_matches([' ', '\0']);
+    if photometric.is_empty()
+        || !photometric
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_' || b == b' ')
+    {
+        return;
+    }
+    header.set("Dicom-Photometric-Interpretation", photometric);
+    if let Ok(planar @ 0..=1) = dataset.get_int(Tag::new(0x0028, 0x0006)) {
+        header.set("Dicom-Planar-Configuration", &planar.to_string());
+    }
 }
 pub(super) fn retrieve_ref_matches(request: &RetrieveRequest, r: &InstanceRef) -> bool {
     if r.study_instance_uid != request.study_instance_uid {
@@ -952,7 +970,7 @@ fn single_query_value(query: &urlrules::Values, name: &str) -> Option<String> {
     }
     Some(values[0].clone())
 }
-fn parse_go_float(s: &str) -> Option<f64> {
+fn parse_float_text(s: &str) -> Option<f64> {
     crate::numtext::parse_float(s).ok()
 }
 fn parse_render_window(raw: &str) -> Result<ServerRenderWindow, ServerError> {
@@ -960,10 +978,10 @@ fn parse_render_window(raw: &str) -> Result<ServerRenderWindow, ServerError> {
     if parts.len() != 3 {
         return Err(ServerError::InvalidRequest);
     }
-    let center = parse_go_float(parts[0])
+    let center = parse_float_text(parts[0])
         .filter(|v| v.is_finite())
         .ok_or(ServerError::InvalidRequest)?;
-    let width = parse_go_float(parts[1])
+    let width = parse_float_text(parts[1])
         .filter(|v| v.is_finite() && *v > 0.0)
         .ok_or(ServerError::InvalidRequest)?;
     if !matches!(parts[2], "linear" | "linear-exact" | "sigmoid") {
@@ -1039,7 +1057,7 @@ impl Inner {
             if part.is_empty() {
                 continue;
             }
-            let value = parse_go_float(part)
+            let value = parse_float_text(part)
                 .filter(|v| {
                     v.is_finite()
                         && v.abs() <= self.limits.max_rendered_pixels as f64

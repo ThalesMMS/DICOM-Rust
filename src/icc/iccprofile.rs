@@ -2,7 +2,7 @@ use super::build::{fixed, xyz};
 use super::pad4;
 pub fn srgb() -> Vec<u8> {
     let mut tags: Vec<(&[u8; 4], Vec<u8>)> = vec![
-        (b"desc", mluc("dcm-rust sRGB v4")),
+        (b"desc", mluc("dicom-rust sRGB v4")),
         (b"cprt", mluc("Public domain")),
         (b"wtpt", xyz(0.9642, 1.0, 0.8249)),
         (b"rXYZ", xyz(0.4360747, 0.2225045, 0.0139322)),

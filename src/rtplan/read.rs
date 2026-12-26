@@ -450,7 +450,7 @@ impl Reader {
                     &device_path,
                     "Number of Leaf/Jaw Pairs",
                 ),
-                leaf_boundaries: NilFloats(self.numbers(
+                leaf_boundaries: OptionalFloats(self.numbers(
                     device,
                     tagLeafPositionBoundaries,
                     &device_path,

@@ -36,7 +36,7 @@ impl LutAdjustment {
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LutOptions {
-    pub legacy: bool,
+    pub lenient: bool,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Lut {
@@ -151,8 +151,8 @@ pub fn encode_lut_data(entries: &[u16], bits_per_entry: i64) -> Vec<u8> {
     }
     entries.iter().flat_map(|e| e.to_le_bytes()).collect()
 }
-fn legacy_error(data: bool, detail: String) -> DisplayError {
-    DisplayError::LegacyLut { data, detail }
+fn encoding_error(data: bool, detail: String) -> DisplayError {
+    DisplayError::NonstandardLut { data, detail }
 }
 fn decode_lut_data(
     raw: &[u8],
@@ -165,8 +165,8 @@ fn decode_lut_data(
         return Err(DisplayError::InvalidLutData("no LUT data".into()));
     }
     let mut adjustments = Vec::new();
-    if !(8..=16).contains(&bits_per_entry) && !options.legacy {
-        return Err(legacy_error(
+    if !(8..=16).contains(&bits_per_entry) && !options.lenient {
+        return Err(encoding_error(
             false,
             format!("bits per entry {bits_per_entry}, want 8 to 16"),
         ));
@@ -185,8 +185,8 @@ fn decode_lut_data(
     let len = words.len() as i64;
     if len == (count + 1) / 2 && (count > 1 || bits_per_entry == 8) {
         if bits_per_entry != 8 {
-            if !options.legacy {
-                return Err(legacy_error(
+            if !options.lenient {
+                return Err(encoding_error(
                     true,
                     format!(
                         "{len} words hold {count} packed 8-bit entries, but bits per entry is {bits_per_entry}"
@@ -201,8 +201,8 @@ fn decode_lut_data(
         return Ok((entries, 8, adjustments));
     }
     if len != count {
-        if !options.legacy {
-            return Err(legacy_error(
+        if !options.lenient {
+            return Err(encoding_error(
                 true,
                 format!("{len} data words for {count} entries of {bits_per_entry} bits"),
             ));
@@ -221,8 +221,8 @@ pub(super) fn word_lut_depth(
     let largest = max_entry(&entries);
     let eight_bit = eight_bit_values(&entries);
     if !(8..=16).contains(&bits_per_entry) {
-        if !options.legacy {
-            return Err(legacy_error(
+        if !options.lenient {
+            return Err(encoding_error(
                 false,
                 format!("bits per entry {bits_per_entry}, want 8 to 16"),
             ));
@@ -230,10 +230,10 @@ pub(super) fn word_lut_depth(
         let len = 16 - largest.leading_zeros() as i64;
         bits_per_entry = len.clamp(8, 16);
         adjustments.push(LutAdjustment::BitsInferred);
-    } else if options.legacy && bits_per_entry == 16 && eight_bit {
+    } else if options.lenient && bits_per_entry == 16 && eight_bit {
         adjustments.push(LutAdjustment::EightBitValues);
         return Ok((mask_entries(&entries, 8), 8, adjustments));
-    } else if options.legacy && bits_per_entry == 8 && !eight_bit {
+    } else if options.lenient && bits_per_entry == 8 && !eight_bit {
         bits_per_entry = 16;
         adjustments.push(LutAdjustment::SixteenBitValues);
     } else if bits_per_entry == 8 && one_entry_per_word {
@@ -241,8 +241,8 @@ pub(super) fn word_lut_depth(
     }
     let limit = ((1u32 << bits_per_entry) - 1) as u16;
     if largest > limit {
-        if !options.legacy {
-            return Err(legacy_error(
+        if !options.lenient {
+            return Err(encoding_error(
                 true,
                 format!("entry {largest} exceeds {bits_per_entry} bits per entry"),
             ));

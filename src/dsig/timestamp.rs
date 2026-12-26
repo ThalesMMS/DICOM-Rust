@@ -315,7 +315,7 @@ fn parse_generalized_time(tag: u8, body: &[u8]) -> Result<DateTime<Utc>, Fail> {
                 .and_utc(),
         )
     };
-    parse().ok_or_else(|| Fail::new(format!("genTime {}: parsing time", quote(&text))))
+    parse().ok_or_else(|| Fail::new(format!("genTime {} is not a valid time", quote(&text))))
 }
 fn parse_timestamp_token(
     token: &[u8],

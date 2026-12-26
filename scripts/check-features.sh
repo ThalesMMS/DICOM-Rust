@@ -10,9 +10,9 @@ python() {
   if python3 -c '' >/dev/null 2>&1; then python3 "$@"; else command python "$@"; fi
 }
 case "$mode" in
-  check) cmd=(check -p "$pkg" --lib --tests); tail=() ;;
-  clippy) cmd=(clippy -p "$pkg" --all-targets); tail=(-- -D warnings) ;;
-  test) cmd=(test -p "$pkg"); tail=() ;;
+  check) cmd=(check -p "$pkg" --lib --tests) ;;
+  clippy) cmd=(clippy -p "$pkg" --all-targets) ;;
+  test) cmd=(test -p "$pkg") ;;
   *) echo "unknown mode: $mode (check, clippy, test)" >&2; exit 2 ;;
 esac
 features="$(cargo metadata --format-version 1 --no-deps \
@@ -27,16 +27,20 @@ pairs=(
   "deid-encrypted,dicomweb"
 )
 app="net,dicomweb,codecs,render,codes,dsig,deid-encrypted"
+run_cargo() {
+  if [ "$mode" = clippy ]; then set -- "$@" -- -D warnings; fi
+  cargo "$@"
+}
 run() {
   echo "== dicom-rust: $*" >&2
-  if ! cargo "${cmd[@]}" "$@" "${tail[@]}"; then
-    echo "FAILED: cargo ${cmd[*]} $* ${tail[*]}" >&2
+  if ! run_cargo "${cmd[@]}" "$@"; then
+    echo "FAILED: cargo ${cmd[*]} $*" >&2
     exit 1
   fi
 }
 if [ "$mode" != test ] && cargo hack --version >/dev/null 2>&1; then
   echo "== dicom-rust: cargo hack --each-feature" >&2
-  cargo hack "${cmd[@]}" --each-feature "$@" "${tail[@]}"
+  run_cargo hack "${cmd[@]}" --each-feature "$@"
 else
   run --no-default-features "$@"
   for f in $features; do

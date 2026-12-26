@@ -45,8 +45,8 @@ impl Error {
     }
     fn context(kind: CtxKind) -> Error {
         let text = match kind {
-            CtxKind::DeadlineExceeded => "context deadline exceeded",
-            _ => "context canceled",
+            CtxKind::DeadlineExceeded => "deadline exceeded",
+            _ => "canceled",
         };
         Error {
             kind: ErrorKind::Context(kind),

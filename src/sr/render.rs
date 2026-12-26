@@ -44,8 +44,8 @@ pub struct RenderedDocument {
     pub truncated: i64,
 }
 pub(crate) type Contexts = HashMap<String, ContentItemCodeContexts>;
-fn nil_document() -> SrError {
-    SrError::new(Kind::NilDocument, "")
+fn missing_document() -> SrError {
+    SrError::new(Kind::MissingDocument, "")
 }
 fn defaults(mut opts: RenderOptions) -> RenderOptions {
     if opts.max_items <= 0 {
@@ -68,7 +68,7 @@ pub(crate) fn render_items_with_contexts(
     contexts: Option<&Contexts>,
 ) -> Result<RenderedDocument, SrError> {
     let Some(doc) = doc else {
-        return Err(nil_document());
+        return Err(missing_document());
     };
     let opts = defaults(opts.clone());
     let mut out = render_header(doc, &opts, contexts);
@@ -642,7 +642,7 @@ pub(crate) fn render_presentation_with_contexts(
     contexts: Option<&Contexts>,
 ) -> Result<PresentationDocument, SrError> {
     let Some(doc) = doc else {
-        return Err(nil_document());
+        return Err(missing_document());
     };
     let opts = defaults(opts.clone());
     let r = Renderer {

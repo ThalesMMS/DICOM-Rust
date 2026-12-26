@@ -195,9 +195,9 @@ fn resample_fractions_into(
     let (mut eval_lo, mut eval_hi) = ([0.0f64; 3], [0.0f64; 3]);
     if filled {
         let mut grown = bounds;
-        for i in 0..3 {
+        for (i, limit) in limits.into_iter().enumerate() {
             grown.min[i] = (bounds.min[i] - 1).max(0);
-            grown.max[i] = (bounds.max[i] + 1).min(limits[i]);
+            grown.max[i] = (bounds.max[i] + 1).min(limit);
         }
         (eval_lo, eval_hi) = sm.box_extent(grown);
     }

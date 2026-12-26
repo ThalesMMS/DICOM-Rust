@@ -81,8 +81,8 @@ impl Sentinel {
             }
             Sentinel::TargetNotFound => "dicom: JPIP target not found",
             Sentinel::UnsupportedTarget => "dicom: pixel data cannot be served as JPIP codestreams",
-            Sentinel::Canceled => "context canceled",
-            Sentinel::DeadlineExceeded => "context deadline exceeded",
+            Sentinel::Canceled => "canceled",
+            Sentinel::DeadlineExceeded => "deadline exceeded",
         }
     }
 }

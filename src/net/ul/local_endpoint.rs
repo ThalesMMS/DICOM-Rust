@@ -328,7 +328,7 @@ impl SourcePortDialer {
                 Some(d) => {
                     let left = d.saturating_duration_since(Instant::now());
                     if left.is_zero() {
-                        return Err(io::Error::new(io::ErrorKind::TimedOut, "i/o timeout"));
+                        return Err(io::Error::new(io::ErrorKind::TimedOut, "timed out"));
                     }
                     Some(left)
                 }

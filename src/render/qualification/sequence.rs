@@ -4,8 +4,8 @@ use crate::fmath;
 use crate::render::GeometryAffine;
 use crate::render::view_state::{
     Interpolation, MprViewState, Projection, SLAB_MIP, SLAB_NONE, TransferLut, TransferSample,
-    VIEW_STATE_CONTRACT_VERSION, VIEW_STATE_CONTRACT_VERSION_V4, VIEW_STATE_HEADER_SIZES,
-    VR_MODE_DVR, ViewKind, ViewState, VrViewState, freeze_view_state, validate_view_state,
+    VIEW_STATE_CONTRACT_VERSION, VIEW_STATE_CONTRACT_VERSION_V4, VR_MODE_DVR, ViewKind, ViewState,
+    VrViewState, freeze_view_state, validate_view_state,
 };
 use crate::render::vr_transfer::{DEFAULT_VR_OPACITY_UNIT_DISTANCE_MM, VrLightingMaterial};
 use crate::textfmt::quote;
@@ -247,7 +247,6 @@ fn build_mpr_sequence(
         ) = spec;
         let state = ViewState {
             contract_version: VIEW_STATE_CONTRACT_VERSION,
-            struct_size: VIEW_STATE_HEADER_SIZES[VIEW_STATE_CONTRACT_VERSION as usize],
             kind: ViewKind::MPR,
             volume_generation,
             view_generation: generation,
@@ -312,13 +311,12 @@ fn build_vr_sequence(volume_generation: u64, first_view_generation: u64) -> Resu
     for (index, (position, id)) in cameras.into_iter().zip(ids).enumerate() {
         let presentation = if index >= 2 { 2 } else { 1 };
         let material = if index >= 2 {
-            VrLightingMaterial::glossy_vascular()
+            VrLightingMaterial::glossy()
         } else {
             VrLightingMaterial::basic_clinical()
         };
         let state = ViewState {
             contract_version: VIEW_STATE_CONTRACT_VERSION_V4,
-            struct_size: VIEW_STATE_HEADER_SIZES[VIEW_STATE_CONTRACT_VERSION_V4 as usize],
             kind: ViewKind::VR,
             volume_generation,
             view_generation: first_view_generation + index as u64,

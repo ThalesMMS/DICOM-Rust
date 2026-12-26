@@ -106,7 +106,7 @@ impl fmt::Display for Error {
             Error::NoFiniteCandidate => f.write_str("optimize: no finite search candidate"),
             Error::LbfgsbResourceLimit => f.write_str("optimize: L-BFGS-B resource limit"),
             Error::LbfgsbModel => f.write_str("optimize: unusable L-BFGS-B numerical model"),
-            Error::Canceled => f.write_str("context canceled"),
+            Error::Canceled => f.write_str("canceled"),
             Error::Callback(e) => write!(f, "{e}"),
         }
     }

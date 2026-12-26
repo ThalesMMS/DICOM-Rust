@@ -253,13 +253,13 @@ fn cpr_slab_sample_count(req: &CprRequest) -> Result<i64, CprError> {
     }
     Ok(req.thickness)
 }
-fn cpr_slab_sample_offsets(req: &CprRequest, legacy_step: f64) -> Result<Vec<f64>, CprError> {
+fn cpr_slab_sample_offsets(req: &CprRequest, sample_step: f64) -> Result<Vec<f64>, CprError> {
     let count = cpr_slab_sample_count(req)?;
     if count == 0 {
         return Ok(Vec::new());
     }
-    let legacy_step = if positive_finite(legacy_step) {
-        legacy_step
+    let sample_step = if positive_finite(sample_step) {
+        sample_step
     } else {
         1.0
     };
@@ -271,7 +271,7 @@ fn cpr_slab_sample_offsets(req: &CprRequest, legacy_step: f64) -> Result<Vec<f64
     }
     let half = (count - 1) as f64 / 2.0;
     Ok((0..count)
-        .map(|i| (i as f64 - half) * legacy_step)
+        .map(|i| (i as f64 - half) * sample_step)
         .collect())
 }
 pub(crate) fn rotate_cpr_basis(normal: Vec3, tangent: Vec3, degrees: f64) -> (Vec3, Vec3) {

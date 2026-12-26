@@ -188,7 +188,7 @@ fn produce(
     emit: &mut dyn FnMut(Item) -> bool,
 ) -> Result<(), ScanError> {
     if exceeds(root, o.max_path_bytes) {
-        return Err(ScanError::limit("MaxPathBytes"));
+        return Err(ScanError::limit("max_path_bytes"));
     }
     let Ok(info) = std::fs::symlink_metadata(root) else {
         emit(fs_err(root));
@@ -198,14 +198,14 @@ fn produce(
     let mut count_file = || {
         file_count += 1;
         if file_count > o.max_files {
-            return Err(ScanError::limit("MaxFiles"));
+            return Err(ScanError::limit("max_files"));
         }
         Ok(())
     };
     let queue =
         |path: &str, read_path: &str, info: Metadata, emit: &mut dyn FnMut(Item) -> bool| {
             if exceeds(path, o.max_path_bytes) || exceeds(read_path, o.max_path_bytes) {
-                return Err(ScanError::limit("MaxPathBytes"));
+                return Err(ScanError::limit("max_path_bytes"));
             }
             if let Some(filter) = filter {
                 let selected =
@@ -292,7 +292,7 @@ fn produce(
                 .to_string_lossy()
                 .into_owned();
             if exceeds(&path, o.max_path_bytes) {
-                return Err(ScanError::limit("MaxPathBytes"));
+                return Err(ScanError::limit("max_path_bytes"));
             }
             let Ok(entry_info) = std::fs::symlink_metadata(&path) else {
                 emit(fs_err(&path));
@@ -329,11 +329,11 @@ fn produce(
             if entry_info.is_dir() {
                 let next = depth + 1;
                 if next > o.max_depth {
-                    return Err(ScanError::limit("MaxDepth"));
+                    return Err(ScanError::limit("max_depth"));
                 }
                 directory_count += 1;
                 if directory_count > o.max_directories {
-                    return Err(ScanError::limit("MaxDirectories"));
+                    return Err(ScanError::limit("max_directories"));
                 }
                 directories.push((path, next, entry_info));
                 continue;
@@ -393,7 +393,7 @@ pub fn scan(
         if result.err.is_some() {
             error_count += 1;
             if error_count > o.max_errors {
-                *terminal = Some(ScanError::limit("MaxErrors"));
+                *terminal = Some(ScanError::limit("max_errors"));
                 return false;
             }
         }

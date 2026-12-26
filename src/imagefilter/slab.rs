@@ -95,7 +95,9 @@ pub fn filter_slabs(
     let (Some(f), Some(src), Some(dst)) = (f, src, dst) else {
         return (
             res,
-            Err(FilterError::invalid("nil filter, source or destination")),
+            Err(FilterError::invalid(
+                "missing filter, source or destination",
+            )),
         );
     };
     if voxel_count(dims).is_none() {

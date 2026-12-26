@@ -19,7 +19,10 @@ where
         return (a.moments(), Some(err));
     }
     let Some(visit) = visit else {
-        return (a.moments(), Some(Error::msg("roi: nil intensity visitor")));
+        return (
+            a.moments(),
+            Some(Error::msg("roi: missing intensity visitor")),
+        );
     };
     let mut err = visit(&mut |v: f64| {
         if let Some(err) = ctx_err(ctx) {

@@ -111,7 +111,7 @@ fn write_exact(destination: &mut dyn Write, payload: &[u8]) -> std::io::Result<(
     if written != payload.len() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::WriteZero,
-            "short write",
+            "incomplete write",
         ));
     }
     Ok(())

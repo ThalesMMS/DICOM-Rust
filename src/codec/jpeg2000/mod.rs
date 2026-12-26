@@ -59,33 +59,23 @@ pub enum ErrorKind {
 impl ErrorKind {
     pub fn text(self) -> &'static str {
         match self {
-            ErrorKind::UnsupportedMetadata => "jpeg2000adapter: unsupported JPEG 2000 metadata",
+            ErrorKind::UnsupportedMetadata => "jpeg2000: unsupported JPEG 2000 metadata",
             ErrorKind::UnsupportedFragmentLayout => {
-                "jpeg2000adapter: unsupported JPEG 2000 fragment layout"
+                "jpeg2000: unsupported JPEG 2000 fragment layout"
             }
-            ErrorKind::ImageSizeMismatch => {
-                "jpeg2000adapter: decoded image size does not match metadata"
-            }
-            ErrorKind::MalformedCodestream => {
-                "jpeg2000adapter: malformed JPEG 2000 / HTJ2K codestream"
-            }
-            ErrorKind::DecoderUnavailable => "jpeg2000adapter: decoder unavailable",
+            ErrorKind::ImageSizeMismatch => "jpeg2000: decoded image size does not match metadata",
+            ErrorKind::MalformedCodestream => "jpeg2000: malformed JPEG 2000 / HTJ2K codestream",
+            ErrorKind::DecoderUnavailable => "jpeg2000: decoder unavailable",
             ErrorKind::SignednessMismatch => {
-                "jpeg2000adapter: codestream signedness contradicts PixelRepresentation"
+                "jpeg2000: codestream signedness contradicts PixelRepresentation"
             }
             ErrorKind::UnsupportedCodestreamFeature => {
-                "jpeg2000adapter: unsupported JPEG 2000 codestream feature"
+                "jpeg2000: unsupported JPEG 2000 codestream feature"
             }
-            ErrorKind::Jp2Wrapped => {
-                "jpeg2000adapter: JP2 container instead of a JPEG 2000 codestream"
-            }
-            ErrorKind::SampleOutOfRange => {
-                "jpeg2000adapter: decoded sample outside the BitsStored range"
-            }
-            ErrorKind::InvalidReduction => {
-                "jpeg2000adapter: reduction beyond the decomposition levels"
-            }
-            ErrorKind::ResourceLimit => "jpeg2000adapter: JPEG 2000 resource limit exceeded",
+            ErrorKind::Jp2Wrapped => "jpeg2000: JP2 container instead of a JPEG 2000 codestream",
+            ErrorKind::SampleOutOfRange => "jpeg2000: decoded sample outside the BitsStored range",
+            ErrorKind::InvalidReduction => "jpeg2000: reduction beyond the decomposition levels",
+            ErrorKind::ResourceLimit => "jpeg2000: JPEG 2000 resource limit exceeded",
             ErrorKind::InvalidMetadata => "dicom: invalid pixel data metadata",
             ErrorKind::MissingMetadata => "dicom: missing required pixel data metadata",
             ErrorKind::CodecNotFound => "dicom: no pixel data codec registered for transfer syntax",

@@ -17,7 +17,7 @@ const AXIS: (f64, f64) = (9.7, 9.75);
 fn volume(value: impl Fn(Vec3) -> f64) -> Arc<Volume> {
     let window = WindowLevel::new(200.0, 800.0);
     let mut stack = Stack::new(Vec::new());
-    stack.uid = "1.2.826.0.1.3680043.10.1561.78".into();
+    stack.uid = "1.2.826.0.1.3680043.10.1010.78".into();
     stack.default_window = window.clone();
     stack.pixel_spacing = vec![SPACING, SPACING];
     stack.slice_thickness = SPACING;
@@ -45,7 +45,7 @@ fn volume(value: impl Fn(Vec3) -> f64) -> Arc<Volume> {
             }
         }
         let frame = Frame {
-            sop_instance_uid: format!("1.2.826.0.1.3680043.10.1561.78.{}", z + 1),
+            sop_instance_uid: format!("1.2.826.0.1.3680043.10.1010.78.{}", z + 1),
             metadata: Metadata {
                 rows: SIDE as u16,
                 columns: SIDE as u16,

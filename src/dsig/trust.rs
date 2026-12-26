@@ -441,22 +441,14 @@ impl X509Certificate {
             return Err(X509Error::Invalid(
                 Box::new(self.clone()),
                 REASON_EXPIRED,
-                format!(
-                    "current time {} is before {}",
-                    format(at),
-                    utc(&self.not_before)
-                ),
+                format!("{} is before {}", format(at), utc(&self.not_before)),
             ));
         }
         if *at > self.not_after {
             return Err(X509Error::Invalid(
                 Box::new(self.clone()),
                 REASON_EXPIRED,
-                format!(
-                    "current time {} is after {}",
-                    format(at),
-                    utc(&self.not_after)
-                ),
+                format!("{} is after {}", format(at), utc(&self.not_after)),
             ));
         }
         if cert_type == CertType::Intermediate && (!self.basic_constraints_valid || !self.is_ca) {
@@ -503,7 +495,7 @@ fn check_signed_by(
         [1, 2, 840, 10045, 4, 3, 4] => (false, MacAlgorithm::Sha512),
         _ => {
             return Err(X509Error::Other(
-                "x509: cannot verify signature: algorithm unimplemented".into(),
+                "unsupported certificate signature algorithm".into(),
             ));
         }
     };
@@ -513,18 +505,20 @@ fn check_signed_by(
             if pubkey::rsa_verify(n, e, &hash.digest_info(&digest, true), signature) {
                 Ok(())
             } else {
-                Err(X509Error::Other("crypto/rsa: verification error".into()))
+                Err(X509Error::Other("the RSA signature does not match".into()))
             }
         }
         (PublicKey::Ecdsa { curve, x, y }, false) => {
             if pubkey::ecdsa_verify(*curve, x, y, &digest, signature) {
                 Ok(())
             } else {
-                Err(X509Error::Other("x509: ECDSA verification failure".into()))
+                Err(X509Error::Other(
+                    "the ECDSA signature does not match".into(),
+                ))
             }
         }
         (key, _) => Err(X509Error::Other(format!(
-            "x509: signature algorithm specifies an {} public key, but have public key of type {}",
+            "the signature algorithm needs an {} public key, the certificate has one of type {}",
             if rsa { "RSA" } else { "ECDSA" },
             key.type_label()
         ))),
@@ -553,36 +547,36 @@ impl std::fmt::Display for X509Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             X509Error::UnknownAuthority(None) => {
-                f.write_str("x509: certificate signed by unknown authority")
+                f.write_str("the certificate is not signed by a trusted authority")
             }
             X509Error::UnknownAuthority(Some((err, name))) => write!(
                 f,
-                "x509: certificate signed by unknown authority (possibly because of {} while trying to verify candidate authority certificate {})",
-                crate::textfmt::quote(err),
-                crate::textfmt::quote(name)
+                "the certificate is not signed by a trusted authority (candidate authority {}: {})",
+                crate::textfmt::quote(name),
+                crate::textfmt::quote(err)
             ),
             X509Error::Invalid(_, reason, detail) => f.write_str(&match *reason {
                 REASON_NOT_AUTHORIZED_TO_SIGN => {
-                    "x509: certificate is not authorized to sign other certificates".into()
+                    "the certificate may not sign other certificates".into()
                 }
                 REASON_EXPIRED => {
-                    format!("x509: certificate has expired or is not yet valid: {detail}")
+                    format!("the certificate is outside its validity period: {detail}")
                 }
                 REASON_TOO_MANY_INTERMEDIATES => {
-                    "x509: too many intermediates for path length constraint".into()
+                    "more intermediate certificates than the path length allows".into()
                 }
-                REASON_INCOMPATIBLE_USAGE => {
-                    "x509: certificate specifies an incompatible key usage".into()
-                }
+                REASON_INCOMPATIBLE_USAGE => "the certificate does not allow this key usage".into(),
                 REASON_NAME_MISMATCH => {
-                    "x509: issuer name does not match subject from issuing certificate".into()
+                    "the issuer name differs from the subject of the issuing certificate".into()
                 }
-                _ => "x509: unknown error".into(),
+                _ => "the certificate is not valid".into(),
             }),
-            X509Error::UnhandledCritical => f.write_str("x509: unhandled critical extension"),
-            X509Error::ConstraintViolation => f.write_str(
-                "x509: invalid signature: parent certificate cannot sign this kind of certificate",
-            ),
+            X509Error::UnhandledCritical => {
+                f.write_str("the certificate has an unsupported critical extension")
+            }
+            X509Error::ConstraintViolation => {
+                f.write_str("the issuing certificate may not sign this kind of certificate")
+            }
             X509Error::Other(text) => f.write_str(text),
         }
     }
@@ -885,7 +879,7 @@ pub fn verify_timestamp_trusted(
     };
     let at = opts.time.unwrap_or_else(now);
     let verified = X509Certificate::parse(&info.certificate.raw)
-        .ok_or_else(|| X509Error::Other("x509: malformed certificate".into()))
+        .ok_or_else(|| X509Error::Other("malformed certificate".into()))
         .and_then(|leaf| verify_chain(&leaf, roots, opts.intermediates.as_ref(), at, &[8]));
     match verified {
         Ok(chains) => Ok(TrustedTimestamp {
@@ -905,7 +899,7 @@ fn verification_time(sig: &Signature, opts: &TrustOptions) -> Result<DateTime<Fi
         if opts.timestamp_roots.is_none() {
             return Err(Error::new(
                 Kind::TimestampUntrusted,
-                "AtTimestampTime without TimestampRoots",
+                "at_timestamp_time without timestamp_roots",
             ));
         }
         let info = verify_timestamp_trusted(sig, &timestamp_options(opts)).map_err(|(_, e)| e)?;
@@ -1216,14 +1210,14 @@ impl Timestamper for HttpTimestamper {
             Ok(r) => r,
             Err(TransportError::Timeout) if ctx.err().is_some() => {
                 return Err(fail(&format!(
-                    "Post {}: context deadline exceeded",
+                    "{}: deadline exceeded",
                     crate::textfmt::quote(&self.url)
                 ))
                 .with_kind(Kind::ContextDeadline));
             }
             Err(_) => {
                 return Err(fail(&format!(
-                    "Post {}: transport failure",
+                    "{}: transport failure",
                     crate::textfmt::quote(&self.url)
                 )));
             }

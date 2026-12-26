@@ -37,27 +37,27 @@ impl MprLimits {
 pub(crate) fn invalid_field(field: &str) -> RenderError {
     RenderError::new(
         ErrorKind::MprInvalidInput,
-        format!("dicom/render: invalid MPR input: {field}"),
+        format!("render: invalid MPR input: {field}"),
     )
 }
 pub(crate) fn limited_field(field: &str) -> RenderError {
     RenderError::new(
         ErrorKind::MprResourceLimit,
-        format!("dicom/render: MPR resource limit exceeded: {field}"),
+        format!("render: MPR resource limit exceeded: {field}"),
     )
 }
 pub(crate) fn normalize_mpr_limits(mut limits: MprLimits) -> Result<MprLimits, RenderError> {
     if limits.max_output_dimension < 0 {
-        return Err(invalid_field("MaxOutputDimension"));
+        return Err(invalid_field("max_output_dimension"));
     }
     if limits.max_output_pixels < 0 {
-        return Err(invalid_field("MaxOutputPixels"));
+        return Err(invalid_field("max_output_pixels"));
     }
     if limits.max_working_bytes < 0 {
-        return Err(invalid_field("MaxWorkingBytes"));
+        return Err(invalid_field("max_working_bytes"));
     }
     if limits.max_slab_samples < 0 {
-        return Err(invalid_field("MaxSlabSamples"));
+        return Err(invalid_field("max_slab_samples"));
     }
     let d = MprLimits::defaults();
     if limits.max_output_dimension == 0 || limits.max_output_dimension > d.max_output_dimension {
@@ -83,37 +83,37 @@ pub fn validate_mpr_output(
 ) -> Result<MprLimits, RenderError> {
     let limits = normalize_mpr_limits(limits)?;
     if width <= 0 {
-        return Err(invalid_field("Width"));
+        return Err(invalid_field("width"));
     }
     if height <= 0 {
-        return Err(invalid_field("Height"));
+        return Err(invalid_field("height"));
     }
     if slab_samples <= 0 {
-        return Err(invalid_field("SlabSamples"));
+        return Err(invalid_field("slab_samples"));
     }
     if width > limits.max_output_dimension {
-        return Err(limited_field("Width"));
+        return Err(limited_field("width"));
     }
     if height > limits.max_output_dimension {
-        return Err(limited_field("Height"));
+        return Err(limited_field("height"));
     }
     if slab_samples > limits.max_slab_samples {
-        return Err(limited_field("SlabSamples"));
+        return Err(limited_field("slab_samples"));
     }
     if retained_bytes_per_pixel <= 0 {
-        return Err(invalid_field("BytesPerPixel"));
+        return Err(invalid_field("bytes_per_pixel"));
     }
     let pixels = width.wrapping_mul(height);
     if pixels <= 0 || pixels > limits.max_output_pixels {
-        return Err(limited_field("OutputPixels"));
+        return Err(limited_field("output_pixels"));
     }
     let extra = slab_samples - 1;
     if extra > (i64::MAX - retained_bytes_per_pixel) / 8 {
-        return Err(limited_field("WorkingBytes"));
+        return Err(limited_field("working_bytes"));
     }
     let per_pixel = retained_bytes_per_pixel + extra * 8;
     if pixels > i64::MAX / per_pixel || pixels * per_pixel > limits.max_working_bytes {
-        return Err(limited_field("WorkingBytes"));
+        return Err(limited_field("working_bytes"));
     }
     Ok(limits)
 }
@@ -142,7 +142,7 @@ pub fn validate_mpr_reslice(
     limits: MprLimits,
 ) -> Result<MprLimits, RenderError> {
     if !valid_mpr_plane(plane) {
-        return Err(invalid_field("Plane"));
+        return Err(invalid_field("plane"));
     }
     validate_mpr_output(
         width,
@@ -554,7 +554,7 @@ fn render_cached_mpr_plane(
         pixels,
     )))
 }
-pub(crate) fn mip_projection_range(center: i64, thickness: i64, count: i64) -> (i64, i64) {
+pub fn mip_projection_range(center: i64, thickness: i64, count: i64) -> (i64, i64) {
     if count <= 1 {
         return (0, 0);
     }
@@ -592,6 +592,9 @@ impl SlabAcc {
         }
     }
     fn add(&mut self, v: f64) {
+        if !v.is_finite() {
+            return;
+        }
         match self.mode {
             SlabMode::MinIp => {
                 if self.count == 0 || v < self.acc {

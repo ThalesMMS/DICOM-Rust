@@ -116,9 +116,9 @@ pub fn chan_vese(
         }
         o.region_size = sizes;
     }
-    for a in 0..3 {
+    for (a, size) in sizes.into_iter().enumerate() {
         let n = o.region_size[a];
-        if n <= 0 || o.region_origin[a] < 0 || o.region_origin[a] > sizes[a] - n {
+        if n <= 0 || o.region_origin[a] < 0 || o.region_origin[a] > size - n {
             return Err(invalid("region"));
         }
     }
@@ -516,8 +516,8 @@ impl CvState {
                 i / self.stride[2],
             ];
             let mut magnitude = o.gradient_epsilon * o.gradient_epsilon;
-            for a in 0..3 {
-                if coords[a] + 1 < self.size[a] && self.available[i + self.stride[a]] {
+            for (a, coord) in coords.into_iter().enumerate() {
+                if coord + 1 < self.size[a] && self.available[i + self.stride[a]] {
                     let g = (self.h[i + self.stride[a]] - self.h[i]) / self.spacing[a];
                     self.flux[a][i] = g;
                     magnitude += g * g;
@@ -559,12 +559,12 @@ impl CvState {
                     i / self.stride[2],
                 ];
                 let mut div = 0.0f64;
-                for a in 0..3 {
+                for (a, coord) in coords.into_iter().enumerate() {
                     if self.size[a] <= 1 {
                         continue;
                     }
                     div += self.flux[a][i] / self.spacing[a];
-                    if coords[a] > 0 && self.available[i - self.stride[a]] {
+                    if coord > 0 && self.available[i - self.stride[a]] {
                         div -= self.flux[a][i - self.stride[a]] / self.spacing[a];
                     }
                 }

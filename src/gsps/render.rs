@@ -79,7 +79,7 @@ impl Raster {
     pub fn gray(rect: Rect) -> Raster {
         Raster::new(rect, 1)
     }
-    pub fn nrgba(rect: Rect) -> Raster {
+    pub fn straight_rgba(rect: Rect) -> Raster {
         Raster::new(rect, 4)
     }
     fn new(rect: Rect, channels: usize) -> Raster {
@@ -109,7 +109,7 @@ impl Raster {
             self.pixels[o] = v;
         }
     }
-    fn nrgba_at(&self, x: i64, y: i64) -> [u8; 4] {
+    fn straight_rgba_at(&self, x: i64, y: i64) -> [u8; 4] {
         if !self.rect.contains(x, y) {
             return [0; 4];
         }
@@ -121,7 +121,7 @@ impl Raster {
             self.pixels[o + 3],
         ]
     }
-    fn set_nrgba(&mut self, x: i64, y: i64, c: [u8; 4]) {
+    fn set_straight_rgba(&mut self, x: i64, y: i64, c: [u8; 4]) {
         if self.rect.contains(x, y) {
             let o = self.offset(x, y);
             self.pixels[o..o + 4].copy_from_slice(&c);
@@ -292,7 +292,7 @@ pub fn render(
     opts: &RenderOptions<'_>,
 ) -> Result<GrayImage, Error> {
     let Some(state) = state else {
-        return Err(invalid("state is nil"));
+        return Err(invalid("state is missing"));
     };
     let mut target = target.clone();
     if target.rows == 0 && target.columns == 0 {
@@ -577,7 +577,7 @@ impl<'a> Canvas<'a> {
                     xs.push(a.x + (cy - a.y) * (bb.x - a.x) / (bb.y - a.y));
                 }
             }
-            sort_float64s(&mut xs);
+            sort_f64(&mut xs);
             let mut i = 0;
             while i + 1 < xs.len() {
                 let from = b.min_x.max(f64_to_i64((xs[i] - 0.5).ceil()));
@@ -633,7 +633,7 @@ impl<'a> Canvas<'a> {
         font.draw(self.dst, x, y, line, value);
     }
 }
-fn sort_float64s(xs: &mut [f64]) {
+fn sort_f64(xs: &mut [f64]) {
     xs.sort_by(|a, b| match (a.is_nan(), b.is_nan()) {
         (true, true) => std::cmp::Ordering::Equal,
         (true, false) => std::cmp::Ordering::Less,
@@ -933,7 +933,7 @@ pub fn render_annotation_overlay(
         }
         Ok(mapped)
     };
-    let mut out = Raster::nrgba(bounds);
+    let mut out = Raster::straight_rgba(bounds);
     {
         let mut canvas = Canvas::new(&mut out, true);
         let font = basic_font(8.min(1 + width.min(height) / 512));
@@ -1424,17 +1424,17 @@ fn blend_pixel(dst: &mut Raster, x: i64, y: i64, src: [u8; 4]) {
         return;
     }
     if src[3] == 255 {
-        dst.set_nrgba(x, y, src);
+        dst.set_straight_rgba(x, y, src);
         return;
     }
-    let base = dst.nrgba_at(x, y);
+    let base = dst.straight_rgba_at(x, y);
     let src_weight = i64::from(src[3]) * 255;
     let base_weight = i64::from(base[3]) * (255 - i64::from(src[3]));
     let alpha = src_weight + base_weight;
     let channel = |a: u8, b: u8| {
         ((i64::from(a) * src_weight + i64::from(b) * base_weight + alpha / 2) / alpha) as u8
     };
-    dst.set_nrgba(
+    dst.set_straight_rgba(
         x,
         y,
         [

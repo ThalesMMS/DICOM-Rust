@@ -37,7 +37,7 @@ impl VrGradientOpacity {
                 || point.opacity > 1.0
             {
                 return fail(format!(
-                    "point {i} {{Magnitude:{} Opacity:{}}}",
+                    "point {i} {{magnitude: {} opacity: {}}}",
                     float_v(point.magnitude),
                     float_v(point.opacity)
                 ));

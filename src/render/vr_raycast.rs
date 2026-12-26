@@ -88,16 +88,6 @@ pub(crate) fn to8(v: f64) -> u8 {
     }
     fmath::f64_to_u8(v * 255.0 + 0.5)
 }
-pub fn adjust_vr_window(wl: &WindowLevel, dx: f64, dy: f64) -> WindowLevel {
-    let mut wl = wl.clone();
-    let step = fmath::max(wl.width.abs() / 100.0, 1.0);
-    wl.center -= dy * step;
-    wl.width += dx * step;
-    if wl.width < 1.0 {
-        wl.width = 1.0;
-    }
-    wl
-}
 pub(crate) fn intersect_aabb(o: Vec3, d: Vec3, bmin: Vec3, bmax: Vec3) -> Option<(f64, f64)> {
     let (mut t0, mut t1) = (f64::NEG_INFINITY, f64::INFINITY);
     let mut axis = |oa: f64, da: f64, mn: f64, mx: f64| -> bool {
@@ -342,28 +332,28 @@ impl GradientCell {
             [[sc[4], sc[5]], [sc[6], sc[7]]],
         ];
         let (x0, y0, z0) = (sample.x0, sample.y0, sample.z0);
-        for z in 0..2usize {
-            for y in 0..2usize {
+        for (z, plane) in c.iter().enumerate() {
+            for (y, &[x_low, x_high]) in plane.iter().enumerate() {
                 let left = value_clamped(s, x0 - 1, y0 + y as i64, z0 + z as i64);
                 let right = value_clamped(s, x0 + 2, y0 + y as i64, z0 + z as i64);
-                self.gradients[z][y][0].x = c[z][y][1] - left;
-                self.gradients[z][y][1].x = right - c[z][y][0];
+                self.gradients[z][y][0].x = x_high - left;
+                self.gradients[z][y][1].x = right - x_low;
             }
         }
-        for z in 0..2usize {
-            for x in 0..2usize {
+        for (z, [row0, row1]) in c.iter().enumerate() {
+            for (x, (&y_low, &y_high)) in row0.iter().zip(row1).enumerate() {
                 let below = value_clamped(s, x0 + x as i64, y0 - 1, z0 + z as i64);
                 let above = value_clamped(s, x0 + x as i64, y0 + 2, z0 + z as i64);
-                self.gradients[z][0][x].y = c[z][1][x] - below;
-                self.gradients[z][1][x].y = above - c[z][0][x];
+                self.gradients[z][0][x].y = y_high - below;
+                self.gradients[z][1][x].y = above - y_low;
             }
         }
-        for y in 0..2usize {
-            for x in 0..2usize {
+        for (y, (row0, row1)) in c[0].iter().zip(&c[1]).enumerate() {
+            for (x, (&z_low, &z_high)) in row0.iter().zip(row1).enumerate() {
                 let behind = value_clamped(s, x0 + x as i64, y0 + y as i64, z0 - 1);
                 let in_front = value_clamped(s, x0 + x as i64, y0 + y as i64, z0 + 2);
-                self.gradients[0][y][x].z = c[1][y][x] - behind;
-                self.gradients[1][y][x].z = in_front - c[0][y][x];
+                self.gradients[0][y][x].z = z_high - behind;
+                self.gradients[1][y][x].z = in_front - z_low;
             }
         }
     }
@@ -1186,7 +1176,7 @@ impl Cancellation for RenderCancel<'_> {
         if self.aborted.load(Ordering::Relaxed) {
             return Some(RenderError::new(
                 super::error::ErrorKind::Canceled,
-                "context canceled",
+                "canceled",
             ));
         }
         None

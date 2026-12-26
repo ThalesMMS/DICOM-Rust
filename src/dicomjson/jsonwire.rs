@@ -229,7 +229,7 @@ impl Scanner {
     }
     fn error(&mut self, c: u8, context: &str) -> Op {
         self.step = St::Error;
-        self.err = Some(format!("invalid character {} {context}", quote_char(c)));
+        self.err = Some(format!("unexpected character {} {context}", quote_char(c)));
         Op::Error
     }
     fn push(&mut self, c: u8, p: Parse, ok: Op) -> Op {
@@ -237,7 +237,7 @@ impl Scanner {
         if self.parse.len() <= MAX_NESTING_DEPTH {
             ok
         } else {
-            self.error(c, "exceeded max depth")
+            self.error(c, "beyond the nesting limit")
         }
     }
     fn pop(&mut self) {
@@ -284,7 +284,7 @@ impl Scanner {
                     self.step = St::InStringEsc;
                     Op::Continue
                 } else if c < 0x20 {
-                    self.error(c, "in string literal")
+                    self.error(c, "in a string")
                 } else {
                     Op::Continue
                 }
@@ -298,7 +298,7 @@ impl Scanner {
                     self.step = St::EscU(0);
                     Op::Continue
                 }
-                _ => self.error(c, "in string escape code"),
+                _ => self.error(c, "in a string escape"),
             },
             St::EscU(n) => {
                 if c.is_ascii_hexdigit() {
@@ -309,7 +309,7 @@ impl Scanner {
                     };
                     Op::Continue
                 } else {
-                    self.error(c, "in \\u hexadecimal character escape")
+                    self.error(c, "in a \\u escape")
                 }
             }
             St::Neg => {
@@ -320,7 +320,7 @@ impl Scanner {
                     self.step = St::One;
                     Op::Continue
                 } else {
-                    self.error(c, "in numeric literal")
+                    self.error(c, "in a number")
                 }
             }
             St::One => {
@@ -336,7 +336,7 @@ impl Scanner {
                     self.step = St::Dot0;
                     Op::Continue
                 } else {
-                    self.error(c, "after decimal point in numeric literal")
+                    self.error(c, "after the decimal point of a number")
                 }
             }
             St::Dot0 => {
@@ -376,7 +376,7 @@ impl Scanner {
                     Op::Continue
                 } else {
                     let name = std::str::from_utf8(word).unwrap_or("");
-                    let ctx = format!("in literal {name} (expecting '{}')", want as char);
+                    let ctx = format!("in {name}, where '{}' must follow", want as char);
                     self.error(c, &ctx)
                 }
             }
@@ -399,7 +399,7 @@ impl Scanner {
             self.step = St::E0;
             Op::Continue
         } else {
-            self.error(c, "in exponent of numeric literal")
+            self.error(c, "in the exponent of a number")
         }
     }
     fn begin_value(&mut self, c: u8) -> Op {
@@ -443,7 +443,7 @@ impl Scanner {
                 self.step = St::One;
                 Op::BeginLiteral
             }
-            _ => self.error(c, "looking for beginning of value"),
+            _ => self.error(c, "where a value must start"),
         }
     }
     fn begin_string(&mut self, c: u8) -> Op {
@@ -454,7 +454,7 @@ impl Scanner {
             self.step = St::InString;
             return Op::BeginLiteral;
         }
-        self.error(c, "looking for beginning of object key string")
+        self.error(c, "where an object key must start")
     }
     fn end_value(&mut self, c: u8) -> Op {
         let Some(&ps) = self.parse.last() else {
@@ -475,7 +475,7 @@ impl Scanner {
                     self.step = St::BeginValue;
                     return Op::ObjectKey;
                 }
-                self.error(c, "after object key")
+                self.error(c, "after an object key")
             }
             Parse::ObjectValue => {
                 if c == b',' {
@@ -489,7 +489,7 @@ impl Scanner {
                     self.pop();
                     return Op::EndObject;
                 }
-                self.error(c, "after object key:value pair")
+                self.error(c, "after an object member")
             }
             Parse::ArrayValue => {
                 if c == b',' {
@@ -500,13 +500,13 @@ impl Scanner {
                     self.pop();
                     return Op::EndArray;
                 }
-                self.error(c, "after array element")
+                self.error(c, "after an array element")
             }
         }
     }
     fn end_top(&mut self, c: u8) -> Op {
         if !is_space(c) {
-            self.error(c, "after top-level value");
+            self.error(c, "after the JSON value");
         }
         Op::End
     }
@@ -616,7 +616,7 @@ impl<'a> Decoder<'a> {
             TokState::ArrayComma => {
                 if self.peek()? != b',' {
                     return Err(JsonError::Syntax(
-                        "expected comma after array element".into(),
+                        "a comma must follow an array element".into(),
                     ));
                 }
                 self.scanp = self.scanp.saturating_add(1);
@@ -624,7 +624,9 @@ impl<'a> Decoder<'a> {
             }
             TokState::ObjectColon => {
                 if self.peek()? != b':' {
-                    return Err(JsonError::Syntax("expected colon after object key".into()));
+                    return Err(JsonError::Syntax(
+                        "a colon must follow an object key".into(),
+                    ));
                 }
                 self.scanp = self.scanp.saturating_add(1);
                 self.state = TokState::ObjectValue;
@@ -655,7 +657,7 @@ impl<'a> Decoder<'a> {
         }
         self.prepare_for_decode()?;
         if !self.value_allowed() {
-            return Err(JsonError::Syntax("not at beginning of value".into()));
+            return Err(JsonError::Syntax("no value may start here".into()));
         }
         let n = self.read_value()?;
         let end = self.scanp.saturating_add(n);
@@ -670,14 +672,14 @@ impl<'a> Decoder<'a> {
             TokState::TopValue
             | TokState::ArrayStart
             | TokState::ArrayValue
-            | TokState::ObjectValue => " looking for beginning of value",
-            TokState::ArrayComma => " after array element",
-            TokState::ObjectKey => " looking for beginning of object key string",
-            TokState::ObjectColon => " after object key",
-            TokState::ObjectComma => " after object key:value pair",
+            | TokState::ObjectValue => " where a value must start",
+            TokState::ArrayComma => " after an array element",
+            TokState::ObjectKey => " where an object key must start",
+            TokState::ObjectColon => " after an object key",
+            TokState::ObjectComma => " after an object member",
             TokState::ObjectStart => "",
         };
-        JsonError::Syntax(format!("invalid character {}{context}", quote_char(c)))
+        JsonError::Syntax(format!("unexpected character {}{context}", quote_char(c)))
     }
     pub fn token(&mut self) -> Result<Token, JsonError> {
         loop {
@@ -751,7 +753,7 @@ impl<'a> Decoder<'a> {
                         let s = String::from_utf8_lossy(raw);
                         if crate::numtext::parse_float(&s).is_err() {
                             return Err(JsonError::Other(format!(
-                                "json: cannot unmarshal number {s} into value of type float64"
+                                "number {s} is outside the range of a 64-bit float"
                             )));
                         }
                     }
@@ -767,7 +769,7 @@ impl<'a> Decoder<'a> {
 pub fn ensure_eof(dec: &mut Decoder) -> Result<(), JsonError> {
     match dec.token() {
         Err(JsonError::Eof) => Ok(()),
-        Ok(_) => Err(JsonError::Other("unexpected trailing data".into())),
+        Ok(_) => Err(JsonError::Other("more data after the JSON value".into())),
         Err(e) => Err(e),
     }
 }
@@ -860,9 +862,7 @@ pub fn kind(raw: &[u8]) -> &'static str {
     }
 }
 fn type_error(value: &str, typ: &str) -> JsonError {
-    JsonError::Other(format!(
-        "json: cannot unmarshal {value} into value of type {typ}"
-    ))
+    JsonError::Other(format!("expected {typ}, found {value}"))
 }
 fn members(raw: &[u8]) -> Vec<(String, &[u8])> {
     let mut out = Vec::new();
@@ -965,21 +965,21 @@ pub fn as_raw_map(raw: &[u8]) -> Result<Vec<(String, &[u8])>, JsonError> {
             Ok(out)
         }
         Some(b'n') => Ok(Vec::new()),
-        _ => Err(type_error(kind(raw), "JSON object")),
+        _ => Err(type_error(kind(raw), "a JSON object")),
     }
 }
 pub fn as_raw_array(raw: &[u8]) -> Result<Vec<&[u8]>, JsonError> {
     match raw.first() {
         Some(b'[') => Ok(elements(raw)),
         Some(b'n') => Ok(Vec::new()),
-        _ => Err(type_error(kind(raw), "JSON array")),
+        _ => Err(type_error(kind(raw), "a JSON array")),
     }
 }
 pub fn as_string(raw: &[u8]) -> Result<String, JsonError> {
     match raw.first() {
         Some(b'"') => Ok(unquote(raw)),
         Some(b'n') => Ok(String::new()),
-        _ => Err(type_error(kind(raw), "string")),
+        _ => Err(type_error(kind(raw), "a string")),
     }
 }
 fn fold_name(s: &str) -> String {
@@ -991,17 +991,12 @@ fn fold_name(s: &str) -> String {
         })
         .collect()
 }
-pub fn as_string_struct(
-    raw: &[u8],
-    struct_name: &str,
-    type_name: &str,
-    fields: &[&str],
-) -> Result<Vec<String>, JsonError> {
+pub fn as_string_fields(raw: &[u8], fields: &[&str]) -> Result<Vec<String>, JsonError> {
     let mut out = vec![String::new(); fields.len()];
     match raw.first() {
         Some(b'{') => {}
         Some(b'n') => return Ok(out),
-        _ => return Err(type_error(kind(raw), type_name)),
+        _ => return Err(type_error(kind(raw), "a JSON object")),
     }
     let mut saved: Option<JsonError> = None;
     for (key, value) in members(raw) {
@@ -1022,9 +1017,9 @@ pub fn as_string_struct(
             _ => {
                 if saved.is_none() {
                     saved = Some(JsonError::Other(format!(
-                        "json: cannot unmarshal {} into struct field {struct_name}.{} of type string",
-                        kind(value),
-                        fields.get(index).copied().unwrap_or_default()
+                        "{} must be a string, found {}",
+                        fields.get(index).copied().unwrap_or_default(),
+                        kind(value)
                     )));
                 }
             }
@@ -1067,22 +1062,26 @@ pub fn parse_any(raw: &[u8]) -> JAny {
         _ => JAny::Number(String::from_utf8_lossy(raw).into_owned()),
     }
 }
-pub fn sprint_text(v: &JAny) -> String {
+pub fn default_text(v: &JAny) -> String {
     match v {
-        JAny::Null => "<nil>".into(),
+        JAny::Null => "null".into(),
         JAny::Bool(b) => b.to_string(),
         JAny::Number(n) | JAny::Str(n) => n.clone(),
         JAny::Arr(items) => format!(
             "[{}]",
-            items.iter().map(sprint_text).collect::<Vec<_>>().join(" ")
+            items
+                .iter()
+                .map(default_text)
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
         JAny::Obj(entries) => format!(
-            "map[{}]",
+            "{{{}}}",
             entries
                 .iter()
-                .map(|(k, v)| format!("{k}:{}", sprint_text(v)))
+                .map(|(k, v)| format!("{k}: {}", default_text(v)))
                 .collect::<Vec<_>>()
-                .join(" ")
+                .join(", ")
         ),
     }
 }
@@ -1098,7 +1097,7 @@ pub fn as_element(raw: &[u8]) -> Result<RawElement, JsonError> {
     match raw.first() {
         Some(b'{') => {}
         Some(b'n') => return Ok(out),
-        _ => return Err(type_error(kind(raw), "Element")),
+        _ => return Err(type_error(kind(raw), "a DICOM JSON element")),
     }
     let fields = ["vr", "Value", "InlineBinary", "BulkDataURI"];
     let mut saved: Option<JsonError> = None;
@@ -1112,9 +1111,9 @@ pub fn as_element(raw: &[u8]) -> Result<RawElement, JsonError> {
         };
         let field_error = |typ: &str| {
             JsonError::Other(format!(
-                "json: cannot unmarshal {} into struct field Element.{} of type {typ}",
-                kind(value),
-                fields.get(index).copied().unwrap_or_default()
+                "{} must be {typ}, found {}",
+                fields.get(index).copied().unwrap_or_default(),
+                kind(value)
             ))
         };
         if index == 1 {
@@ -1122,7 +1121,7 @@ pub fn as_element(raw: &[u8]) -> Result<RawElement, JsonError> {
                 Some(b'[') => out.value = elements(value).into_iter().map(parse_any).collect(),
                 Some(b'n') => out.value = Vec::new(),
                 _ => {
-                    saved.get_or_insert_with(|| field_error("[]interface {}"));
+                    saved.get_or_insert_with(|| field_error("an array"));
                 }
             }
             continue;
@@ -1138,7 +1137,7 @@ pub fn as_element(raw: &[u8]) -> Result<RawElement, JsonError> {
             }
             Some(b'n') => {}
             _ => {
-                saved.get_or_insert_with(|| field_error("string"));
+                saved.get_or_insert_with(|| field_error("a string"));
             }
         }
     }

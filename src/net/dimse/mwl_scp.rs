@@ -439,7 +439,7 @@ pub fn new_in_memory_modality_worklist_handler_with_options(
     for (i, record) in records.iter().enumerate() {
         let Some(record) = record else {
             return Err(Error::new(format!(
-                "dicom dimse: nil MWL record at index {i}"
+                "dicom dimse: missing MWL record at index {i}"
             )));
         };
         cloned.push(clone_mwl_object(record));
@@ -618,7 +618,7 @@ impl<'a> ModalityWorklistClient<'a> {
         let Some(yield_) = yield_ else {
             return (
                 result,
-                Err(Error::new("dicom dimse: nil MWL match callback")),
+                Err(Error::new("dicom dimse: missing MWL match callback")),
             );
         };
         let options = match options.normalized() {

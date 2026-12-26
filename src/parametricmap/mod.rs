@@ -19,7 +19,7 @@ pub use write::{
     DEFAULT_CONTENT_LABEL, Document, DocumentFrame, Identification, write, write_synthetic_mr,
 };
 pub const PARAMETRIC_MAP_STORAGE: &str = "1.2.840.10008.5.1.4.1.1.30";
-const GO_NAN: f64 = f64::from_bits(0x7FF8_0000_0000_0001);
+const CANONICAL_NAN: f64 = f64::from_bits(0x7FF8_0000_0000_0001);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     UnsupportedSopClass,
@@ -41,19 +41,19 @@ pub enum Kind {
 impl Kind {
     pub fn text(self) -> &'static str {
         match self {
-            Kind::UnsupportedSopClass => "dicom/parametricmap: unsupported SOP class",
-            Kind::InvalidObject => "dicom/parametricmap: invalid object",
-            Kind::MissingMapping => "dicom/parametricmap: missing real world value mapping",
-            Kind::AmbiguousMapping => "dicom/parametricmap: ambiguous real world value mapping",
-            Kind::OutsideMapping => "dicom/parametricmap: outside real world value mapping domain",
-            Kind::UnsupportedDimensions => "dicom/parametricmap: unsupported dimensions",
-            Kind::GeometryMismatch => "dicom/parametricmap: geometry mismatch",
-            Kind::NonFinite => "dicom/parametricmap: non-finite quantitative value",
-            Kind::MemoryLimit => "dicom/parametricmap: memory limit exceeded",
-            Kind::PayloadUnavailable => "dicom/parametricmap: pixel payload was not retained",
-            Kind::InvalidPadding => "dicom/parametricmap: invalid pixel padding",
+            Kind::UnsupportedSopClass => "parametricmap: unsupported SOP class",
+            Kind::InvalidObject => "parametricmap: invalid object",
+            Kind::MissingMapping => "parametricmap: missing real world value mapping",
+            Kind::AmbiguousMapping => "parametricmap: ambiguous real world value mapping",
+            Kind::OutsideMapping => "parametricmap: outside real world value mapping domain",
+            Kind::UnsupportedDimensions => "parametricmap: unsupported dimensions",
+            Kind::GeometryMismatch => "parametricmap: geometry mismatch",
+            Kind::NonFinite => "parametricmap: non-finite quantitative value",
+            Kind::MemoryLimit => "parametricmap: memory limit exceeded",
+            Kind::PayloadUnavailable => "parametricmap: pixel payload was not retained",
+            Kind::InvalidPadding => "parametricmap: invalid pixel padding",
             Kind::MappingOverflow => {
-                "dicom/parametricmap: non-finite quantitative value: mapping overflow"
+                "parametricmap: non-finite quantitative value: mapping overflow"
             }
             Kind::FunctionalGroupConflict => crate::object::geometry::ERR_FUNCTIONAL_GROUP_CONFLICT,
             Kind::InvalidPixelPadding => "dicom: invalid pixel padding",
@@ -226,7 +226,7 @@ fn g8(v: f64) -> String {
 impl Mapping {
     pub fn apply(&self, stored: f64) -> Result<f64, Error> {
         if stored.is_nan() {
-            return Ok(GO_NAN);
+            return Ok(CANONICAL_NAN);
         }
         if self.has_range
             && finite(stored)
@@ -938,12 +938,12 @@ impl Map {
                 p[pixel] = is_padding;
             }
             if is_padding {
-                values[pixel] = GO_NAN;
+                values[pixel] = CANONICAL_NAN;
                 counts.padding += 1;
                 continue;
             }
             if stored.is_nan() {
-                values[pixel] = GO_NAN;
+                values[pixel] = CANONICAL_NAN;
                 counts.nan += 1;
                 continue;
             }
@@ -956,7 +956,7 @@ impl Map {
                     } else {
                         return Err(e.prefixed(format!("frame {} pixel {pixel}", index + 1)));
                     }
-                    values[pixel] = GO_NAN;
+                    values[pixel] = CANONICAL_NAN;
                 }
                 Ok(value) => {
                     values[pixel] = value;
@@ -1434,7 +1434,7 @@ fn read_pixel_payload(element: &Element, length: i64) -> Result<Vec<u8>, Error> 
         }
         _ => Err(Error::wrap(
             Kind::InvalidObject,
-            format!("read deferred pixel payload: copied 0 of {length} bytes: <nil>"),
+            format!("the pixel payload of {length} bytes is not in memory"),
         )),
     }
 }

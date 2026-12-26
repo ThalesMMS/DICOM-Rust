@@ -80,8 +80,8 @@ pub(crate) fn limit_error(limit: &str, actual: i64, maximum: i64) -> Error {
         format!("{ERR_DECOMPRESS_LIMIT}: {limit} actual={actual} maximum={maximum}"),
     )
 }
-pub(crate) fn codec_registry_nil(uid: &str) -> Error {
-    let mut text = String::from("dicom: pixel data codec registry is nil");
+pub(crate) fn codec_registry_missing(uid: &str) -> Error {
+    let mut text = String::from("dicom: pixel data codec registry is missing");
     if !uid.is_empty() {
         text.push_str(&format!(": transfer syntax {}", textfmt::quote(uid)));
         if let Some(s) = transfer::default_registry().get(uid) {
@@ -94,7 +94,7 @@ pub(crate) fn codec_registry_nil(uid: &str) -> Error {
             }
         }
     }
-    Error::new(ErrorKind::CodecRegistryNil, text)
+    Error::new(ErrorKind::CodecRegistryMissing, text)
 }
 pub(crate) fn codec_registration_hint(s: &Syntax) -> &'static str {
     match s.uid.as_ref() {
@@ -198,10 +198,10 @@ pub(crate) fn check_admission(
     input: i64,
 ) -> Result<(), Error> {
     if input < 0 {
-        return Err(limit_error("MaxInputBytes", i64::MAX, l.max_input_bytes));
+        return Err(limit_error("max_input_bytes", i64::MAX, l.max_input_bytes));
     }
     if input > l.max_input_bytes {
-        return Err(limit_error("MaxInputBytes", input, l.max_input_bytes));
+        return Err(limit_error("max_input_bytes", input, l.max_input_bytes));
     }
     if m.rows == 0
         || m.columns == 0
@@ -218,22 +218,28 @@ pub(crate) fn check_admission(
         ));
     }
     if m.number_of_frames > l.max_frames {
-        return Err(limit_error("MaxFrames", m.number_of_frames, l.max_frames));
+        return Err(limit_error("max_frames", m.number_of_frames, l.max_frames));
     }
     let Some(pixels) =
         checked_product(&[i64::from(m.rows), i64::from(m.columns), m.number_of_frames])
     else {
-        return Err(limit_error("MaxPixels", i64::MAX, l.max_pixels));
+        return Err(limit_error("max_pixels", i64::MAX, l.max_pixels));
     };
     if pixels > l.max_pixels {
-        return Err(limit_error("MaxPixels", pixels, l.max_pixels));
+        return Err(limit_error("max_pixels", pixels, l.max_pixels));
     }
     let native = match estimated_native_bytes(m, source) {
         Some(n) if n > 0 => n,
-        _ => return Err(limit_error("MaxNativeBytes", i64::MAX, l.max_native_bytes)),
+        _ => {
+            return Err(limit_error(
+                "max_native_bytes",
+                i64::MAX,
+                l.max_native_bytes,
+            ));
+        }
     };
     if native > l.max_native_bytes {
-        return Err(limit_error("MaxNativeBytes", native, l.max_native_bytes));
+        return Err(limit_error("max_native_bytes", native, l.max_native_bytes));
     }
     if source.encapsulated && source.uid != UID_ENCAPSULATED_UNCOMPRESSED {
         let ratio = if input <= 0 {
@@ -246,7 +252,7 @@ pub(crate) fn check_admission(
         };
         if ratio > l.max_expansion_ratio {
             return Err(limit_error(
-                "MaxExpansionRatio",
+                "max_expansion_ratio",
                 ratio,
                 l.max_expansion_ratio,
             ));
@@ -352,7 +358,7 @@ fn decompress(
     let lossy = detect_lossy_state_crate(dataset, &source.uid);
     let Some(input) = input_bytes(&pixel) else {
         return Err(limit_error(
-            "MaxInputBytes",
+            "max_input_bytes",
             i64::MAX,
             limits.max_input_bytes,
         ));
@@ -361,7 +367,11 @@ fn decompress(
         Ok(m) => m,
         Err(e) => {
             if input > limits.max_input_bytes {
-                return Err(limit_error("MaxInputBytes", input, limits.max_input_bytes));
+                return Err(limit_error(
+                    "max_input_bytes",
+                    input,
+                    limits.max_input_bytes,
+                ));
             }
             return Err(e.into());
         }
@@ -485,6 +495,18 @@ pub(crate) fn with_native_pixel_data(
         );
     }
     let vr = if m.bits_allocated > 8 { Vr::OW } else { Vr::OB };
+    if source.uid == "1.2.840.10008.1.2.4.50" && m.bits_allocated == 8 {
+        for (number, value) in [
+            (0x0100, m.bits_allocated),
+            (0x0101, m.bits_stored),
+            (0x0102, m.high_bit),
+        ] {
+            replace_element(
+                &mut elements,
+                uint16_element(Tag::new(0x0028, number), value),
+            );
+        }
+    }
     replace_element(&mut elements, raw_element(TAG_PIXEL_DATA, vr, raw));
     replace_element(
         &mut elements,
@@ -537,6 +559,18 @@ pub(crate) fn little_endian_frames(
 }
 pub(crate) fn output_metadata(m: &Metadata, source: &Syntax, frames: &Frames) -> Metadata {
     let mut m = m.clone();
+    #[cfg(feature = "jpeg")]
+    if frames
+        .diagnostics
+        .contains(&crate::codec::jpeg::diagnostic::BASELINE_NARROWED)
+    {
+        m.bits_allocated = 8;
+        m.bits_stored = 8;
+        m.high_bit = 7;
+        if m.samples_per_pixel == 1 {
+            m.photometric_interpretation = frames.photometric_interpretation.clone();
+        }
+    }
     if m.samples_per_pixel != 3 {
         return m;
     }
@@ -912,8 +946,8 @@ mod tests {
     #[test]
     fn limits_text() {
         assert_eq!(
-            limit_error("MaxFrames", 3, 2).to_string(),
-            "dicom: decompression resource limit exceeded: MaxFrames actual=3 maximum=2"
+            limit_error("max_frames", 3, 2).to_string(),
+            "dicom: decompression resource limit exceeded: max_frames actual=3 maximum=2"
         );
     }
 }

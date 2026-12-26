@@ -21,7 +21,7 @@ const CODE_ORDER: [usize; 19] = [
 fn corrupt(offset: i64) -> Error {
     Error::new_kind(
         Kind::DeflateCorrupt,
-        format!("flate: corrupt input before offset {offset}"),
+        format!("corrupt deflate data before offset {offset}"),
     )
 }
 #[derive(Clone)]
@@ -303,7 +303,7 @@ impl Decompressor<'_> {
                 }
                 17 => (3, 3, 0),
                 18 => (11, 7, 0),
-                _ => return Err(Error::msg("flate: internal error: unexpected length code")),
+                _ => return Err(Error::msg("unexpected deflate length code")),
             };
             while self.nb < nb {
                 self.more_bits()?;
@@ -534,7 +534,7 @@ pub(crate) fn inflate_zlib_limited(input: &[u8], max_out: u64) -> (Vec<u8>, Erro
     };
     let checksum = u32::from_be_bytes(checksum);
     if checksum != adler32(&out) {
-        return (out, Error::msg("zlib: invalid checksum"));
+        return (out, Error::msg("zlib checksum mismatch"));
     }
     (out, Error::eof())
 }

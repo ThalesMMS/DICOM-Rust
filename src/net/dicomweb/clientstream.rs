@@ -409,7 +409,7 @@ impl Client {
                 ErrorKind::RequestFailure,
                 "",
                 0,
-                Cause::text("nil metadata handler"),
+                Cause::text("missing metadata handler"),
             ));
         };
         if let Err(e) = self.validate_metadata_response_options() {

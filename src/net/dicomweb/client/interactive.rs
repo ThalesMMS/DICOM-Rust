@@ -159,6 +159,7 @@ impl Session {
         }
         failure.log_reason = summary.join("; ");
         if self.client.options.bearer_token_source.is_some()
+            || self.client.options.api_key.is_some()
             || !self.client.options.basic_username.is_empty()
         {
             failure.log_reason.clear();

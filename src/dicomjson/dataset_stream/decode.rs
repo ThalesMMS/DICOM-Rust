@@ -357,7 +357,7 @@ impl B64Err {
         match self {
             B64Err::Eof => "EOF".into(),
             B64Err::UnexpectedEof => "unexpected EOF".into(),
-            B64Err::Corrupt(at) => format!("illegal base64 data at input byte {at}"),
+            B64Err::Corrupt(at) => format!("malformed base64 at byte {at}"),
         }
     }
 }

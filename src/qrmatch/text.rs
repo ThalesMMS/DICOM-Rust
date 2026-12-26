@@ -103,7 +103,7 @@ pub(super) fn uses_specific_character_set(vr: Vr) -> bool {
 pub(super) fn uses_text_value_delimiter(vr: Vr) -> bool {
     !matches!(vr, Vr::LT | Vr::ST | Vr::UT | Vr::UR)
 }
-pub(super) fn value_rune_len(values: &[String]) -> usize {
+pub(super) fn value_char_len(values: &[String]) -> usize {
     values.iter().map(|v| v.chars().count()).sum()
 }
 pub(super) fn all_values_empty(values: &[String]) -> bool {
@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(lossy_text(b"\xe2\x82"), "\u{FFFD}\u{FFFD}");
     }
     #[test]
-    fn equal_fold_like_go() {
+    fn equal_fold_cases() {
         assert!(equal_fold("Doe^John", "DOE^JOHN"));
         assert!(equal_fold("\u{212A}elvin", "kelvin"));
         assert!(equal_fold("\u{17F}mith", "SMITH"));

@@ -304,7 +304,7 @@ fn encode_element<E>(
         w.budget
             .add_inline_binary(base64_decoded_length(&e.inline_binary) as i64)?;
         let Some(decoded) = base64_decode_padded(&e.inline_binary) else {
-            return encode_err("dicomjson: invalid InlineBinary: illegal base64 data");
+            return encode_err("dicomjson: invalid InlineBinary: malformed base64");
         };
         if tag == Tag::PIXEL_DATA
             && matches!(

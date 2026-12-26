@@ -74,8 +74,8 @@ impl fmt::Display for SampleError {
             SampleError::DestinationTooShort => {
                 f.write_str("dicom: destination shorter than the stored samples")
             }
-            SampleError::Context(CtxKind::Canceled) => f.write_str("context canceled"),
-            SampleError::Context(_) => f.write_str("context deadline exceeded"),
+            SampleError::Context(CtxKind::Canceled) => f.write_str("canceled"),
+            SampleError::Context(_) => f.write_str("deadline exceeded"),
         }
     }
 }
@@ -146,9 +146,9 @@ pub trait StoredInteger: Copy + Default {
     fn from_stored(v: i64) -> Self;
 }
 macro_rules! stored_integer {
-    ($($t:ty => $name:literal),*) => {$(
+    ($($t:ty),*) => {$(
         impl StoredInteger for $t {
-            const NAME: &'static str = $name;
+            const NAME: &'static str = stringify!($t);
             const MIN: i128 = <$t>::MIN as i128;
             const MAX: i128 = <$t>::MAX as i128;
             fn from_stored(v: i64) -> Self {
@@ -157,8 +157,7 @@ macro_rules! stored_integer {
         }
     )*};
 }
-stored_integer!(i8 => "int8", i16 => "int16", i32 => "int32", i64 => "int64",
-    u8 => "uint8", u16 => "uint16", u32 => "uint32", u64 => "uint64");
+stored_integer!(i8, i16, i32, i64, u8, u16, u32, u64);
 fn checked_reader<T: StoredInteger>(f: &SampleFormat) -> Result<StoredSampleReader, SampleError> {
     let r = f.reader()?;
     let (lo, hi) = r.range();

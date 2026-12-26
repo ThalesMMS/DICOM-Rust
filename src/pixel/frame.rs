@@ -12,9 +12,8 @@ const ERR_PHOTOMETRIC: &str = "dicom: unsupported PhotometricInterpretation";
 const ERR_PLANAR: &str = "dicom: unsupported PlanarConfiguration";
 const ERR_INVALID_METADATA: &str = "dicom: invalid frame metadata";
 const ERR_TOO_SHORT: &str = "dicom: pixel data too short for frame";
-const DISPLAY_COLOR_LAYOUT: &str = "dicom/display: unsupported color pixel layout";
-const DISPLAY_COLOR_PHOTOMETRIC: &str =
-    "dicom/display: unsupported color photometric interpretation";
+const DISPLAY_COLOR_LAYOUT: &str = "display: unsupported color pixel layout";
+const DISPLAY_COLOR_PHOTOMETRIC: &str = "display: unsupported color photometric interpretation";
 const EXPLICIT_VR_LITTLE_ENDIAN: &str = "1.2.840.10008.1.2.1";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameErrorKind {
@@ -173,7 +172,7 @@ impl Frame {
         }
         self.native_data
             .as_ref()
-            .ok_or_else(|| FrameError::type_not_present(Some("native frame data is nil")))
+            .ok_or_else(|| FrameError::type_not_present(Some("native frame data is missing")))
     }
     pub fn encapsulated_frame(&self) -> Result<&EncapsulatedFrame, FrameError> {
         if !self.encapsulated {
@@ -181,7 +180,7 @@ impl Frame {
         }
         self.encapsulated_data
             .as_ref()
-            .ok_or_else(|| FrameError::type_not_present(Some("encapsulated frame data is nil")))
+            .ok_or_else(|| FrameError::type_not_present(Some("encapsulated frame data is missing")))
     }
     pub fn image(&self) -> Result<FrameImage, FrameError> {
         if self.encapsulated {
@@ -223,7 +222,7 @@ impl Frame {
         ) {
             (true, _, Some(f)) => Ok((&f.data, f.sample_format())),
             (false, Some(f), _) => Ok((&f.data, f.sample_format())),
-            _ => Err(FrameError::type_not_present(Some("frame data is nil"))),
+            _ => Err(FrameError::type_not_present(Some("frame data is missing"))),
         }
     }
 }

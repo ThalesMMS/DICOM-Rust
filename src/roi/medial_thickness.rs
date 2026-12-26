@@ -1,5 +1,5 @@
 use super::distance3d::{ERR_INVALID_VOLUME_MASK, VolumeMask, ctx_check, ctx_poll};
-use super::pdqsort::sort_float64s;
+use super::pdqsort::sort_f64;
 use super::signed_distance::{SignedDistanceOptions, signed_distance_axis};
 use super::{Cancellation, Error};
 use crate::fmath;
@@ -286,7 +286,7 @@ fn medial_distribution(values: &mut [f64]) -> MedialThicknessDistribution {
     if values.is_empty() {
         return d;
     }
-    sort_float64s(values);
+    sort_f64(values);
     d.minimum_mm = values[0];
     d.maximum_mm = values[values.len() - 1];
     d.mean_mm = 0.0;

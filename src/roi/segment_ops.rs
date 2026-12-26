@@ -524,23 +524,15 @@ fn expand_run_list(runs: &[MaskRun], columns: i64, amount: i64) -> Vec<MaskRun> 
     out
 }
 pub fn dilate_disc(mask: &RasterMask, radius: u8) -> RasterMask {
-    match radius {
-        0 => mask.clone(),
-        1 => dilate(mask),
-        _ => disc_filter(mask, i64::from(radius), true),
-    }
+    disc_filter(mask, i64::from(radius), true)
 }
 pub fn erode_disc(mask: &RasterMask, radius: u8) -> RasterMask {
-    match radius {
-        0 => mask.clone(),
-        1 => erode(mask),
-        _ => disc_filter(mask, i64::from(radius), false),
-    }
+    disc_filter(mask, i64::from(radius), false)
 }
 fn disc_filter(mask: &RasterMask, radius: i64, grow: bool) -> RasterMask {
-    let spans: Vec<_> = (1 - radius..radius)
+    let spans: Vec<_> = (-radius..=radius)
         .map(|dy| {
-            let width = (radius * radius - 1 - dy * dy).isqrt();
+            let width = (radius * radius - dy * dy).isqrt();
             (dy, if grow { width } else { -width })
         })
         .collect();

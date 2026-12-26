@@ -296,7 +296,7 @@ mod tests {
         let err = decode_elscint_pmsct_rle1(&[1], 1, 2).unwrap_err();
         assert_eq!(
             err.to_string(),
-            "dicom/vendors: invalid private blob: PMSCT_RLE1 stream holds 1 of 2 samples"
+            "vendors: invalid private blob: PMSCT_RLE1 stream holds 1 of 2 samples"
         );
     }
     #[test]

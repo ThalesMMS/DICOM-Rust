@@ -28,9 +28,9 @@ fn bytes(data: &[i64]) -> Vec<u8> {
 }
 fn read(data: &[i64]) -> Result<File, String> {
     if data.len() > MAX_INPUT {
-        return Err("harness: input too large".to_string());
+        return Err("case: input too large".to_string());
     }
-    object::read_file(&bytes(data)).map_err(|(_, e)| format!("harness: {e}"))
+    object::read_file(&bytes(data)).map_err(|(_, e)| format!("case: {e}"))
 }
 fn state(b: &mut String, f: &File, with_file: bool, random_uid: &str) {
     let list = dsig::signatures(f.dataset.elements());
@@ -77,7 +77,7 @@ fn state(b: &mut String, f: &File, with_file: bool, random_uid: &str) {
     }
 }
 fn bad_opts() -> String {
-    "harness: opts".to_string()
+    "case: opts".to_string()
 }
 pub fn sign(data: Vec<i64>, cert: Vec<i64>, key: Vec<i64>, opts: String) -> Result<String, String> {
     let mut f = read(&data)?;
@@ -96,8 +96,8 @@ pub fn sign(data: Vec<i64>, cert: Vec<i64>, key: Vec<i64>, opts: String) -> Resu
         return Err(bad_opts());
     }
     let certificate =
-        dsig::parse_certificate(&bytes(&cert)).ok_or_else(|| "harness: certificate".to_string())?;
-    let key = SigningKey::from_pkcs8_der(&bytes(&key)).ok_or_else(|| "harness: key".to_string())?;
+        dsig::parse_certificate(&bytes(&cert)).ok_or_else(|| "case: certificate".to_string())?;
+    let key = SigningKey::from_pkcs8_der(&bytes(&key)).ok_or_else(|| "case: key".to_string())?;
     let deterministic = matches!(key, SigningKey::Rsa(_));
     let tags = match lines[2] {
         "" => None,
@@ -226,15 +226,15 @@ pub fn remove_all(data: Vec<i64>) -> Result<String, String> {
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Sign" => {
+        "sign" => {
             let out = sign(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?, arg(args, 3)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Remove" => {
+        "remove" => {
             let out = remove(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "RemoveAll" => {
+        "remove_all" => {
             let out = remove_all(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

@@ -40,9 +40,9 @@ impl DecodedFrames {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ColorConversion {
-    #[default]
     Guess,
     Photometric,
+    #[default]
     MarkerOrPhotometric,
     Always,
     Never,

@@ -210,11 +210,8 @@ pub(super) fn marshal(root: &Node) -> Vec<u8> {
     p.node(root);
     p.out.into_bytes()
 }
-fn no_charset_reader(label: &str, _: &[u8]) -> Result<Vec<u8>, String> {
-    Err(format!(
-        "xml: encoding {} declared but no charset reader is set",
-        crate::textfmt::quote(label)
-    ))
+fn no_charset_reader(_label: &str, _: &[u8]) -> Result<Vec<u8>, String> {
+    Err("not supported".to_string())
 }
 pub(super) fn parse_xml(data: &[u8]) -> Result<Node, Error> {
     if data.len() as i64 > MAX_SOAP_BYTES {

@@ -146,7 +146,7 @@ impl<R: Read> StreamDecoder<R> {
             TokState::ArrayComma => {
                 if self.peek()? != b',' {
                     return Err(JsonError::Syntax(
-                        "expected comma after array element".into(),
+                        "a comma must follow an array element".into(),
                     ));
                 }
                 self.scanp = self.scanp.saturating_add(1);
@@ -154,7 +154,9 @@ impl<R: Read> StreamDecoder<R> {
             }
             TokState::ObjectColon => {
                 if self.peek()? != b':' {
-                    return Err(JsonError::Syntax("expected colon after object key".into()));
+                    return Err(JsonError::Syntax(
+                        "a colon must follow an object key".into(),
+                    ));
                 }
                 self.scanp = self.scanp.saturating_add(1);
                 self.state = TokState::ObjectValue;
@@ -185,7 +187,7 @@ impl<R: Read> StreamDecoder<R> {
         }
         self.prepare_for_decode()?;
         if !self.value_allowed() {
-            return Err(JsonError::Syntax("not at beginning of value".into()));
+            return Err(JsonError::Syntax("no value may start here".into()));
         }
         let n = self.read_value()?;
         let end = self.scanp.saturating_add(n);
@@ -201,15 +203,15 @@ impl<R: Read> StreamDecoder<R> {
             TokState::TopValue
             | TokState::ArrayStart
             | TokState::ArrayValue
-            | TokState::ObjectValue => " looking for beginning of value",
-            TokState::ArrayComma => " after array element",
-            TokState::ObjectKey => " looking for beginning of object key string",
-            TokState::ObjectColon => " after object key",
-            TokState::ObjectComma => " after object key:value pair",
+            | TokState::ObjectValue => " where a value must start",
+            TokState::ArrayComma => " after an array element",
+            TokState::ObjectKey => " where an object key must start",
+            TokState::ObjectColon => " after an object key",
+            TokState::ObjectComma => " after an object member",
             TokState::ObjectStart => "",
         };
         JsonError::Syntax(format!(
-            "invalid character {}{context}",
+            "unexpected character {}{context}",
             super::quote_char(c)
         ))
     }
@@ -285,7 +287,7 @@ impl<R: Read> StreamDecoder<R> {
                         let s = String::from_utf8_lossy(&raw);
                         if crate::numtext::parse_float(&s).is_err() {
                             return Err(JsonError::Other(format!(
-                                "json: cannot unmarshal number {s} into value of type float64"
+                                "number {s} is outside the range of a 64-bit float"
                             )));
                         }
                     }
@@ -300,7 +302,7 @@ impl<R: Read> StreamDecoder<R> {
     pub fn ensure_eof(&mut self) -> Result<(), JsonError> {
         match self.token() {
             Err(JsonError::Eof) => Ok(()),
-            Ok(_) => Err(JsonError::Other("unexpected trailing data".into())),
+            Ok(_) => Err(JsonError::Other("more data after the JSON value".into())),
             Err(e) => Err(e),
         }
     }

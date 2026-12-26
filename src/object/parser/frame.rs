@@ -727,14 +727,14 @@ fn required(err: Error) -> Error {
 mod tests {
     use super::*;
     #[test]
-    fn trims_like_go() {
+    fn trims_spaces() {
         assert_eq!(trim_unicode_space(b"  12 \t"), b"12");
         assert_eq!(trim_unicode_space("\u{a0}7\u{2003}".as_bytes()), b"7");
         assert_eq!(trim_unicode_space(b"\xa07 "), b"\xa07");
         assert_eq!(trim_unicode_space(b" \n"), b"");
     }
     #[test]
-    fn atoi_like_go() {
+    fn atoi_of_a_text() {
         assert_eq!(atoi(b"+12"), Some(12));
         assert_eq!(atoi(b"-3"), Some(-3));
         assert_eq!(atoi(b"1_0"), None);

@@ -206,7 +206,7 @@ impl Profile {
 }
 #[doc(hidden)]
 pub fn lossy_text(bytes: &[u8]) -> String {
-    crate::textfmt::runes(bytes).into_iter().collect()
+    crate::textfmt::decode_chars(bytes).into_iter().collect()
 }
 fn trim_nul(mut s: Vec<u8>) -> Vec<u8> {
     while s.last() == Some(&0) {

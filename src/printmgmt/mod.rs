@@ -175,7 +175,7 @@ impl std::fmt::Display for PrintError {
         let inner = self
             .err
             .as_ref()
-            .map_or("<nil>".to_string(), |e| e.to_string());
+            .map_or("unknown cause".to_string(), |e| e.to_string());
         if self.has_status {
             write!(
                 f,
@@ -269,7 +269,7 @@ impl fmt::Display for Error {
                 let inner = p
                     .err
                     .as_ref()
-                    .map_or("<nil>".to_string(), |e| e.to_string());
+                    .map_or("unknown cause".to_string(), |e| e.to_string());
                 if p.has_status {
                     write!(
                         f,
@@ -464,8 +464,8 @@ impl MemoryBackend {
                     status: PRINTER_NORMAL.into(),
                     info: "NORMAL".into(),
                     name: "MEMORY".into(),
-                    manufacturer: "dcm-rust".into(),
-                    manufacturer_model_name: "dcm-rust memory backend".into(),
+                    manufacturer: "dicom-rust".into(),
+                    manufacturer_model_name: "dicom-rust memory backend".into(),
                 },
             }),
         }

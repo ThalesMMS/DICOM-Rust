@@ -73,11 +73,11 @@ impl SegCause {
         match self {
             SegCause::Nifti(s) => s.text().to_string(),
             SegCause::GeometryMismatch => {
-                "dicom/nifti: labelmap grid does not match the referenced series".into()
+                "nifti: labelmap grid does not match the referenced series".into()
             }
-            SegCause::InvalidLabel => "dicom/nifti: invalid labelmap value".into(),
-            SegCause::OutsideReference => "dicom/nifti: label outside the referenced series".into(),
-            SegCause::Empty => "dicom/nifti: labelmap has no labels".into(),
+            SegCause::InvalidLabel => "nifti: invalid labelmap value".into(),
+            SegCause::OutsideReference => "nifti: label outside the referenced series".into(),
+            SegCause::Empty => "nifti: labelmap has no labels".into(),
             SegCause::Document(e) => e.to_string(),
             SegCause::Mask(text) => text.clone(),
         }
@@ -90,7 +90,7 @@ pub struct SegError {
 }
 impl fmt::Display for SegError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "dicom/nifti: read seg ({})", self.field)
+        write!(f, "nifti: read seg ({})", self.field)
     }
 }
 impl std::error::Error for SegError {}

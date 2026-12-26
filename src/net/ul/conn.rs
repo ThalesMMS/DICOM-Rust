@@ -191,22 +191,16 @@ pub(crate) fn io_error(
     let message = match err.raw_os_error() {
         Some(_) => {
             let text = err.to_string();
-            let text = match text.find(" (os error") {
+            match text.find(" (os error") {
                 Some(i) => text[..i].to_string(),
                 None => text,
-            };
-            let syscall = match (cfg!(windows), op) {
-                (true, "read") => "wsarecv",
-                (true, "write") => "wsasend",
-                (_, other) => other,
-            };
-            format!("{syscall}: {text}")
+            }
         }
         None => err.to_string(),
     };
     let text = match addrs {
-        Some((l, r)) => format!("{op} tcp {l}->{r}: {message}"),
-        None => format!("{op} tcp: {message}"),
+        Some((l, r)) => format!("{op} on the connection from {l} to {r}: {message}"),
+        None => format!("{op}: {message}"),
     };
     let kinds = match err.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => vec![Kind::NetTimeout],
@@ -332,7 +326,7 @@ impl Conn {
     fn closed_error(&self, op: &str) -> Error {
         Error::with_kinds(
             format!(
-                "{op} tcp {}->{}: use of closed network connection",
+                "{op} on the connection from {} to {}: the connection is closed",
                 self.local, self.peer
             ),
             vec![Kind::Closed],

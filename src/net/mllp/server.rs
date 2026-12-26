@@ -456,7 +456,7 @@ fn server_confirmation(
     accepted: bool,
 ) -> Result<(), Error> {
     if shutdown.is_cancelled() {
-        return Err(Error::Text("context canceled".into()));
+        return Err(Error::Text("canceled".into()));
     }
     let d = options.transport_ack_timeout.min(options.write_timeout);
     conn.set_write_timeout(timeout(d)).map_err(io_error)?;

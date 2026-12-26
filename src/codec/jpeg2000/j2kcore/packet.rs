@@ -3,7 +3,7 @@ use super::codestream::{
     PROGRESSION_PCRL, PROGRESSION_RLCP, PROGRESSION_RPCL, ProgressionChange,
 };
 use super::geometry::{CodeBlock, TileComponent, floor_div_pow2, log2, shl};
-use super::{CoreError, Result, errorf};
+use super::{CoreError, Result, core_error};
 use std::collections::{HashMap, HashSet};
 pub fn empty_packet_length(
     data: &[u8],
@@ -11,14 +11,14 @@ pub fn empty_packet_length(
     eph: bool,
 ) -> Result<Option<usize>> {
     if !matches!(block_grids.len(), 1 | 3) {
-        return Err(errorf("expected one LL band or three detail bands"));
+        return Err(core_error("expected one LL band or three detail bands"));
     }
     let mut budget = 1usize << 20;
     for &(columns, rows) in block_grids {
         budget = columns
             .checked_mul(rows)
             .and_then(|n| budget.checked_sub(n))
-            .ok_or_else(|| errorf("packet block grid exceeds budget"))?;
+            .ok_or_else(|| core_error("packet block grid exceeds budget"))?;
     }
     let mut header = BitReader::new(data);
     if header.read_bit()? != 0 {
@@ -30,7 +30,7 @@ pub fn empty_packet_length(
         return Ok(Some(end));
     }
     if be16(data.get(end..).unwrap_or_default()) != Some(0xff92) {
-        return Err(errorf("missing end-of-packet-header marker"));
+        return Err(core_error("missing end-of-packet-header marker"));
     }
     Ok(Some(end.saturating_add(2)))
 }
@@ -138,7 +138,7 @@ impl Codestream {
             }
         }
         if body.is_empty() && headers.is_empty() {
-            return Err(errorf(format_args!("tile {tile} has no data")));
+            return Err(core_error(format_args!("tile {tile} has no data")));
         }
         if !packed {
             headers = body.clone();
@@ -382,14 +382,14 @@ impl Codestream {
                     if !state.blocks.get(i).is_some_and(|b| b.included) {
                         let zero = read_zero_bit_planes(&mut r, state, i)?;
                         let Some(b) = state.blocks.get_mut(i) else {
-                            return Err(errorf("a code-block outside its precinct"));
+                            return Err(core_error("a code-block outside its precinct"));
                         };
                         b.zero_bit_planes = zero;
                         b.lblock = 3;
                         b.included = true;
                     }
                     let Some(b) = state.blocks.get_mut(i) else {
-                        return Err(errorf("a code-block outside its precinct"));
+                        return Err(core_error("a code-block outside its precinct"));
                     };
                     let passes = read_pass_count(&mut r)?;
                     read_lblock_increment(&mut r, b)?;
@@ -436,7 +436,7 @@ impl Codestream {
                 .ok()
                 .and_then(|n| rest.get(..n))
             else {
-                return Err(errorf(format_args!(
+                return Err(core_error(format_args!(
                     "packet body runs past the tile: {} bytes with {} left",
                     part.length,
                     rest.len()
@@ -451,7 +451,7 @@ impl Codestream {
                 .get_mut(&part.key)
                 .and_then(|state| state.blocks.get_mut(part.block))
             else {
-                return Err(errorf(format_args!(
+                return Err(core_error(format_args!(
                     "packet contribution without its code-block"
                 )));
             };
@@ -585,7 +585,9 @@ fn read_zero_bit_planes(
             return Ok(value as i64);
         }
     }
-    Err(errorf("a code-block claims more than 73 zero bit planes"))
+    Err(core_error(
+        "a code-block claims more than 73 zero bit planes",
+    ))
 }
 fn read_pass_count(r: &mut BitReader<'_>) -> Result<i64> {
     if r.read_bit()? == 0 {
@@ -612,7 +614,7 @@ fn read_lblock_increment(r: &mut BitReader<'_>, b: &mut BlockState) -> Result<()
         }
         b.lblock = b.lblock.saturating_add(1);
         if b.lblock > 32 {
-            return Err(errorf("a code-block length field grew past 32 bits"));
+            return Err(core_error("a code-block length field grew past 32 bits"));
         }
     }
 }
@@ -644,10 +646,10 @@ impl TagTree {
     }
     fn decode(&mut self, r: &mut BitReader<'_>, leaf: i64, threshold: i32) -> Result<(i32, bool)> {
         let Some(leaves) = self.levels.first() else {
-            return Err(errorf("tag tree has no levels"));
+            return Err(core_error("tag tree has no levels"));
         };
         if leaf < 0 || leaf >= leaves.value.len() as i64 {
-            return Err(errorf(format_args!(
+            return Err(core_error(format_args!(
                 "tag tree leaf {leaf} of {}",
                 leaves.value.len()
             )));
@@ -663,7 +665,7 @@ impl TagTree {
                 .saturating_add(x >> level) as usize;
             let (Some(value), Some(known)) = (node.value.get_mut(index), node.known.get_mut(index))
             else {
-                return Err(errorf(format_args!(
+                return Err(core_error(format_args!(
                     "tag tree node {index} of level {level}"
                 )));
             };
@@ -706,12 +708,12 @@ impl<'a> BitReader<'a> {
     fn read_bit(&mut self) -> Result<i32> {
         if self.bits == 0 {
             let Some(&b) = self.data.get(self.pos) else {
-                return Err(errorf("packet header ended mid-value"));
+                return Err(core_error("packet header ended mid-value"));
             };
             self.pos = self.pos.saturating_add(1);
             if self.last == 0xFF {
                 if b > 0x7F {
-                    return Err(errorf(format_args!(
+                    return Err(core_error(format_args!(
                         "packet header holds the marker {:02X}{b:02X}",
                         self.last
                     )));

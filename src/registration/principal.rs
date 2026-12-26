@@ -56,7 +56,7 @@ pub fn image_principal_moments(
     ctx_check(ctx)?;
     let opts = principal_options(opts)?;
     let Some(im) = im else {
-        return Err(axes_error("nil image"));
+        return Err(axes_error("missing image"));
     };
     let mut n = 1i64;
     for &size in &im.size {

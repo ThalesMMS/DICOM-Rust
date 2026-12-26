@@ -70,7 +70,7 @@ pub fn quote(s: &str) -> String {
     out.push('"');
     out
 }
-pub fn decode_rune(s: &[u8]) -> (Option<char>, usize) {
+pub fn decode_char(s: &[u8]) -> (Option<char>, usize) {
     let width = match s.first() {
         None => return (None, 0),
         Some(&b) if b < 0x80 => 1,
@@ -87,17 +87,17 @@ pub fn decode_rune(s: &[u8]) -> (Option<char>, usize) {
         Err(_) => (None, 1),
     }
 }
-pub fn runes(s: &[u8]) -> Vec<char> {
+pub fn decode_chars(s: &[u8]) -> Vec<char> {
     let mut out = Vec::with_capacity(s.len());
     let mut i = 0;
     while i < s.len() {
-        let (r, width) = decode_rune(&s[i..]);
+        let (r, width) = decode_char(&s[i..]);
         out.push(r.unwrap_or('\u{FFFD}'));
         i += width;
     }
     out
 }
-pub fn quote_rune(r: char) -> String {
+pub fn quote_char(r: char) -> String {
     let mut out = String::with_capacity(6);
     out.push('\'');
     push_escaped(&mut out, r, '\'');
@@ -129,7 +129,7 @@ pub fn float_v(x: f64) -> String {
 mod tests {
     use super::*;
     #[test]
-    fn floats_like_go_v() {
+    fn floats_in_the_short_form() {
         assert_eq!(float_v(1.1), "1.1");
         assert_eq!(float_v(1e-5), "1e-05");
         assert_eq!(float_v(1e20), "1e+20");
@@ -140,11 +140,11 @@ mod tests {
         assert_eq!(float_v(-2.5e-300), "-2.5e-300");
     }
     #[test]
-    fn quotes_like_go() {
+    fn quotes_text() {
         assert_eq!(quote("a\"b\\c\n\u{feff}é"), "\"a\\\"b\\\\c\\n\\ufeffé\"");
-        assert_eq!(quote_rune('\''), "'\\''");
-        assert_eq!(quote_rune('\u{1}'), "'\\x01'");
-        assert_eq!(quote_rune('😀'), "'😀'");
+        assert_eq!(quote_char('\''), "'\\''");
+        assert_eq!(quote_char('\u{1}'), "'\\x01'");
+        assert_eq!(quote_char('😀'), "'😀'");
         assert_eq!(spaced_hex(&[0x1b, 0x24, 0x51]), "1B 24 51");
     }
 }

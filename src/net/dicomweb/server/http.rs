@@ -119,7 +119,7 @@ impl Read for Stream {
             Stream::Tls(session, _) => {
                 let mut guard = session
                     .lock()
-                    .map_err(|_| io::Error::other("tls: session lock poisoned"))?;
+                    .map_err(|_| io::Error::other("TLS: session lock poisoned"))?;
                 match guard.as_mut() {
                     None => Ok(0),
                     Some(stream) => match stream.read(buf) {
@@ -139,7 +139,7 @@ impl Write for Stream {
             Stream::Tls(session, _) => {
                 let mut guard = session
                     .lock()
-                    .map_err(|_| io::Error::other("tls: session lock poisoned"))?;
+                    .map_err(|_| io::Error::other("TLS: session lock poisoned"))?;
                 match guard.as_mut() {
                     None => Err(io::ErrorKind::NotConnected.into()),
                     Some(stream) => {
@@ -158,7 +158,7 @@ impl Write for Stream {
             Stream::Tls(session, _) => {
                 let mut guard = session
                     .lock()
-                    .map_err(|_| io::Error::other("tls: session lock poisoned"))?;
+                    .map_err(|_| io::Error::other("TLS: session lock poisoned"))?;
                 match guard.as_mut() {
                     None => Ok(()),
                     Some(stream) => stream.flush(),
@@ -422,9 +422,7 @@ fn serve_connection_tls_with(
     if looks_like_http(&peek_record_header(&stream, timeout)) {
         let mut first = [0u8; 512];
         let _ = stream.read(&mut first);
-        let _ = stream.write_all(
-            b"HTTP/1.0 400 Bad Request\r\n\r\nClient sent an HTTP request to an HTTPS server.\n",
-        );
+        let _ = stream.write_all(b"HTTP/1.0 400 Bad Request\r\n\r\nThis port expects HTTPS.\n");
         drop(stream);
         return;
     }
@@ -577,7 +575,7 @@ fn parse_head(head: &[u8], addr: SocketAddr) -> Result<Request, String> {
         return Err(String::new());
     }
     if proto == "HTTP/1.1" && hosts.is_empty() {
-        return Err("missing required Host header".into());
+        return Err("the Host header is missing".into());
     }
     header.del("Host");
     let host = if url.host.is_empty() {
@@ -826,21 +824,21 @@ impl ResponseWriter for ConnWriter {
     }
     fn write(&mut self, data: &[u8]) -> Result<usize, ServerError> {
         if self.broken {
-            return Err(ServerError::Other("http: connection broken".into()));
+            return Err(ServerError::Other("the connection is broken".into()));
         }
         if self.status == 0 {
             self.write_header(200);
         }
         if !body_allowed(self.status) {
             return Err(ServerError::Other(
-                "http: request method or response status code does not allow body".into(),
+                "this method or status allows no response body".into(),
             ));
         }
         if let Some(declared) = self.declared()
             && self.total + data.len() > declared
         {
             return Err(ServerError::Other(
-                "http: wrote more than the declared Content-Length".into(),
+                "the response is longer than its Content-Length".into(),
             ));
         }
         self.total += data.len();
@@ -853,7 +851,7 @@ impl ResponseWriter for ConnWriter {
             self.emit(&data);
         }
         if self.broken {
-            return Err(ServerError::Other("http: connection broken".into()));
+            return Err(ServerError::Other("the connection is broken".into()));
         }
         Ok(data.len())
     }

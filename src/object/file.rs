@@ -952,9 +952,13 @@ pub struct Part10Header {
     pub data_set_offset: i64,
 }
 impl Part10Header {
-    pub fn declared_syntax_uid(prefix: &[u8], opts: &ReadFileOptions) -> Result<String> {
+    pub fn envelope(prefix: &[u8], opts: &ReadFileOptions) -> Result<(Object, usize)> {
         let file = MemFile::new(Rc::from(prefix));
-        let (_, meta, _) = read_part10_envelope(&file, opts)?;
+        let (_, meta, offset) = read_part10_envelope(&file, opts)?;
+        Ok((meta, offset as usize))
+    }
+    pub fn declared_syntax_uid(prefix: &[u8], opts: &ReadFileOptions) -> Result<String> {
+        let (meta, _) = Self::envelope(prefix, opts)?;
         meta.get_default_string(TAG_TRANSFER_SYNTAX_UID)
             .map(|s| transfer::normalize_uid(&s).to_owned())
             .filter(|s| !s.is_empty())

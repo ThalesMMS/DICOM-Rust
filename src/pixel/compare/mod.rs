@@ -54,21 +54,18 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (base, detail) = match self {
-            Error::Mismatch(d) => ("dicom/compare: images differ in geometry or color model", d),
-            Error::Configuration(d) => (
-                "dicom/compare: invalid presented comparison configuration",
-                d,
-            ),
+            Error::Mismatch(d) => ("compare: images differ in geometry or color model", d),
+            Error::Configuration(d) => ("compare: invalid presented comparison configuration", d),
             Error::Limit => {
-                return f.write_str("dicom/compare: presented comparison budget exceeded");
+                return f.write_str("compare: presented comparison budget exceeded");
             }
-            Error::Context(CtxKind::Canceled) => return f.write_str("context canceled"),
-            Error::Context(_) => return f.write_str("context deadline exceeded"),
+            Error::Context(CtxKind::Canceled) => return f.write_str("canceled"),
+            Error::Context(_) => return f.write_str("deadline exceeded"),
             Error::Qualification(text) | Error::Other(text) => return f.write_str(text),
             Error::MismatchDetail(detail) => {
                 return write!(
                     f,
-                    "dicom/compare: images differ in geometry or color model: {detail}"
+                    "compare: images differ in geometry or color model: {detail}"
                 );
             }
             Error::Wrapped(context, inner) => return write!(f, "{context}: {inner}"),

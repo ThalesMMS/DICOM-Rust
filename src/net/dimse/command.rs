@@ -80,7 +80,7 @@ pub const VERIFICATION_SOP_CLASS_UID: &str = "1.2.840.10008.1.1";
 pub const MAX_IDENTIFIER_BYTES: i64 = 4 << 20;
 pub fn command_uint16(command: Option<&Object>, tag: Tag) -> Result<u16> {
     let Some(command) = command else {
-        return Err(Error::new("dicom dimse: nil command set"));
+        return Err(Error::new("dicom dimse: missing command set"));
     };
     let Some(raw) = command.get(tag).and_then(|e| e.raw()) else {
         return Err(Error::new(format!(
@@ -241,7 +241,7 @@ pub fn encode_command_set(elements: &[Element]) -> Result<Vec<u8>> {
         .map_err(|e| Error::from(e).prefixed("dicom dimse: encode command set"))?;
     if command.len() as u64 > u32::MAX as u64 {
         return Err(Error::new(format!(
-            "dicom dimse: command group length {} exceeds uint32",
+            "dicom dimse: command group length {} does not fit 32 bits",
             command.len()
         )));
     }

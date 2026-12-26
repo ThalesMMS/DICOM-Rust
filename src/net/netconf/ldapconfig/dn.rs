@@ -1,6 +1,6 @@
 use super::ber::decode_packet;
 use crate::qrmatch::simple_fold_char;
-use crate::textfmt::{decode_rune, runes};
+use crate::textfmt::{decode_char, decode_chars};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Atv {
     pub typ: Vec<u8>,
@@ -11,7 +11,7 @@ pub(crate) type Rdn = Vec<Atv>;
 pub(crate) struct Dn {
     pub rdns: Vec<Rdn>,
 }
-fn push_rune(out: &mut Vec<u8>, c: char) {
+fn push_char(out: &mut Vec<u8>, c: char) {
     let mut buf = [0u8; 4];
     out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
 }
@@ -28,13 +28,13 @@ fn hex_val(c: char) -> Option<u8> {
     c.to_digit(16).filter(|_| c.is_ascii()).map(|d| d as u8)
 }
 fn decode_string(v: &[u8]) -> Result<Vec<u8>, ()> {
-    let s = runes(&strip_spaces(v));
+    let s = decode_chars(&strip_spaces(v));
     let mut out = Vec::new();
     let mut i = 0;
     while i < s.len() {
         let c = s[i];
         if c != '\\' {
-            push_rune(&mut out, c);
+            push_char(&mut out, c);
             i += 1;
             continue;
         }
@@ -42,7 +42,7 @@ fn decode_string(v: &[u8]) -> Result<Vec<u8>, ()> {
             return Err(());
         }
         if " \"#+,;<=>\\".contains(s[i + 1]) {
-            push_rune(&mut out, s[i + 1]);
+            push_char(&mut out, s[i + 1]);
             i += 2;
             continue;
         }
@@ -77,7 +77,7 @@ fn set_value(v: &[u8]) -> Result<Vec<u8>, ()> {
     }
 }
 fn blank(v: &[u8]) -> bool {
-    runes(v).iter().all(|c| c.is_whitespace())
+    decode_chars(v).iter().all(|c| c.is_whitespace())
 }
 pub(crate) fn parse_dn(s: &[u8]) -> Result<Dn, ()> {
     let mut dn = Dn::default();
@@ -137,7 +137,7 @@ fn encode_string(v: &[u8], is_value: bool) -> Vec<u8> {
     }
     out
 }
-fn fold_rune(mut r: char) -> char {
+fn fold_char(mut r: char) -> char {
     loop {
         let r2 = simple_fold_char(r);
         if r2 <= r {
@@ -148,13 +148,13 @@ fn fold_rune(mut r: char) -> char {
 }
 fn fold_string(v: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(v.len());
-    for c in runes(v) {
-        push_rune(
+    for c in decode_chars(v) {
+        push_char(
             &mut out,
             if c.is_ascii() {
                 c.to_ascii_lowercase()
             } else {
-                fold_rune(c)
+                fold_char(c)
             },
         );
     }
@@ -178,7 +178,7 @@ pub(crate) fn dn_string(rdns: &[Rdn]) -> Vec<u8> {
     parts.join(&b',')
 }
 pub(crate) fn equal_fold(s: &[u8], t: &[u8]) -> bool {
-    let (a, b) = (runes(s), runes(t));
+    let (a, b) = (decode_chars(s), decode_chars(t));
     if a.len() != b.len() {
         return false;
     }
@@ -229,7 +229,7 @@ pub(crate) fn lower_text(v: &[u8]) -> Vec<u8> {
         return v.to_ascii_lowercase();
     }
     let mut out = Vec::with_capacity(v.len());
-    for c in runes(v) {
+    for c in decode_chars(v) {
         let lower = if c == '\u{130}' {
             'i'
         } else {
@@ -239,7 +239,7 @@ pub(crate) fn lower_text(v: &[u8]) -> Vec<u8> {
                 _ => c,
             }
         };
-        push_rune(&mut out, lower);
+        push_char(&mut out, lower);
     }
     out
 }
@@ -247,7 +247,7 @@ fn json_bytes(out: &mut String, v: &[u8]) {
     out.push('"');
     let mut i = 0;
     while i < v.len() {
-        let (r, width) = decode_rune(&v[i..]);
+        let (r, width) = decode_char(&v[i..]);
         match r {
             None => out.push_str("\\ufffd"),
             Some(c) => {

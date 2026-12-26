@@ -27,14 +27,14 @@ pub enum ErrorKind {
 impl ErrorKind {
     fn text(self) -> &'static str {
         match self {
-            ErrorKind::InvalidMetadata => "dicom/spectroscopy: invalid metadata",
-            ErrorKind::InvalidData => "dicom/spectroscopy: invalid spectroscopy data",
-            ErrorKind::DataLength => "dicom/spectroscopy: spectroscopy data length mismatch",
-            ErrorKind::LimitExceeded => "dicom/spectroscopy: resource limit exceeded",
-            ErrorKind::InvalidOptions => "dicom/spectroscopy: invalid options",
-            ErrorKind::Index => "dicom/spectroscopy: index out of range",
-            ErrorKind::AxisUnavailable => "dicom/spectroscopy: axis calibration unavailable",
-            ErrorKind::Copy => "dicom/spectroscopy: copy OF",
+            ErrorKind::InvalidMetadata => "spectroscopy: invalid metadata",
+            ErrorKind::InvalidData => "spectroscopy: invalid spectroscopy data",
+            ErrorKind::DataLength => "spectroscopy: spectroscopy data length mismatch",
+            ErrorKind::LimitExceeded => "spectroscopy: resource limit exceeded",
+            ErrorKind::InvalidOptions => "spectroscopy: invalid options",
+            ErrorKind::Index => "spectroscopy: index out of range",
+            ErrorKind::AxisUnavailable => "spectroscopy: axis calibration unavailable",
+            ErrorKind::Copy => "spectroscopy: copy OF",
         }
     }
 }

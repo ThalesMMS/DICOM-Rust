@@ -29,20 +29,20 @@ impl std::fmt::Display for ResolutionError {
         if self.count > 0 {
             write!(
                 f,
-                "dicom/spatialreg: {} ({} alternatives)",
+                "spatialreg: {} ({} alternatives)",
                 self.reason, self.count
             )
         } else {
-            write!(f, "dicom/spatialreg: {}", self.reason)
+            write!(f, "spatialreg: {}", self.reason)
         }
     }
 }
 impl std::error::Error for ResolutionError {}
 fn resolution_error(reason: &'static str, count: usize) -> Error {
     let text = if count > 0 {
-        format!("dicom/spatialreg: {reason} ({count} alternatives)")
+        format!("spatialreg: {reason} ({count} alternatives)")
     } else {
-        format!("dicom/spatialreg: {reason}")
+        format!("spatialreg: {reason}")
     };
     Error::plain(text).with_resolution(ResolutionError { reason, count })
 }

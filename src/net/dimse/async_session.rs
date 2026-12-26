@@ -212,7 +212,7 @@ pub fn new_async_session(
     options: AsyncSessionOptions,
 ) -> Result<AsyncSession> {
     let Some(assoc) = assoc else {
-        return Err(Error::new("dicom dimse: nil association"));
+        return Err(Error::new("dicom dimse: missing association"));
     };
     let Some(owner) = assoc.try_begin_exclusive_operation() else {
         return Err(Error::sentinel(Kind::OperationInProgress));
@@ -1522,7 +1522,7 @@ impl AsyncSession {
         encode: Option<&DataSetEncoderFn<'_>>,
     ) -> Result<AsyncOperation> {
         let Some(encode) = encode else {
-            return Err(Error::new("dicom dimse: C-STORE dataset writer is nil"));
+            return Err(Error::new("dicom dimse: C-STORE dataset writer is missing"));
         };
         self.start_c_store_streamed(
             ctx,
@@ -1544,7 +1544,7 @@ impl AsyncSession {
         write: Option<&DataSetStreamFn<'_>>,
     ) -> Result<AsyncOperation> {
         let Some(write) = write else {
-            return Err(Error::new("dicom dimse: C-STORE dataset writer is nil"));
+            return Err(Error::new("dicom dimse: C-STORE dataset writer is missing"));
         };
         let ctx = self.suboperation_context(ctx);
         self.invoke_with(

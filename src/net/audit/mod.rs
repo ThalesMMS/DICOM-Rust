@@ -74,8 +74,8 @@ impl Error {
             ErrorKind::SpoolCorrupt => ERR_SPOOL_CORRUPT,
             ErrorKind::SpoolClosed => ERR_SPOOL_CLOSED,
             ErrorKind::SyslogRecord => ERR_SYSLOG_RECORD,
-            ErrorKind::Canceled => "context canceled",
-            ErrorKind::DeadlineExceeded => "context deadline exceeded",
+            ErrorKind::Canceled => "canceled",
+            ErrorKind::DeadlineExceeded => "deadline exceeded",
             ErrorKind::Transport => "transport",
         };
         Error {

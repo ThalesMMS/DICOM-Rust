@@ -63,8 +63,8 @@ impl fmt::Display for Error {
             Error::SmartTarget => "fhir: unsupported SMART scope target",
             Error::HttpStatus(code) => return write!(f, "fhir: server returned HTTP {code}"),
             Error::Resource => "fhir: invalid or incomplete resource",
-            Error::Context(CtxKind::Canceled) => "context canceled",
-            Error::Context(_) => "context deadline exceeded",
+            Error::Context(CtxKind::Canceled) => "canceled",
+            Error::Context(_) => "deadline exceeded",
         })
     }
 }

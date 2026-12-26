@@ -148,3 +148,158 @@ fn an_untrusted_server_is_refused() {
 fn a_client_without_certificate_is_refused() {
     refused(false, true);
 }
+fn revocation_profile(peer: &str) -> ul::TlsProfileOptions {
+    let file = |name: String| pki(&format!("revocation/{name}"));
+    ul::TlsProfileOptions {
+        certificates: vec![
+            ul::TlsCertificate::from_pem(
+                &file(format!("{peer}.pem")),
+                &file(format!("{peer}.key.pem")),
+            )
+            .expect("certificate"),
+        ],
+        trusted_cas: Some(ul::certificates_from_pem(&file("root.pem".into())).expect("root")),
+        peer_authentication: ul::TlsPeerAuthentication::RequirePeerCertificate,
+        server_name: "localhost".into(),
+        ..Default::default()
+    }
+}
+const CURRENT_LISTS: [&str; 3] = ["root", "issuer", "withdrawn-issuer"];
+fn revocation_lists(names: &[&str]) -> Vec<Vec<u8>> {
+    let pem: Vec<u8> = names
+        .iter()
+        .flat_map(|name| pki(&format!("revocation/{name}.crl.pem")))
+        .collect();
+    let lists = ul::crls_from_pem(&pem).expect("revocation lists");
+    assert_eq!(lists.len(), names.len());
+    lists
+}
+fn revocation_check(
+    client_checks: bool,
+    peer: &str,
+    mode: ul::TlsCrlMode,
+    lists: &[&str],
+) -> Option<ul::TlsRevocationError> {
+    let presenting = revocation_profile(peer);
+    let checking = ul::TlsProfileOptions {
+        revocation: Some(ul::TlsRevocationOptions {
+            mode,
+            crls: revocation_lists(lists),
+        }),
+        ..revocation_profile("peer")
+    };
+    let (client, server) = if client_checks {
+        (checking, presenting)
+    } else {
+        (presenting, checking)
+    };
+    let accept_options = ul::AcceptOptions {
+        tls_config: Some(ul::server_tls_config(server).expect("server TLS")),
+        ..accept()
+    };
+    let dial_options = ul::DialOptions {
+        tls_config: Some(ul::client_tls_config(client).expect("client TLS")),
+        ..dial(true, true)
+    };
+    let listener = ul::listen(ul::ListenOptions::default()).expect("listen");
+    let addr = listener.local_addr().expect("addr").to_string();
+    let server = thread::spawn(move || {
+        let assoc = listener.accept_association(accept_options)?;
+        let _ = d::serve_association(None, &assoc, &d::AssociationScpOptions::default());
+        assoc.close();
+        Ok::<(), ul::Error>(())
+    });
+    let (echoed, client_error) = match ul::dial(&addr, dial_options) {
+        Err(e) => (false, Some(e)),
+        Ok(assoc) => {
+            let echoed = d::accepted_verification_context(&assoc)
+                .is_some_and(|pc| d::send_c_echo(None, &assoc, pc.id, 1).is_ok());
+            if echoed {
+                let _ = assoc.release(None);
+            }
+            assoc.close();
+            (echoed, None)
+        }
+    };
+    let server_error = server.join().expect("server thread").err();
+    let error = if client_checks {
+        assert_eq!(client_error.is_some(), server_error.is_some(), "{peer}");
+        client_error
+    } else {
+        server_error
+    };
+    assert_eq!(echoed, error.is_none(), "{peer} {mode:?}: {error:?}");
+    error.map(|e| {
+        let reason = e
+            .as_revocation()
+            .copied()
+            .unwrap_or_else(|| panic!("{peer} {mode:?}: not refused for revocation: {e:?}"));
+        let revoked = reason.kind == ul::TlsRevocationKind::Revoked;
+        assert_eq!(e.is(ul::Kind::TlsCertificateRevoked), revoked);
+        reason
+    })
+}
+const REVOCATION_MODES: [ul::TlsCrlMode; 2] = [ul::TlsCrlMode::Leaf, ul::TlsCrlMode::Chain];
+#[test]
+fn a_peer_that_no_list_names_is_accepted() {
+    for client_checks in [true, false] {
+        for mode in REVOCATION_MODES {
+            let refusal = revocation_check(client_checks, "peer", mode, &CURRENT_LISTS);
+            assert_eq!(refusal, None, "{mode:?}, client checks: {client_checks}");
+        }
+    }
+}
+#[test]
+fn a_revoked_peer_is_refused_in_leaf_and_chain_mode() {
+    for client_checks in [true, false] {
+        for mode in REVOCATION_MODES {
+            let refusal = revocation_check(client_checks, "revoked-peer", mode, &CURRENT_LISTS)
+                .unwrap_or_else(|| panic!("{mode:?}, client checks: {client_checks}: accepted"));
+            assert_eq!(refusal.kind, ul::TlsRevocationKind::Revoked);
+            assert_eq!(refusal.certificate_index, 0);
+        }
+    }
+}
+#[test]
+fn a_revoked_issuer_is_refused_in_chain_mode_only() {
+    for client_checks in [true, false] {
+        let check =
+            |mode| revocation_check(client_checks, "withdrawn-issuer-peer", mode, &CURRENT_LISTS);
+        assert_eq!(check(ul::TlsCrlMode::Leaf), None);
+        let refusal = check(ul::TlsCrlMode::Chain).expect("refused");
+        assert_eq!(refusal.kind, ul::TlsRevocationKind::Revoked);
+        assert_eq!(refusal.certificate_index, 1);
+    }
+}
+#[test]
+fn an_expired_list_is_refused() {
+    let expired = revocation_lists(&["issuer-expired"]);
+    let expired_kind = |e: ul::Error| {
+        assert!(e.is(ul::Kind::TlsRevocationUnknown), "{e:?}");
+        e.as_revocation().map(|r| r.kind)
+    };
+    let want = Some(ul::TlsRevocationKind::Expired);
+    let e = ul::validate_tls_crls(&expired, std::time::SystemTime::now()).expect_err("expired");
+    assert_eq!(expired_kind(e), want);
+    for mode in REVOCATION_MODES {
+        let options = || ul::TlsProfileOptions {
+            revocation: Some(ul::TlsRevocationOptions {
+                mode,
+                crls: expired.clone(),
+            }),
+            ..revocation_profile("peer")
+        };
+        let e = ul::client_tls_config(options()).expect_err("client TLS");
+        assert_eq!(expired_kind(e), want);
+        let e = ul::server_tls_config(options()).expect_err("server TLS");
+        assert_eq!(expired_kind(e), want);
+    }
+    for client_checks in [true, false] {
+        for mode in REVOCATION_MODES {
+            let lists = ["root", "issuer-expired"];
+            let refusal = revocation_check(client_checks, "peer", mode, &lists)
+                .unwrap_or_else(|| panic!("{mode:?}, client checks: {client_checks}: accepted"));
+            assert_eq!(refusal.kind, ul::TlsRevocationKind::Expired);
+        }
+    }
+}

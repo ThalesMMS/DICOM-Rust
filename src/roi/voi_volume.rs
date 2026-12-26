@@ -112,14 +112,14 @@ fn cached_voxel_values<'a>(
         }
     }
     let dims = [grid.columns, grid.rows, grid.slices];
-    for axis in 0..3 {
+    for (axis, dim) in dims.into_iter().enumerate() {
         let mut extent =
             fmath::f64_to_i64((margin_mm * t.inverse[axis].length()).ceil()).wrapping_add(1);
         if margin_mm == 0.0 {
             extent = 0;
         }
         b.lo[axis] = b.lo[axis].wrapping_sub(extent).max(0);
-        b.hi[axis] = b.hi[axis].wrapping_add(extent).min(dims[axis] - 1);
+        b.hi[axis] = b.hi[axis].wrapping_add(extent).min(dim - 1);
     }
     let direct = move |i: i64, j: i64, k: i64| -> Option<f64> {
         if !t.in_grid(i, j, k) {

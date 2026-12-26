@@ -30,7 +30,7 @@ impl Shift {
     }
     pub(crate) fn field_text(self) -> String {
         format!(
-            "{{Row:{} Column:{}}}",
+            "{{row: {} column: {}}}",
             float_v(self.row),
             float_v(self.column)
         )

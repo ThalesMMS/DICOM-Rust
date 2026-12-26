@@ -14,16 +14,17 @@ pub(crate) enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Format(s) => write!(f, "invalid JPEG format: {s}"),
+            Error::Format(s) => write!(f, "malformed JPEG: {s}"),
             Error::Unsupported(s) => write!(f, "unsupported JPEG feature: {s}"),
             Error::UnexpectedEof => f.write_str("unexpected EOF"),
         }
     }
 }
-const ERR_SUBSAMPLING: Error = Error::Unsupported("luma/chroma subsampling ratio");
-const ERR_NO_IMAGE: Error = Error::Format("missing SOF marker");
-const ERR_MISSING_FF00: Error = Error::Format("missing 0xff00 sequence");
-const ERR_SHORT_HUFFMAN: Error = Error::Format("short Huffman data");
+const ERR_SUBSAMPLING: Error = Error::Unsupported("chroma subsampling ratio");
+const ERR_NO_IMAGE: Error = Error::Format("no SOF marker");
+const ERR_MISSING_FF00: Error =
+    Error::Format("a 0xFF byte in the entropy-coded data is not stuffed");
+const ERR_SHORT_HUFFMAN: Error = Error::Format("the Huffman data ends too early");
 const BLOCK_SIZE: usize = 64;
 const MAX_TC: u8 = 1;
 const MAX_TH: u8 = 3;
@@ -118,14 +119,14 @@ pub(crate) fn decode(stream: &[u8], checked: bool) -> Result<Image> {
     let mut d = Decoder::new(stream);
     d.checked = checked;
     d.decode(false)
-        .and_then(|img| img.ok_or(Error::Format("missing SOF marker")))
+        .and_then(|img| img.ok_or(Error::Format("no SOF marker")))
 }
 pub(crate) fn decode_config(stream: &[u8]) -> Result<(usize, usize)> {
     let mut d = Decoder::new(stream);
     d.decode(true)?;
     match d.n_comp {
         1 | 3 | 4 => Ok((d.width, d.height)),
-        _ => Err(Error::Format("missing SOF marker")),
+        _ => Err(Error::Format("no SOF marker")),
     }
 }
 impl<'a> Decoder<'a> {
@@ -162,10 +163,7 @@ impl<'a> Decoder<'a> {
     }
     #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
     fn fill(&mut self) -> Result<()> {
-        assert_eq!(
-            self.bi, self.bj,
-            "jpeg: fill called when unread bytes exist"
-        );
+        assert_eq!(self.bi, self.bj, "the buffer still holds unread bytes");
         if self.bj > 2 {
             self.buf[0] = self.buf[self.bj - 2];
             self.buf[1] = self.buf[self.bj - 1];
@@ -324,16 +322,16 @@ impl<'a> Decoder<'a> {
     fn process_dht(&mut self, mut n: i64) -> Result<()> {
         while n > 0 {
             if n < 17 {
-                return Err(Error::Format("DHT has wrong length"));
+                return Err(Error::Format("wrong length of the DHT segment"));
             }
             self.read_tmp(0, 17)?;
             let tc = self.tmp[0] >> 4;
             if tc > MAX_TC {
-                return Err(Error::Format("bad Tc value"));
+                return Err(Error::Format("Tc out of range"));
             }
             let th = self.tmp[0] & 0x0f;
             if th > MAX_TH || (self.baseline && th > 1) {
-                return Err(Error::Format("bad Th value"));
+                return Err(Error::Format("Th out of range"));
             }
             let (tc, th) = (tc as usize, th as usize);
             let mut n_codes = [0i32; MAX_CODE_LENGTH];
@@ -344,14 +342,14 @@ impl<'a> Decoder<'a> {
             }
             self.huff[tc][th].n_codes = total;
             if total == 0 {
-                return Err(Error::Format("Huffman table has zero length"));
+                return Err(Error::Format("empty Huffman table"));
             }
             if total > 256 {
-                return Err(Error::Format("Huffman table has excessive length"));
+                return Err(Error::Format("too many codes in a Huffman table"));
             }
             n -= total as i64 + 17;
             if n < 0 {
-                return Err(Error::Format("DHT has wrong length"));
+                return Err(Error::Format("wrong length of the DHT segment"));
             }
             self.read_vals(tc, th, total as usize)?;
             let h = &mut self.huff[tc][th];
@@ -392,7 +390,7 @@ impl<'a> Decoder<'a> {
     #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
     fn decode_huffman(&mut self, tc: usize, th: usize) -> Result<u8> {
         if self.huff[tc][th].n_codes == 0 {
-            return Err(Error::Format("uninitialized Huffman table"));
+            return Err(Error::Format("a scan uses an undefined Huffman table"));
         }
         let mut slow = false;
         if self.bits.n < 8
@@ -432,7 +430,7 @@ impl<'a> Decoder<'a> {
             }
             code <<= 1;
         }
-        Err(Error::Format("bad Huffman code"))
+        Err(Error::Format("unknown Huffman code"))
     }
     #[allow(clippy::arithmetic_side_effects)]
     fn decode_bit(&mut self) -> Result<bool> {
@@ -458,7 +456,7 @@ impl<'a> Decoder<'a> {
     #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
     fn process_sof(&mut self, n: i64) -> Result<()> {
         if self.n_comp != 0 {
-            return Err(Error::Format("multiple SOF markers"));
+            return Err(Error::Format("more than one SOF marker"));
         }
         self.n_comp = match n {
             9 => 1,
@@ -473,7 +471,7 @@ impl<'a> Decoder<'a> {
         self.height = ((self.tmp[1] as usize) << 8) + self.tmp[2] as usize;
         self.width = ((self.tmp[3] as usize) << 8) + self.tmp[4] as usize;
         if self.tmp[5] as usize != self.n_comp {
-            return Err(Error::Format("SOF has wrong length"));
+            return Err(Error::Format("wrong length of the SOF segment"));
         }
         for i in 0..self.n_comp {
             self.comp[i].c = self.tmp[6 + 3 * i];
@@ -484,12 +482,12 @@ impl<'a> Decoder<'a> {
             }
             self.comp[i].tq = self.tmp[8 + 3 * i];
             if self.comp[i].tq > MAX_TQ {
-                return Err(Error::Format("bad Tq value"));
+                return Err(Error::Format("Tq out of range"));
             }
             let hv = self.tmp[7 + 3 * i];
             let (mut h, mut v) = ((hv >> 4) as usize, (hv & 0x0f) as usize);
             if !(1..=4).contains(&h) || !(1..=4).contains(&v) {
-                return Err(Error::Format("luma/chroma subsampling ratio"));
+                return Err(Error::Format("chroma subsampling ratio"));
             }
             if h == 3 || v == 3 {
                 return Err(ERR_SUBSAMPLING);
@@ -546,7 +544,7 @@ impl<'a> Decoder<'a> {
             let x = self.read_byte()?;
             let tq = (x & 0x0f) as usize;
             if tq > MAX_TQ as usize {
-                return Err(Error::Format("bad Tq value"));
+                return Err(Error::Format("Tq out of range"));
             }
             match x >> 4 {
                 0 => {
@@ -570,18 +568,18 @@ impl<'a> Decoder<'a> {
                             ((self.tmp[2 * i] as i32) << 8) | self.tmp[2 * i + 1] as i32;
                     }
                 }
-                _ => return Err(Error::Format("bad Pq value")),
+                _ => return Err(Error::Format("Pq out of range")),
             }
         }
         if n != 0 {
-            return Err(Error::Format("DQT has wrong length"));
+            return Err(Error::Format("wrong length of the DQT segment"));
         }
         Ok(())
     }
     #[allow(clippy::arithmetic_side_effects)]
     fn process_dri(&mut self, n: i64) -> Result<()> {
         if n != 2 {
-            return Err(Error::Format("DRI has wrong length"));
+            return Err(Error::Format("wrong length of the DRI segment"));
         }
         self.read_tmp(0, 2)?;
         self.ri = ((self.tmp[0] as usize) << 8) + self.tmp[1] as usize;
@@ -620,7 +618,7 @@ impl<'a> Decoder<'a> {
     fn decode(&mut self, config_only: bool) -> Result<Option<Image>> {
         self.read_tmp(0, 2)?;
         if self.tmp[0] != 0xff || self.tmp[1] != SOI {
-            return Err(Error::Format("missing SOI marker"));
+            return Err(Error::Format("no SOI marker"));
         }
         loop {
             self.read_tmp(0, 2)?;
@@ -644,7 +642,7 @@ impl<'a> Decoder<'a> {
             self.read_tmp(0, 2)?;
             let n = ((self.tmp[0] as i64) << 8) + self.tmp[1] as i64 - 2;
             if n < 0 {
-                return Err(Error::Format("short segment length"));
+                return Err(Error::Format("a segment length below 2"));
             }
             match marker {
                 SOF0 | SOF1 | SOF2 => {
@@ -699,7 +697,7 @@ impl<'a> Decoder<'a> {
         if self.progressive {
             self.reconstruct_progressive_image()?;
         } else if self.checked && !self.scanned.iter().take(self.n_comp).all(|&seen| seen) {
-            return Err(Error::Format("missing sequential component"));
+            return Err(Error::Format("a component without a scan"));
         }
         if let Some(img) = self.img1.take() {
             return Ok(Some(Image::Gray(img)));
@@ -712,13 +710,13 @@ impl<'a> Decoder<'a> {
             }
             return Ok(Some(Image::YCbCr(img3)));
         }
-        Err(Error::Format("missing SOS marker"))
+        Err(Error::Format("no SOS marker"))
     }
     #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
     fn apply_black(&self, img3: YCbCr, black: &[u8], black_stride: usize) -> Result<Image> {
         if !self.adobe_valid {
             return Err(Error::Unsupported(
-                "unknown color model: 4-component JPEG doesn't have Adobe APP14 metadata",
+                "four components without an Adobe APP14 segment",
             ));
         }
         let (w, h) = (img3.width, img3.height);
@@ -855,16 +853,16 @@ impl<'a> Decoder<'a> {
     #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
     fn process_sos(&mut self, n: i64) -> Result<()> {
         if self.n_comp == 0 {
-            return Err(Error::Format("missing SOF marker"));
+            return Err(Error::Format("no SOF marker"));
         }
         if n < 6 || 4 + 2 * (self.n_comp as i64) < n || n % 2 != 0 {
-            return Err(Error::Format("SOS has wrong length"));
+            return Err(Error::Format("wrong length of the SOS segment"));
         }
         self.read_tmp(0, n as usize)?;
         let n_comp = self.tmp[0] as usize;
         if n as usize != 4 + 2 * n_comp {
             return Err(Error::Format(
-                "SOS length inconsistent with number of components",
+                "the SOS length does not fit the number of components",
             ));
         }
         #[derive(Clone, Copy, Default)]
@@ -896,16 +894,16 @@ impl<'a> Decoder<'a> {
             scan[i].td = self.tmp[2 + 2 * i] >> 4;
             let t = scan[i].td;
             if t > MAX_TH || (self.baseline && t > 1) {
-                return Err(Error::Format("bad Td value"));
+                return Err(Error::Format("Td out of range"));
             }
             scan[i].ta = self.tmp[2 + 2 * i] & 0x0f;
             let t = scan[i].ta;
             if t > MAX_TH || (self.baseline && t > 1) {
-                return Err(Error::Format("bad Ta value"));
+                return Err(Error::Format("Ta out of range"));
             }
         }
         if self.n_comp > 1 && total_hv > 10 {
-            return Err(Error::Format("total sampling factors too large"));
+            return Err(Error::Format("more than ten blocks per MCU"));
         }
         let (mut zig_start, mut zig_end, mut ah, mut al) =
             (0i32, BLOCK_SIZE as i32 - 1, 0u32, 0u32);
@@ -918,15 +916,15 @@ impl<'a> Decoder<'a> {
                 || zig_start > zig_end
                 || BLOCK_SIZE as i32 <= zig_end
             {
-                return Err(Error::Format("bad spectral selection bounds"));
+                return Err(Error::Format("spectral selection out of range"));
             }
             if zig_start != 0 && n_comp != 1 {
                 return Err(Error::Format(
-                    "progressive AC coefficients for more than one component",
+                    "more than one component in a progressive AC scan",
                 ));
             }
             if ah != 0 && ah != al + 1 {
-                return Err(Error::Format("bad successive approximation values"));
+                return Err(Error::Format("successive approximation out of range"));
             }
         } else if self.checked {
             if self.tmp[n as usize - 3..n as usize] != [0, 63, 0] {
@@ -991,7 +989,7 @@ impl<'a> Decoder<'a> {
                                 zig += 1;
                                 let value = self.decode_huffman(0, s.td as usize)?;
                                 if value > 16 {
-                                    return Err(Error::Unsupported("excessive DC component"));
+                                    return Err(Error::Unsupported("DC difference out of range"));
                                 }
                                 let dc_delta = self.receive_extend(value)?;
                                 dc[ci] = dc[ci].wrapping_add(dc_delta);
@@ -1065,7 +1063,7 @@ impl<'a> Decoder<'a> {
     ) -> Result<()> {
         if zig_start == 0 {
             if zig_end != 0 {
-                return Err(Error::Format("bad spectral selection bounds"));
+                return Err(Error::Format("spectral selection out of range"));
             }
             if self.decode_bit()? {
                 b[0] |= delta;
@@ -1096,11 +1094,11 @@ impl<'a> Decoder<'a> {
                             z = -z;
                         }
                     }
-                    _ => return Err(Error::Format("unexpected Huffman code")),
+                    _ => return Err(Error::Format("Huffman code not allowed here")),
                 }
                 zig = self.refine_non_zeroes(b, zig, zig_end, val0 as i32, delta)?;
                 if zig > zig_end {
-                    return Err(Error::Format("too many coefficients"));
+                    return Err(Error::Format("more coefficients than a block holds"));
                 }
                 if z != 0 {
                     b[UNZIG[zig as usize]] = z;
@@ -1218,7 +1216,7 @@ impl<'a> Decoder<'a> {
                 } else if self.tmp[1] == 0xff {
                     i = 1;
                 } else if self.tmp[1] != 0x00 {
-                    return Err(Error::Format("bad RST marker"));
+                    return Err(Error::Format("unexpected RST marker"));
                 }
             } else if self.tmp[1] == 0xff {
                 self.tmp[0] = 0xff;

@@ -15,7 +15,7 @@ const F_BE: i64 = 8;
 const F_SOURCE_BO: i64 = 16;
 const F_PIXEL_STREAM: i64 = 32;
 const F_PIXEL_DECLINE: i64 = 256;
-fn reference_lossy(b: &[u8]) -> String {
+fn expected_text(b: &[u8]) -> String {
     let mut out = String::new();
     let mut i = 0;
     while i < b.len() {
@@ -36,14 +36,14 @@ fn reference_lossy(b: &[u8]) -> String {
 }
 fn render(out: &[u8]) -> String {
     if out.len() <= 12288 {
-        return reference_lossy(out);
+        return expected_text(out);
     }
     let sum = Sha256::digest(out);
     format!(
         "len={} sha256={}\n{}",
         out.len(),
         hex::encode(sum),
-        reference_lossy(&out[..2048])
+        expected_text(&out[..2048])
     )
 }
 fn digest(data: &[u8]) -> String {
@@ -51,7 +51,7 @@ fn digest(data: &[u8]) -> String {
     format!("{}/{}", data.len(), hex::encode(&sum[..4]))
 }
 fn parse_tag(s: &str) -> Result<Tag, String> {
-    let bad = || format!("dicomjsonx: bad tag {}", quote(s));
+    let bad = || format!("case: bad tag {}", quote(s));
     if s.len() != 8 {
         return Err(bad());
     }
@@ -59,7 +59,7 @@ fn parse_tag(s: &str) -> Result<Tag, String> {
     Ok(Tag::new((v >> 16) as u16, v as u16))
 }
 fn vr(s: &str) -> Result<Vr, String> {
-    Vr::parse(s.as_bytes()).ok_or_else(|| format!("dicomjsonx: bad VR {}", quote(s)))
+    Vr::parse(s.as_bytes()).ok_or_else(|| format!("case: bad VR {}", quote(s)))
 }
 fn header(tag: Tag, vr: Vr, length: u32, set: bool) -> ElementHeader {
     ElementHeader {
@@ -254,7 +254,7 @@ pub fn json_encode_array(
     bulk_min: i64,
     limits: String,
     count: i64,
-    nil_at: i64,
+    null_at: i64,
     fail_at: i64,
 ) -> Result<String, String> {
     let mut f = open("", Some(data))?;
@@ -267,10 +267,10 @@ pub fn json_encode_array(
         let n = i;
         i += 1;
         if n == fail_at {
-            Produced::Err("harness: producer failed".into())
+            Produced::Err("case: producer failed".into())
         } else if n >= count {
             Produced::Eof
-        } else if n == nil_at {
+        } else if n == null_at {
             Produced::Object(None)
         } else {
             Produced::Object(Some(Box::new(dataset.clone())))
@@ -287,7 +287,7 @@ pub fn json_encode_array(
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "JSONEncode" => {
+        "json_encode" => {
             let out = json_encode(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -297,7 +297,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "JSONEncodeArray" => {
+        "json_encode_array" => {
             let out = json_encode_array(
                 arg(args, 0)?,
                 arg(args, 1)?,

@@ -943,6 +943,14 @@ impl Volume {
         };
         g.validate().is_ok().then_some(g)
     }
+    pub fn source_modality_samples(&self) -> Result<Vec<f32>, RenderError> {
+        if self.components() != 1 {
+            return Err(RenderError::other(
+                "render: source samples require a scalar volume",
+            ));
+        }
+        self.decode_f32()
+    }
     pub fn value_at(self: &Arc<Self>, col: i64, row: i64, slice: i64) -> Option<(f64, String)> {
         if self.components() != 1
             || slice < 0
@@ -1354,7 +1362,7 @@ impl Volume {
             if value.is_nan() || value.is_infinite() || value32.is_nan() || value32.is_infinite() {
                 return Err(RenderError::new(
                     ErrorKind::InvalidVolumeSnapshot,
-                    "render: invalid volume snapshot: stored-value rescale exceeds finite float32 modality range",
+                    "render: invalid volume snapshot: stored-value rescale exceeds the range of finite 32-bit floats",
                 ));
             }
         }

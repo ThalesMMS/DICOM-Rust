@@ -47,21 +47,21 @@ pub enum Kind {
 impl Kind {
     pub fn text(self) -> &'static str {
         match self {
-            Kind::UnsupportedSopClass => "dicom/spatialreg: unsupported SOP class",
-            Kind::InvalidObject => "dicom/spatialreg: invalid object",
-            Kind::MemoryLimit => "dicom/spatialreg: memory limit exceeded",
-            Kind::OutsideDomain => "dicom/spatialreg: point outside deformation domain",
-            Kind::UndefinedDomain => "dicom/spatialreg: deformation undefined at point",
-            Kind::InvalidMatrix => "dicom/spatialreg: invalid matrix",
-            Kind::SingularMatrix => "dicom/spatialreg: singular matrix",
-            Kind::IllConditioned => "dicom/spatialreg: ill-conditioned matrix",
-            Kind::UnsupportedMatrix => "dicom/spatialreg: unsupported matrix type",
-            Kind::InverseNotConverged => "dicom/spatialreg: inverse deformation did not converge",
-            Kind::Folding => "dicom/spatialreg: deformation folds",
-            Kind::InverseClosed => "dicom/spatialreg: prepared inverse is closed",
-            Kind::Chain => "dicom/spatialreg: chained registration",
+            Kind::UnsupportedSopClass => "spatialreg: unsupported SOP class",
+            Kind::InvalidObject => "spatialreg: invalid object",
+            Kind::MemoryLimit => "spatialreg: memory limit exceeded",
+            Kind::OutsideDomain => "spatialreg: point outside deformation domain",
+            Kind::UndefinedDomain => "spatialreg: deformation undefined at point",
+            Kind::InvalidMatrix => "spatialreg: invalid matrix",
+            Kind::SingularMatrix => "spatialreg: singular matrix",
+            Kind::IllConditioned => "spatialreg: ill-conditioned matrix",
+            Kind::UnsupportedMatrix => "spatialreg: unsupported matrix type",
+            Kind::InverseNotConverged => "spatialreg: inverse deformation did not converge",
+            Kind::Folding => "spatialreg: deformation folds",
+            Kind::InverseClosed => "spatialreg: prepared inverse is closed",
+            Kind::Chain => "spatialreg: chained registration",
             Kind::Write => "spatialreg: invalid Spatial Registration",
-            Kind::Canceled => "context canceled",
+            Kind::Canceled => "canceled",
         }
     }
 }
@@ -509,36 +509,5 @@ impl Registration {
             ));
         }
         Ok(source)
-    }
-}
-pub mod nil {
-    use super::{Error, Kind};
-    #[doc(hidden)]
-    pub fn registration_map() -> Error {
-        Error::new(Kind::InvalidObject, "non-finite registered point")
-    }
-    #[doc(hidden)]
-    pub fn registration_invert() -> Error {
-        Error::new(Kind::InvalidObject, "non-finite source point")
-    }
-    #[doc(hidden)]
-    pub fn registration_prepare() -> Error {
-        Error::new(Kind::InvalidObject, "missing registration")
-    }
-    #[doc(hidden)]
-    pub fn registration_volume_change_at() -> Error {
-        Error::new(Kind::InvalidObject, "no registration")
-    }
-    #[doc(hidden)]
-    pub fn registration_jacobian() -> Error {
-        Error::new(Kind::InvalidObject, "no deformation grid")
-    }
-    #[doc(hidden)]
-    pub fn registration_inspection() -> Error {
-        Error::new(Kind::InvalidObject, "deformation grid required")
-    }
-    #[doc(hidden)]
-    pub fn grid_sample() -> Error {
-        Error::new(Kind::InvalidObject, "missing grid or non-finite point")
     }
 }

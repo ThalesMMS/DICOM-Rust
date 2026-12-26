@@ -1,5 +1,5 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
-use super::pdqsort::sort_float64s;
+use super::pdqsort::sort_f64;
 use super::roimask::RasterMask;
 use super::segmentation::Segmentation3D;
 use super::{Cancellation, Error, ctx_err};
@@ -558,7 +558,7 @@ fn equal_axes(a: &[f64], b: &[f64]) -> bool {
     true
 }
 fn percentile_in_place(values: &mut [f64], p: f64) -> f64 {
-    sort_float64s(values);
+    sort_f64(values);
     let rank = fmath::f64_to_i64((p * values.len() as f64).ceil()) - 1;
     values[rank.min(values.len() as i64 - 1).max(0) as usize]
 }

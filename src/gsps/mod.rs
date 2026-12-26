@@ -75,10 +75,10 @@ pub enum Kind {
 impl Kind {
     fn text(self) -> &'static str {
         match self {
-            Kind::UnsupportedSopClass => "dicom/gsps: unsupported SOP class",
-            Kind::UnsupportedUnits => "dicom/gsps: unsupported annotation units",
-            Kind::InvalidObject => "dicom/gsps: invalid object",
-            Kind::MissingReference => "dicom/gsps: missing reference",
+            Kind::UnsupportedSopClass => "gsps: unsupported SOP class",
+            Kind::UnsupportedUnits => "gsps: unsupported annotation units",
+            Kind::InvalidObject => "gsps: invalid object",
+            Kind::MissingReference => "gsps: missing reference",
             Kind::Other => "",
         }
     }
@@ -324,7 +324,7 @@ pub(crate) fn local_now() -> crate::dcmtime::ZonedTime {
 }
 pub fn write(state: Option<&State>) -> Result<File, Error> {
     let Some(state) = state else {
-        return Err(invalid("state is nil"));
+        return Err(invalid("state is missing"));
     };
     let sop_class_uid = if state.sop_class_uid.is_empty() {
         GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE
@@ -402,7 +402,7 @@ pub fn write(state: Option<&State>) -> Result<File, Error> {
 }
 pub fn read(obj: Option<&Object>) -> Result<State, Error> {
     let Some(obj) = obj else {
-        return Err(invalid("dataset is nil"));
+        return Err(invalid("dataset is missing"));
     };
     let sop_class_uid = dio::clean_uid(obj, dio::TAG_SOP_CLASS_UID);
     if sop_class_uid != GRAYSCALE_SOFTCOPY_PRESENTATION_STATE_STORAGE {
@@ -413,7 +413,7 @@ pub fn read(obj: Option<&Object>) -> Result<State, Error> {
 pub(crate) fn read_modules(obj: &Object, sop_class_uid: String) -> Result<State, Error> {
     let vois = read_softcopy_vois(obj)?;
     let displayed_areas = read_displayed_areas(obj)?;
-    let shutter = shutter_from_object(obj).map_err(|e| Error::other(e).wrap("dicom/gsps"))?;
+    let shutter = shutter_from_object(obj).map_err(|e| Error::other(e).wrap("gsps"))?;
     let modality = read_modality_lut(obj)?;
     let (plut, plut_explanation) = read_presentation_lut(obj)?;
     let mut state = State {
@@ -452,7 +452,7 @@ pub(crate) fn read_modules(obj: &Object, sop_class_uid: String) -> Result<State,
 }
 pub fn apply(state: Option<&State>, image: &ImageState) -> Result<AppliedState, Error> {
     let Some(state) = state else {
-        return Err(invalid("state is nil"));
+        return Err(invalid("state is missing"));
     };
     if !image.sop_instance_uid.is_empty()
         && !state.referenced_images.is_empty()
@@ -873,7 +873,7 @@ fn validate_displayed_areas(state: &State) -> Result<(), Error> {
     }
     for (i, area) in areas.iter().enumerate() {
         validate_displayed_area(area)
-            .map_err(|e| e.wrap(&format!("dicom/gsps: Displayed Area item {i}")))?;
+            .map_err(|e| e.wrap(&format!("gsps: Displayed Area item {i}")))?;
     }
     Ok(())
 }
@@ -1015,12 +1015,12 @@ fn validate_graphic_annotations(items: &[GraphicAnnotation]) -> Result<(), Error
                 )));
             }
             validate_compound_graphic(Some(c))
-                .map_err(|e| e.wrap(&format!("dicom/gsps: annotation {i}")))?;
+                .map_err(|e| e.wrap(&format!("gsps: annotation {i}")))?;
             continue;
         }
         if !item.text.is_empty() {
             validate_text_object(item)
-                .map_err(|e| e.wrap(&format!("dicom/gsps: annotation {i} text")))?;
+                .map_err(|e| e.wrap(&format!("gsps: annotation {i} text")))?;
         } else if item.bounding_box.is_some() || item.anchor_visible {
             return Err(invalid(format!(
                 "annotation {i} has a bounding box or visible anchor without text"
@@ -1044,9 +1044,7 @@ fn validate_graphic_annotations(items: &[GraphicAnnotation]) -> Result<(), Error
         }
         for (point_index, point) in item.polyline.iter().enumerate() {
             validate_annotation_point(*point, &item.graphic_units).map_err(|e| {
-                e.wrap(&format!(
-                    "dicom/gsps: annotation {i} graphic point {point_index}"
-                ))
+                e.wrap(&format!("gsps: annotation {i} graphic point {point_index}"))
             })?;
         }
     }
@@ -1130,7 +1128,7 @@ fn validate_softcopy_vois(state: &State) -> Result<(), Error> {
             &[count, lut.first_mapped, lut.bits_per_entry],
             lut.entries.clone(),
         )
-        .map_err(|e| Error::other(format!("dicom/gsps: Softcopy VOI item {i}: {e}")))?;
+        .map_err(|e| Error::other(format!("gsps: Softcopy VOI item {i}: {e}")))?;
     }
     Ok(())
 }
@@ -1403,7 +1401,7 @@ fn read_displayed_areas(obj: &Object) -> Result<Vec<DisplayedArea>, Error> {
             area.magnification_ratio = v;
         }
         validate_displayed_area(&area)
-            .map_err(|e| e.wrap(&format!("dicom/gsps: Displayed Area item {i}")))?;
+            .map_err(|e| e.wrap(&format!("gsps: Displayed Area item {i}")))?;
         areas.push(area);
     }
     Ok(areas)
@@ -1421,9 +1419,7 @@ fn read_softcopy_vois(obj: &Object) -> Result<Vec<SoftcopyVoi>, Error> {
         let (transform, err) =
             crate::display::voi_from_object(item, crate::display::LutOptions::default());
         if let Some(err) = err {
-            return Err(Error::other(format!(
-                "dicom/gsps: Softcopy VOI item {i}: {err}"
-            )));
+            return Err(Error::other(format!("gsps: Softcopy VOI item {i}: {err}")));
         }
         let mut explanation = dio::clean_string(item, TAG_WINDOW_CENTER_WIDTH_EXPLANATION);
         if transform.lut.is_some()

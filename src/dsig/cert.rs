@@ -63,9 +63,9 @@ fn time((tag, body): (u8, &[u8])) -> Option<DateTime<Utc>> {
 }
 pub fn parse_certificate(value: &[u8]) -> Option<Certificate> {
     let (outer, _padding) = der::read(value)?;
-    let go = super::x509check::parse_cert_fields(outer.full).ok()?;
-    let public_key = public_key(go.key_algorithm, &go.key)?;
-    let extensions: Vec<Extension> = go
+    let parsed = super::x509check::parse_cert_fields(outer.full).ok()?;
+    let public_key = public_key(parsed.key_algorithm, &parsed.key)?;
+    let extensions: Vec<Extension> = parsed
         .extensions
         .iter()
         .map(|&(id, critical, value)| Extension {
@@ -81,12 +81,12 @@ pub fn parse_certificate(value: &[u8]) -> Option<Certificate> {
         .filter(|(id, _)| id.tag == 0x04)
         .map(|(id, _)| id.body.to_vec())
         .unwrap_or_default();
-    let [not_before, not_after] = go.validity;
+    let [not_before, not_after] = parsed.validity;
     Some(Certificate {
-        raw: go.raw.to_vec(),
+        raw: parsed.raw.to_vec(),
         public_key,
-        raw_issuer: go.issuer.to_vec(),
-        serial_number: BigInt::from_signed_bytes_be(go.serial),
+        raw_issuer: parsed.issuer.to_vec(),
+        serial_number: BigInt::from_signed_bytes_be(parsed.serial),
         validity: time(not_before).zip(time(not_after)),
         subject_key_id,
         extensions,

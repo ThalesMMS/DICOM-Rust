@@ -82,7 +82,7 @@ pub enum FrameModel {
     Gray,
     Gray16,
     Rgba,
-    Nrgba,
+    StraightRgba,
 }
 #[derive(Clone, Debug)]
 pub struct TextFrame {
@@ -119,7 +119,7 @@ impl TextFrame {
                 let c = |v: u8| u32::from(v) * 0x101;
                 luminance(c(at(i)), c(at(i + 1)), c(at(i + 2)))
             }
-            FrameModel::Nrgba => {
+            FrameModel::StraightRgba => {
                 let i = dy * self.stride + dx * 4;
                 let a = u32::from(at(i + 3)) * 0x101;
                 let c = |v: u8| u32::from(v) * 0x101 * a / 0xffff;

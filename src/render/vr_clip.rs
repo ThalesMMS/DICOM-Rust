@@ -163,7 +163,7 @@ impl VrClip {
         self.crop_region_flags
     }
     pub fn add_clip_plane(&mut self, normal: Vec3, d: f64) {
-        if self.planes.len() >= 3 {
+        if self.planes.len() >= 6 {
             return;
         }
         self.planes.push(ClipPlane {

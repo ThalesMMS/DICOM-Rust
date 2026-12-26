@@ -76,9 +76,9 @@ impl fmt::Display for TrailingRepairError {
             TrailingRepairError::Limit => f.write_str(ERR_TRAILING_DATA_REPAIR_LIMIT),
             TrailingRepairError::Exists => f.write_str("file already exists"),
             TrailingRepairError::Context(CtxKind::DeadlineExceeded) => {
-                f.write_str("context deadline exceeded")
+                f.write_str("deadline exceeded")
             }
-            TrailingRepairError::Context(_) => f.write_str("context canceled"),
+            TrailingRepairError::Context(_) => f.write_str("canceled"),
             TrailingRepairError::Transaction(e) => write!(f, "{e}"),
             TrailingRepairError::NotDurable(_, e) | TrailingRepairError::Io(e) => f.write_str(e),
         }

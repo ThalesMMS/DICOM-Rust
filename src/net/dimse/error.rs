@@ -76,9 +76,9 @@ pub enum Kind {
     StoreCallback,
     RetrieveSourceInstance,
     ParserResourceLimit,
-    NetstoreInvalidIdentity,
-    NetstoreUnsafeDirectory,
-    NetstoreCollisionLimit,
+    InstanceStoreInvalidIdentity,
+    InstanceStoreUnsafeDirectory,
+    InstanceStoreCollisionLimit,
     StudyActivityLimit,
     StudyActivityInput,
     ServiceQueueFull,
@@ -224,9 +224,11 @@ impl Kind {
                 "dicom dimse: retrieve source did not provide the instance"
             }
             Kind::ParserResourceLimit => "dicom: parser resource limit",
-            Kind::NetstoreInvalidIdentity => "netstore: invalid SOP identity",
-            Kind::NetstoreUnsafeDirectory => "netstore: output directory changed or unsafe",
-            Kind::NetstoreCollisionLimit => "netstore: unique instance limit reached",
+            Kind::InstanceStoreInvalidIdentity => "instance store: invalid SOP identity",
+            Kind::InstanceStoreUnsafeDirectory => {
+                "instance store: output directory changed or unsafe"
+            }
+            Kind::InstanceStoreCollisionLimit => "instance store: unique instance limit reached",
             Kind::StudyActivityLimit => "dicom dimse: study activity limit exceeded",
             Kind::StudyActivityInput => "dicom dimse: invalid study activity metadata",
             Kind::ServiceQueueFull => "dicom dimse: service queue full",

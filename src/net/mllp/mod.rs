@@ -39,7 +39,7 @@ impl Sentinel {
             Sentinel::FrameTooLarge => "mllp: frame exceeds the size limit",
             Sentinel::Eof => "EOF",
             Sentinel::UnexpectedEof => "unexpected EOF",
-            Sentinel::ShortWrite => "short write",
+            Sentinel::ShortWrite => "incomplete write",
             Sentinel::UnsupportedRelease => "mllp: unsupported release",
             Sentinel::TransportNak => "mllp: transport frame rejected",
             Sentinel::TransportConfirmation => "mllp: malformed transport confirmation",
@@ -243,7 +243,7 @@ impl<R: Read> Reader<R> {
             }
         }
         self.err = Some(Error::Text(
-            "multiple Read calls return no data or error".into(),
+            "repeated reads return no data and no error".into(),
         ));
     }
     fn read_byte(&mut self) -> Result<u8, Error> {

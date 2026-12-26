@@ -65,7 +65,7 @@ pub fn grid_from_slices(slices: &[SliceGeometry]) -> Result<Grid, Error> {
     if slices.len() < 2 {
         return Err(Error::wrap(
             ERR_INVALID_GRID,
-            format!("{} slices; use GridFromSlice for one plane", slices.len()),
+            format!("{} slices; use grid_from_slice for one plane", slices.len()),
         ));
     }
     let tolerance = GeometryTolerances::default_tolerances();
@@ -287,7 +287,6 @@ impl Grid {
             m.inside(u, v, s),
         )
     }
-    #[allow(dead_code)]
     pub(crate) fn crop(&self, b: IndexBox) -> Grid {
         let mut out = self.clone();
         out.origin = self.voxel_center(b.min[0], b.min[1], b.min[2]);

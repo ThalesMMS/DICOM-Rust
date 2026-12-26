@@ -871,7 +871,7 @@ fn cropped_or_blended_images_do_not_expose_uncomposited_pixels() {
     }
 }
 #[test]
-fn square_sizes_omit_width_in_strict_encoding_without_changing_the_legacy_stream() {
+fn square_sizes_omit_width_in_strict_encoding_without_changing_the_default_stream() {
     for (cols, rows, nbits) in [(300, 300, 15), (2048, 2048, 19), (1, 1, 15), (17, 9, 26)] {
         let mut w = BitWriter::default();
         write_dimensions(&mut w, cols, rows, true);
@@ -885,10 +885,10 @@ fn square_sizes_omit_width_in_strict_encoding_without_changing_the_legacy_stream
     }
     let m = mono16();
     let pixels = (0..=255).collect::<Vec<_>>();
-    let legacy = dicom::encode_lossless_frame(&pixels, &m).unwrap();
+    let default = dicom::encode_lossless_frame(&pixels, &m).unwrap();
     let compact = checked::encode(&pixels, &m).unwrap();
-    assert!(compact.len() < legacy.len());
-    for src in [compact, legacy] {
+    assert!(compact.len() < default.len());
+    for src in [compact, default] {
         assert_eq!(
             checked::decode(&src, &m, dicom::UID_LOSSLESS, || false).unwrap(),
             checked::Frame::Pixels(pixels.clone())

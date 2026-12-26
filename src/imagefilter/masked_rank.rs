@@ -131,7 +131,7 @@ fn rank_admit<'a>(
 ) -> Result<RankRequest<'a>, FilterError> {
     ctx_err(ctx)?;
     let Some(src) = src else {
-        return Err(invalid("nil rank source"));
+        return Err(invalid("missing rank source"));
     };
     if opts.neighborhood > PHYSICAL_ELLIPSOID
         || opts.boundary > REPLICATE_BOUNDARY

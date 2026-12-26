@@ -188,7 +188,7 @@ pub fn write_glb(
         }
         for (i, attributes) in lists.iter().enumerate() {
             let Some(mesh) = parts[i].mesh else {
-                return Err(MeshError::invalid(format!("nil glTF part {i}")));
+                return Err(MeshError::invalid(format!("missing glTF part {i}")));
             };
             validate_vertex_scalars(attributes, mesh.vertices.len(), true)
                 .map_err(|e| e.wrap(&format!("glTF part {i}: ")))?;
@@ -200,7 +200,7 @@ pub fn write_glb(
         "Vertex positions are DICOM patient LPS millimetres; the root node scales them to metres and turns superior to +Y."
     };
     let generator = if opts.generator.is_empty() {
-        "dcm-rust mesh"
+        "dicom-rust mesh"
     } else {
         &opts.generator
     };

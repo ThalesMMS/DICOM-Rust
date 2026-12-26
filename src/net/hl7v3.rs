@@ -40,8 +40,8 @@ impl fmt::Display for Error {
             Error::Status => "hl7v3: peer returned an unsuccessful HTTP status",
             Error::Response => "hl7v3: invalid XML response",
             Error::ResponseTooLarge => "hl7v3: response exceeds a size or structure limit",
-            Error::Context(CtxKind::Canceled) => "context canceled",
-            Error::Context(_) => "context deadline exceeded",
+            Error::Context(CtxKind::Canceled) => "canceled",
+            Error::Context(_) => "deadline exceeded",
         })
     }
 }
@@ -303,10 +303,8 @@ fn context_or(ctx: &Ctx, fallback: Error) -> Error {
 fn without_bom(data: &[u8]) -> &[u8] {
     data.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(data)
 }
-fn no_charset_reader(label: &str, _: &[u8]) -> Result<Vec<u8>, String> {
-    Err(format!(
-        "xml: encoding {label:?} declared but no charset reader is set"
-    ))
+fn no_charset_reader(_label: &str, _: &[u8]) -> Result<Vec<u8>, String> {
+    Err("not supported".to_string())
 }
 fn validate_xml_response(ctx: &Ctx, data: &[u8]) -> Result<(), Error> {
     const MAX_DEPTH: i64 = 64;

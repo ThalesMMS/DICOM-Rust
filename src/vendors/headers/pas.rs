@@ -3,7 +3,7 @@ use crate::dicomxml::xmlwire::{Decoder, Tok, XmlError};
 use crate::object::Object;
 use crate::vendors::{Error, Kind, Limits, trim_unicode_space};
 fn no_charset_reader(_label: &str, _rest: &[u8]) -> Result<Vec<u8>, String> {
-    Err("xml: encoding declared but no charset reader is set".to_string())
+    Err("not supported".to_string())
 }
 pub fn decode_canon_pas(raw: &[u8], l: Limits) -> Result<String, Error> {
     let mut b = Budget::new(l);

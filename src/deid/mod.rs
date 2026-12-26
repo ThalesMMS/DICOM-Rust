@@ -26,7 +26,6 @@ use std::collections::HashMap;
 use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    NilObject,
     UnsupportedPixelRedaction,
     InvalidActionCode,
     InvalidProfileOptions,
@@ -68,7 +67,6 @@ pub enum Kind {
 impl Kind {
     pub fn text(self) -> &'static str {
         match self {
-            Kind::NilObject => "deid: nil object",
             Kind::UnsupportedPixelRedaction => "deid: unsupported pixel redaction",
             Kind::InvalidActionCode => "deid: invalid PS3.15 action code",
             Kind::InvalidProfileOptions => "deid: invalid basic profile options",

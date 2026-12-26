@@ -189,7 +189,7 @@ impl<'a> RegionGrower<'a> {
         let Some(value_at) = volume.value_at else {
             return Err(Error::wrap(
                 ERR_REGION_GROW_INVALID_VOLUME,
-                "nil value source",
+                "missing value source",
             ));
         };
         if let Err(err) = raster_mask_pixel_count(volume.columns, volume.rows) {
@@ -447,7 +447,7 @@ pub fn grow_confidence_connected_with_progress(
         return Err(Error::wrap(
             ERR_REGION_GROW_INVALID_PARAMETERS,
             format!(
-                "confidence parameters {{Multiplier:{} Iterations:{} InitialRadius:{} quantizeBounds:<nil>}}",
+                "confidence parameters: multiplier {}, iterations {}, initial radius {}",
                 float_v(params.multiplier),
                 params.iterations,
                 params.initial_radius

@@ -43,9 +43,9 @@ impl fmt::Display for ImageEncodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ImageEncodeError::BufferSize { expected, got } => {
-                write!(f, "jpeg: image buffer has {got} bytes, want {expected}")
+                write!(f, "the image buffer has {got} bytes, want {expected}")
             }
-            ImageEncodeError::TooLarge => f.write_str("jpeg: image is too large to encode"),
+            ImageEncodeError::TooLarge => f.write_str("the image is too large for JPEG"),
         }
     }
 }
@@ -77,6 +77,7 @@ const MAX_REQUEST_BYTES: u64 = 512 << 20;
 pub mod diagnostic {
     pub const NON_ZERO_FRAME_PAD: &str = "encapsulated-nonzero-frame-pad";
     pub const BASELINE_UNDER_EXTENDED: &str = "jpeg-sof0-under-extended";
+    pub const BASELINE_NARROWED: &str = "jpeg-baseline-eight-bit-container";
     pub const SCAN_PARAMETERS_IGNORED: &str = "jpeg-sequential-scan-parameters-ignored";
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -262,6 +263,18 @@ fn decode_frames_in(
         && (mode == Syntax::Auto || mode == Syntax::Extended || progressive12);
     let ba = format_args!("BitsAllocated={}", m.bits_allocated).to_string();
     if mode == Syntax::Baseline && m.bits_allocated != 8 {
+        if let Some(narrowed) = baseline_retry(codestreams, m) {
+            let mut options = options;
+            if policy == ColorConversion::MarkerOrPhotometric && !supported_photometric(m) {
+                options.color = ColorConversion::Guess;
+            }
+            let mut result = decode_frames_in(codestreams, &narrowed, options, checked)?;
+            if narrowed.samples_per_pixel == 1 {
+                result.photometric_interpretation = narrowed.photometric_interpretation;
+            }
+            add_diagnostic(&mut result, diagnostic::BASELINE_NARROWED);
+            return Ok(result);
+        }
         return Err(Error::new(UnsupportedBitsAllocated, ba));
     }
     if mode.progressive() && m.bits_allocated != 8 && !progressive12 {
@@ -533,7 +546,47 @@ struct BaselineHeader {
     sof: u8,
     width: usize,
     height: usize,
+    components: usize,
     admitted: bool,
+}
+fn baseline_retry(streams: &[&[u8]], m: &Metadata) -> Option<Metadata> {
+    if m.bits_allocated != 16
+        || !(8..=16).contains(&m.bits_stored)
+        || m.high_bit.checked_add(1) != Some(m.bits_stored)
+        || streams.is_empty()
+        || streams.len() > 100_000
+        || usize::try_from(m.number_of_frames).ok()? != streams.len()
+    {
+        return None;
+    }
+    let mut remaining = MAX_REQUEST_BYTES;
+    for stream in streams {
+        remaining = remaining.checked_sub(stream.len() as u64)?;
+        let h = probe_baseline_header(stream).ok()?;
+        if !h.admitted
+            || h.width != usize::from(m.columns)
+            || h.height != usize::from(m.rows)
+            || h.components != usize::from(m.samples_per_pixel)
+        {
+            return None;
+        }
+    }
+    let mut out = m.clone();
+    out.bits_allocated = 8;
+    out.bits_stored = 8;
+    out.high_bit = 7;
+    if !supported_photometric(m) {
+        out.photometric_interpretation = match (
+            m.samples_per_pixel,
+            normalized(&m.photometric_interpretation).as_str(),
+        ) {
+            (1, "RGB" | "YBR_FULL" | "YBR_FULL_422" | "") => "MONOCHROME2",
+            (3, "MONOCHROME1" | "MONOCHROME2" | "") => "YBR_FULL_422",
+            _ => return None,
+        }
+        .into();
+    }
+    Some(out)
 }
 fn is_sof(marker: u8) -> bool {
     matches!(
@@ -614,6 +667,7 @@ fn probe_baseline_header(stream: &[u8]) -> Result<BaselineHeader, String> {
             }
             header.height = usize::from(u16::from_be_bytes([h0, h1]));
             header.width = usize::from(u16::from_be_bytes([w0, w1]));
+            header.components = components;
             header.admitted = header.width > 0 && header.height > 0;
             return Ok(header);
         }
@@ -1074,6 +1128,66 @@ mod tests {
         }
         out
     }
+    fn labelled(m: &Metadata, encoded: &EncodedFrame) -> Metadata {
+        let mut stored = m.clone();
+        if !encoded.photometric_interpretation.is_empty() {
+            stored.photometric_interpretation = encoded.photometric_interpretation.clone();
+        }
+        stored
+    }
+    fn with_segment(stream: &[u8], marker: u8, body: &[u8]) -> Vec<u8> {
+        let mut out = stream[..2].to_vec();
+        out.extend([0xff, marker]);
+        out.extend((body.len() as u16 + 2).to_be_bytes());
+        out.extend(body);
+        out.extend(&stream[2..]);
+        out
+    }
+    #[test]
+    fn a_marker_then_the_header_decides_the_colours_by_default() {
+        let m = md(8, 8, 3, 8, 8);
+        let rgb = [200u8, 40, 90].repeat(64);
+        let encoder = Encoder::with_options(EncoderOptions {
+            quality: 100,
+            subsampling: Subsampling::S444,
+            optimize_huffman: false,
+        })
+        .unwrap();
+        let unmarked = encoder.encode_frame(&rgb, &m).unwrap().data;
+        let jfif = with_segment(&unmarked, 0xe0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0");
+        let adobe = with_segment(&unmarked, 0xee, b"Adobe\0\x64\0\0\0\0\0");
+        let decode_as = |allocated: u16, stream: &[u8], pi: &str, color: ColorConversion| {
+            let mut m = m.clone();
+            m.bits_allocated = allocated;
+            m.photometric_interpretation = pi.into();
+            let options = DecodeOptions {
+                syntax: Syntax::Baseline,
+                color,
+                ..Default::default()
+            };
+            let out = decode_frames(&[stream], &m, options).unwrap();
+            assert_eq!(out.photometric_interpretation, "RGB");
+            [out.data[0][0], out.data[0][1], out.data[0][2]]
+        };
+        let decode = |stream: &[u8], pi: &str, color| decode_as(8, stream, pi, color);
+        let near = |got: [u8; 3], want: [u8; 3]| {
+            assert!(
+                got.iter().zip(want).all(|(a, b)| a.abs_diff(b) < 4),
+                "{got:?}, want {want:?}"
+            );
+        };
+        let (y, cb, cr) = stdjpeg::image::rgb_to_ycbcr(200, 40, 90);
+        let (converted, kept) = ([200, 40, 90], [y, cb, cr]);
+        let default = ColorConversion::default();
+        near(decode(&unmarked, "YBR_FULL_422", default), converted);
+        near(decode(&unmarked, "YBR_FULL", default), converted);
+        near(decode(&unmarked, "RGB", default), kept);
+        near(decode(&jfif, "RGB", default), converted);
+        near(decode(&adobe, "YBR_FULL", default), kept);
+        near(decode(&unmarked, "RGB", ColorConversion::Guess), converted);
+        near(decode_as(16, &unmarked, "MONOCHROME2", default), converted);
+        near(decode_as(16, &adobe, "MONOCHROME2", default), kept);
+    }
     #[test]
     fn baseline_round_trip_is_close() {
         for (samples, sub, optimize) in [
@@ -1090,7 +1204,9 @@ mod tests {
             })
             .unwrap();
             let encoded = encoder.encode_frame(&input, &m).unwrap();
-            let decoded = decode_frames(&[&encoded.data], &m, DecodeOptions::default()).unwrap();
+            let stored = labelled(&m, &encoded);
+            let decoded =
+                decode_frames(&[&encoded.data], &stored, DecodeOptions::default()).unwrap();
             assert_eq!(decoded.data[0].len(), input.len());
             let worst = decoded.data[0]
                 .iter()
@@ -1099,6 +1215,53 @@ mod tests {
                 .max()
                 .unwrap();
             assert!(worst < 40, "samples={samples} worst={worst}");
+        }
+    }
+    #[test]
+    fn baseline_overstated_allocation_is_retried_for_matching_frames_only() {
+        let opts = DecodeOptions {
+            syntax: Syntax::Baseline,
+            ..Default::default()
+        };
+        for columns in [5, 6] {
+            for samples in [1, 3] {
+                let mut m = md(3, columns, samples, 8, 8);
+                let data = frame(&m);
+                let enc = Encoder::with_options(EncoderOptions {
+                    quality: 100,
+                    subsampling: Subsampling::S444,
+                    optimize_huffman: false,
+                })
+                .unwrap();
+                let a = enc.encode_frame(&data, &m).unwrap();
+                let b = enc.encode_frame(&vec![220; data.len()], &m).unwrap();
+                m = labelled(&m, &a);
+                m.number_of_frames = 2;
+                let streams = [a.data.as_slice(), b.data.as_slice()];
+                let expected = decode_frames(&streams, &m, opts).unwrap();
+                m.bits_allocated = 16;
+                let actual = decode_frames(&streams, &m, opts).unwrap();
+                assert_eq!(actual.data, expected.data);
+                assert!(actual.data.iter().all(|d| d.len() == data.len()));
+                assert_ne!(actual.data[0], actual.data[1]);
+                assert!(actual.diagnostics.contains(&diagnostic::BASELINE_NARROWED));
+                assert_eq!(m.bits_allocated, 16);
+                m.photometric_interpretation =
+                    if samples == 3 { "MONOCHROME2" } else { "RGB" }.into();
+                assert_eq!(
+                    decode_frames(&streams, &m, opts).unwrap().data,
+                    expected.data
+                );
+                let mut bad = b.data.clone();
+                let start = bad.windows(2).position(|s| s == [0xff, 0xc0]).unwrap();
+                bad[start + 4] = 12;
+                assert!(decode_frames(&[&a.data, &bad], &m, opts).is_err());
+                m.rows += 1;
+                assert!(decode_frames(&streams, &m, opts).is_err());
+                m.rows -= 1;
+                m.samples_per_pixel = 4 - samples;
+                assert!(decode_frames(&streams, &m, opts).is_err());
+            }
         }
     }
     #[test]

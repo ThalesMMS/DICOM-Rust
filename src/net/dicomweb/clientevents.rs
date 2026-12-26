@@ -352,9 +352,9 @@ impl Client {
             ctx,
         ) {
             Ok(secure) => Ok(Wire::Tls(Box::new(secure))),
-            Err(TransportError::Timeout) => Err(("context deadline exceeded".into(), true)),
-            Err(TransportError::Canceled) => Err(("context canceled".into(), false)),
-            Err(_) => Err(("tls: handshake failure".into(), false)),
+            Err(TransportError::Timeout) => Err(("deadline exceeded".into(), true)),
+            Err(TransportError::Canceled) => Err(("canceled".into(), false)),
+            Err(_) => Err(("TLS handshake failed".into(), false)),
         }
     }
     #[cfg(not(feature = "tls"))]
@@ -432,18 +432,18 @@ fn dial(u: &Url, deadline: Option<Instant>) -> Result<TcpStream, (String, bool)>
         "" => 80,
         p => p
             .parse()
-            .map_err(|_| (format!("dial tcp: address {p}: invalid port"), false))?,
+            .map_err(|_| (format!("connect: address {p}: invalid port"), false))?,
     };
     let addresses = (host, port)
         .to_socket_addrs()
-        .map_err(|e| (format!("dial tcp: {e}"), false))?;
-    let mut last = (format!("dial tcp: lookup {host}: no such host"), false);
+        .map_err(|e| (format!("connect: {e}"), false))?;
+    let mut last = (format!("connect: host name {host} not found"), false);
     for address in addresses {
         let wait = match deadline {
             Some(d) => {
                 let left = d.saturating_duration_since(Instant::now());
                 if left.is_zero() {
-                    return Err(("dial tcp: i/o timeout".into(), true));
+                    return Err(("connect: timed out".into(), true));
                 }
                 left
             }
@@ -451,7 +451,7 @@ fn dial(u: &Url, deadline: Option<Instant>) -> Result<TcpStream, (String, bool)>
         };
         match TcpStream::connect_timeout(&address, wait) {
             Ok(stream) => return Ok(stream),
-            Err(e) => last = (format!("dial tcp {address}: {e}"), io_timeout(&e)),
+            Err(e) => last = (format!("connect to {address}: {e}"), io_timeout(&e)),
         }
     }
     Err(last)

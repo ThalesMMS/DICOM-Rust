@@ -16,7 +16,7 @@ const LEVEL_INDEX_WINDOW_MISSES: i64 = 2;
 const MAX_DECODED_LEVELS: f64 = 65536.0;
 pub const ERR_NOT_GRAYSCALE_FRAME: &str = "render: frame is not grayscale";
 pub const ERR_MODALITY_PRECISION_REQUIRED: &str =
-    "render: float32 modality filter cannot preserve this frame's precision";
+    "render: a filter on 32-bit modality values cannot preserve this frame's precision";
 fn frame_error(kind: &str, detail: String) -> RenderError {
     RenderError::other(format!("dicom: {kind}: {detail}"))
 }
@@ -339,7 +339,7 @@ fn cache_float_bits(v: f64) -> u64 {
 fn image_cache_bytes(img: &RenderImage) -> i64 {
     match img {
         RenderImage::Gray { pixels, .. } | RenderImage::Rgba { pixels, .. } => pixels.len() as i64,
-        RenderImage::Nil => 0,
+        RenderImage::Empty => 0,
     }
 }
 #[derive(Clone)]
@@ -666,7 +666,7 @@ impl RenderCache {
         let Some(slice) = slice else {
             return (
                 blank_image(512, 512),
-                Some(RenderError::other("render: nil slice")),
+                Some(RenderError::other("render: missing slice")),
             );
         };
         let blank = || {
@@ -806,7 +806,7 @@ impl RenderCache {
             return blank_image(128, 128);
         };
         match self.render_frame(series.first_display_frame(), &series.default_window) {
-            (img, None) if img != RenderImage::Nil => img,
+            (img, None) if img != RenderImage::Empty => img,
             _ => blank_image(128, 128),
         }
     }
@@ -816,7 +816,7 @@ pub(crate) fn png_of(img: &RenderImage) -> Result<Vec<u8>, RenderError> {
     let source = match img {
         RenderImage::Gray { pixels, .. } => PngSource::Gray(pixels),
         RenderImage::Rgba { pixels, .. } => PngSource::Rgba(pixels),
-        RenderImage::Nil => return Err(RenderError::other("png: nil image")),
+        RenderImage::Empty => return Err(RenderError::other("no image to write as PNG")),
     };
     encode_png(source, w, h).map_err(|e| RenderError::other(e.to_string()))
 }
@@ -835,7 +835,7 @@ pub fn render_frame_gray16(
     window: &WindowLevel,
 ) -> Result<Gray16, RenderError> {
     let Some(slice) = slice else {
-        return Err(RenderError::other("render: nil slice"));
+        return Err(RenderError::other("render: missing slice"));
     };
     if let Some(e) = &slice.decode_err {
         return Err(e.clone());
@@ -879,7 +879,7 @@ pub fn render_frame_remapped(
     remap: Option<&(dyn Fn(f64) -> f64 + Sync)>,
 ) -> Result<RenderImage, RenderError> {
     let Some(slice) = slice else {
-        return Err(RenderError::other("render: nil slice"));
+        return Err(RenderError::other("render: missing slice"));
     };
     if let Some(e) = &slice.decode_err {
         return Err(e.clone());
@@ -916,7 +916,7 @@ pub fn render_frame_values(
     values: &[f32],
 ) -> Result<RenderImage, RenderError> {
     let Some(slice) = slice else {
-        return Err(RenderError::other("render: nil slice"));
+        return Err(RenderError::other("render: missing slice"));
     };
     if let Some(e) = &slice.decode_err {
         return Err(e.clone());
@@ -965,7 +965,7 @@ pub fn render_frame_values(
 }
 pub fn frame_modality_values(slice: Option<&Frame>) -> Result<Vec<f32>, RenderError> {
     let Some(slice) = slice else {
-        return Err(RenderError::other("render: nil slice"));
+        return Err(RenderError::other("render: missing slice"));
     };
     if let Some(e) = &slice.decode_err {
         return Err(e.clone());

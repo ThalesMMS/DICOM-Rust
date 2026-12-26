@@ -13,7 +13,7 @@ use crate::fmath;
 use crate::net::ul::Ctx;
 use crate::numtext::format_float;
 use crate::pixel::Metadata;
-use crate::render::png_encode::encode_nrgba64_no_compression;
+use crate::render::png_encode::encode_straight_rgba64_no_compression;
 use crate::render::qualification::RgbaFrameErrorMetricsV1;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -326,8 +326,8 @@ pub fn export_presented(
                 *out = [red, green, blue, 0xffff];
             }
         }
-        let png =
-            encode_nrgba64_no_compression(&pix, width, r.height as usize).map_err(Error::Other)?;
+        let png = encode_straight_rgba64_no_compression(&pix, width, r.height as usize)
+            .map_err(Error::Other)?;
         let mut out = ArtifactWriter::new(ctx, &mut remaining, dst);
         write_png(&mut out, &png)?;
         metadata.artifacts.insert(name.into(), out.artifact());
@@ -649,7 +649,7 @@ impl PresentedExportMetadata {
         let value = obj(fields);
         if let Some(f) = unsupported(&value) {
             return Err(Error::Other(format!(
-                "json: unsupported value: {}",
+                "JSON cannot hold the value {}",
                 gfloat(f)
             )));
         }

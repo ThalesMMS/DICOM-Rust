@@ -227,7 +227,10 @@ pub fn resolve_references(
         return (
             None,
             ValidationReport::default(),
-            Some(SrError::new(Kind::ReferenceResolution, ": nil document")),
+            Some(SrError::new(
+                Kind::ReferenceResolution,
+                ": missing document",
+            )),
         );
     };
     let mut edges: Vec<ReferenceEdge> = Vec::new();

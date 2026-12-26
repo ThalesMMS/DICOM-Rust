@@ -30,7 +30,7 @@ pub const DEFAULT_STORE_MAX_TRANSFER_SYNTAXES: i64 = 16;
 const MAX_DEAD_STORE_ASSOCIATIONS: i64 = 2;
 const MAX_STORE_PROFILE_TRANSFER_SYNTAXES: usize = 256;
 #[doc(hidden)]
-pub const STORE_ERROR_NIL_TEXT: &str = "dicom dimse: C-STORE batch failed";
+pub const STORE_ERROR_MISSING_TEXT: &str = "dicom dimse: C-STORE batch failed";
 pub fn store_error_of(err: &Error) -> Option<(&str, i64, bool)> {
     match err.detail() {
         Detail::Store(stage, index, uncertain, _) => Some((stage.as_str(), *index, *uncertain)),
@@ -289,7 +289,7 @@ pub fn new_store_error(
     {
         Kind::StoreTransferSyntaxPolicy.text().to_string()
     } else if stage.is_empty() {
-        STORE_ERROR_NIL_TEXT.to_string()
+        STORE_ERROR_MISSING_TEXT.to_string()
     } else {
         format!("dicom dimse: C-STORE batch {stage} failed")
     };
@@ -2028,7 +2028,7 @@ impl StoreSession {
                         Ok(message) => {
                             let parsed = match &message.command {
                                 Some(command) => parse_c_store_response(command),
-                                None => Err(Error::new("dicom dimse: nil C-STORE response")),
+                                None => Err(Error::new("dicom dimse: missing C-STORE response")),
                             };
                             match parsed {
                                 Err(e) => {

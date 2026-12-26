@@ -7,7 +7,7 @@ use dicom_rust::pixel::transcode::{
     FrameEncoder, PlanarOutput, TranscodeOptions, TranscodeReport, UidPolicy,
 };
 use sha2::{Digest, Sha256};
-const HARNESS: &str = "harness: input rejected";
+const REJECTED: &str = "case: input rejected";
 const FIXED_UID: &str = "1.2.826.0.1.3680043.10.9999";
 const TAG_SOP_INSTANCE: Tag = Tag::new(0x0008, 0x0018);
 const TAG_MEDIA_SOP: Tag = Tag::new(0x0002, 0x0003);
@@ -15,7 +15,7 @@ fn bytes(data: &[i64]) -> Vec<u8> {
     data.iter().map(|b| *b as u8).collect()
 }
 fn rejected() -> String {
-    HARNESS.to_string()
+    REJECTED.to_string()
 }
 fn parse_int(s: &str) -> Result<i64, String> {
     s.parse::<i64>().map_err(|_| rejected())
@@ -50,7 +50,7 @@ fn encoder(spec: &str) -> Result<FrameEncoder, String> {
             jpeg::ExtendedEncoder::with_options(jpeg::ExtendedEncoderOptions {
                 quality: q,
                 allow_color_compatibility: has("color"),
-                allow_legacy_reduced_precision: has("reduced"),
+                allow_reduced_precision: has("reduced"),
                 ..Default::default()
             })
             .map(FrameEncoder::JpegExtended)
@@ -377,24 +377,24 @@ pub fn encoder_caps(specs: String) -> Result<String, String> {
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Transcode" => {
+        "transcode" => {
             let out = transcode(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "TranscodeDataSet" => {
+        "transcode_data_set" => {
             let out =
                 transcode_data_set(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?, arg(args, 3)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Decompress" => {
+        "decompress" => {
             let out = decompress(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?, arg(args, 3)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Limits" => {
+        "limits" => {
             let out = limits(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "EncoderCaps" => {
+        "encoder_caps" => {
             let out = encoder_caps(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

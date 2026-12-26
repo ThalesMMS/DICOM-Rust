@@ -7,8 +7,8 @@ use crate::numtext::format_float;
 use crate::textfmt::to_upper;
 use std::fmt::Write;
 use std::sync::Arc;
-pub type Nrgba = [u8; 4];
-pub type ColorFn = Arc<dyn Fn(f64) -> Nrgba + Send + Sync>;
+pub type StraightRgba = [u8; 4];
+pub type ColorFn = Arc<dyn Fn(f64) -> StraightRgba + Send + Sync>;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Kind {
     #[default]
@@ -40,7 +40,7 @@ pub struct Tick {
 pub struct Band {
     pub low: f64,
     pub high: f64,
-    pub color: Nrgba,
+    pub color: StraightRgba,
     pub label: String,
 }
 #[derive(Clone, Default)]
@@ -102,7 +102,7 @@ impl Legend {
             (false, false) => format!("{title} [{unit}]"),
         }
     }
-    pub fn color_at(&self, value: f64) -> Option<Nrgba> {
+    pub fn color_at(&self, value: f64) -> Option<StraightRgba> {
         if value.is_nan() {
             return None;
         }
@@ -234,7 +234,7 @@ pub struct WindowSpec {
     pub title: String,
     pub unit: String,
     pub window: WindowLevel,
-    pub palette: Option<Arc<dyn Fn(u8) -> Nrgba + Send + Sync>>,
+    pub palette: Option<Arc<dyn Fn(u8) -> StraightRgba + Send + Sync>>,
     pub invert: bool,
     pub calibration: Option<Arc<dyn Fn(f64) -> Option<f64> + Send + Sync>>,
     pub max_ticks: i64,
@@ -336,7 +336,7 @@ pub fn for_function(
         return Err(err_invalid_range());
     }
     let Some(color_at) = color_at else {
-        return Err(RenderError::other("colorbar: nil colour function"));
+        return Err(RenderError::other("colorbar: missing colour function"));
     };
     Ok(Legend {
         title: title.into(),

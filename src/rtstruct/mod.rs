@@ -32,11 +32,11 @@ pub enum Kind {
 impl Kind {
     pub fn text(self) -> &'static str {
         match self {
-            Kind::UnsupportedSopClass => "dicom/rtstruct: unsupported SOP class",
-            Kind::InvalidObject => "dicom/rtstruct: invalid object",
-            Kind::MissingReference => "dicom/rtstruct: missing reference",
-            Kind::GeometryMismatch => "dicom/rtstruct: geometry mismatch",
-            Kind::UnsupportedContourType => "dicom/rtstruct: unsupported contour geometric type",
+            Kind::UnsupportedSopClass => "rtstruct: unsupported SOP class",
+            Kind::InvalidObject => "rtstruct: invalid object",
+            Kind::MissingReference => "rtstruct: missing reference",
+            Kind::GeometryMismatch => "rtstruct: geometry mismatch",
+            Kind::UnsupportedContourType => "rtstruct: unsupported contour geometric type",
             Kind::Transform => "rtstruct: contour points cannot be mapped",
             Kind::Object => "",
         }

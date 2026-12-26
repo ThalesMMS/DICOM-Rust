@@ -3,16 +3,15 @@
     warn(clippy::indexing_slicing, clippy::arithmetic_side_effects)
 )]
 use crate::numtext::{self, NumError, NumErrorKind};
-fn num_error(func: &'static str, s: &str, kind: NumErrorKind) -> String {
+fn num_error(s: &str, kind: NumErrorKind) -> String {
     NumError {
-        func,
         num: s.to_string(),
         kind,
     }
     .to_string()
 }
 pub fn parse_uint_base(s: &str, base: u32, bits: u32) -> Result<u64, String> {
-    parse_uint_radix(s, base, bits).map_err(|k| num_error("parse_uint", s, k))
+    parse_uint_radix(s, base, bits).map_err(|k| num_error(s, k))
 }
 fn parse_uint_inner(s: &str, bits: u32) -> Result<u64, NumErrorKind> {
     parse_uint_radix(s, 10, bits)
@@ -45,11 +44,11 @@ fn parse_uint_radix(s: &str, base: u32, bits: u32) -> Result<u64, NumErrorKind> 
     Ok(n)
 }
 pub fn parse_uint(s: &str, bits: u32) -> Result<u64, String> {
-    parse_uint_inner(s, bits).map_err(|k| num_error("parse_uint", s, k))
+    parse_uint_inner(s, bits).map_err(|k| num_error(s, k))
 }
 pub fn parse_int(s: &str, bits: u32) -> Result<i64, String> {
     if s.is_empty() {
-        return Err(num_error("parse_int", s, NumErrorKind::Syntax));
+        return Err(num_error(s, NumErrorKind::Syntax));
     }
     let (neg, digits) = match s.as_bytes().first() {
         Some(b'+') => (false, &s[1..]),
@@ -59,11 +58,11 @@ pub fn parse_int(s: &str, bits: u32) -> Result<i64, String> {
     let un = match parse_uint_inner(digits, bits) {
         Ok(v) => v,
         Err(NumErrorKind::Range) => u64::MAX,
-        Err(k) => return Err(num_error("parse_int", s, k)),
+        Err(k) => return Err(num_error(s, k)),
     };
     let cutoff = 1u64 << bits.saturating_sub(1).min(63);
     if !neg && un >= cutoff || neg && un > cutoff {
-        return Err(num_error("parse_int", s, NumErrorKind::Range));
+        return Err(num_error(s, NumErrorKind::Range));
     }
     Ok(if neg {
         (un as i64).wrapping_neg()
@@ -90,7 +89,7 @@ pub fn parse_float32(s: &str) -> Result<f64, String> {
         }
     };
     if v.is_infinite() && !lower.starts_with("inf") {
-        return Err(num_error("parse_float", s, NumErrorKind::Range));
+        return Err(num_error(s, NumErrorKind::Range));
     }
     Ok(f64::from(v))
 }

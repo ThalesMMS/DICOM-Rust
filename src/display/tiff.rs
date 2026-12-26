@@ -1,6 +1,6 @@
 use super::object::{ObjectError, ObjectErrorKind};
 use super::{Image, MAX_EXPORT_PIXELS};
-const UNSUPPORTED_TIFF: &str = "dicom/display: unsupported TIFF image";
+const UNSUPPORTED_TIFF: &str = "display: unsupported TIFF image";
 fn unsupported(detail: impl std::fmt::Display) -> ObjectError {
     ObjectError::new(
         ObjectErrorKind::UnsupportedTiff,
@@ -8,7 +8,7 @@ fn unsupported(detail: impl std::fmt::Display) -> ObjectError {
     )
 }
 pub fn encode_tiff(img: Option<&Image>) -> Result<Vec<u8>, ObjectError> {
-    let img = img.ok_or_else(|| unsupported("nil image"))?;
+    let img = img.ok_or_else(|| unsupported("missing image"))?;
     let (width, height) = img.size();
     let (w64, h64) = (width as i64, height as i64);
     if !(w64 > 0

@@ -9,11 +9,7 @@ pub struct GridRegion {
 }
 impl GridRegion {
     pub fn size(&self) -> [i64; 3] {
-        let mut size = [0i64; 3];
-        for axis in 0..3 {
-            size[axis] = self.max[axis].wrapping_sub(self.min[axis]).max(0);
-        }
-        size
+        std::array::from_fn(|axis| self.max[axis].wrapping_sub(self.min[axis]).max(0))
     }
     pub fn empty(&self) -> bool {
         self.size().contains(&0)
@@ -136,9 +132,9 @@ impl Summary {
         self.max = fmath::max(self.max, value);
         if !(value > 0.0) {
             self.folded += 1;
-            for axis in 0..3 {
-                self.folded_bounds.min[axis] = self.folded_bounds.min[axis].min(node[axis]);
-                self.folded_bounds.max[axis] = self.folded_bounds.max[axis].max(node[axis] + 1);
+            for (axis, coord) in node.into_iter().enumerate() {
+                self.folded_bounds.min[axis] = self.folded_bounds.min[axis].min(coord);
+                self.folded_bounds.max[axis] = self.folded_bounds.max[axis].max(coord + 1);
             }
         }
     }

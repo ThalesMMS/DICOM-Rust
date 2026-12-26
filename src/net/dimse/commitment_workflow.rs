@@ -184,7 +184,7 @@ impl MemoryStorageCommitmentStore {
         if max_transactions < 0 {
             return Err(Error::wrap(
                 Kind::StorageCommitmentResourceLimit,
-                "MaxTransactions",
+                "max_transactions",
             ));
         }
         let max = if max_transactions == 0 {

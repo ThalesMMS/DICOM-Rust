@@ -42,7 +42,7 @@ impl fmt::Display for CoreError {
 }
 impl std::error::Error for CoreError {}
 pub(crate) type Result<T> = std::result::Result<T, CoreError>;
-fn errorf(text: impl fmt::Display) -> CoreError {
+fn core_error(text: impl fmt::Display) -> CoreError {
     CoreError::Plain(format!("jpeg2000: {text}"))
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

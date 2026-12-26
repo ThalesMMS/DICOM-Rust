@@ -729,7 +729,7 @@ impl CountingWriter<'_> {
             Ok(n) => {
                 self.n += n.min(p.len()) as i64;
                 if n < p.len() {
-                    return Err(Error::other("short write"));
+                    return Err(Error::other("incomplete write"));
                 }
                 Ok(())
             }

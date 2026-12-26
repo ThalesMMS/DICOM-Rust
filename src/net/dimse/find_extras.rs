@@ -597,13 +597,13 @@ impl FindClient<'_> {
         let Some(each) = each else {
             return (
                 outcome,
-                Err(Error::new("dicom dimse: nil C-FIND response callback")),
+                Err(Error::new("dicom dimse: missing C-FIND response callback")),
             );
         };
         let Some(identifier) = identifier else {
             return (
                 outcome,
-                Err(Error::new("dicom dimse: nil C-FIND identifier")),
+                Err(Error::new("dicom dimse: missing C-FIND identifier")),
             );
         };
         req.affected_sop_class_uid = sop;

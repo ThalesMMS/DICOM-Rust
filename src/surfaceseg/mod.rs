@@ -39,11 +39,11 @@ pub enum Kind {
 impl Kind {
     pub fn text(self) -> &'static str {
         match self {
-            Kind::InvalidObject => "dicom/surfaceseg: invalid object",
-            Kind::UnsupportedSopClass => "dicom/surfaceseg: unsupported SOP class",
-            Kind::ResourceLimitExceeded => "dicom/surfaceseg: resource limit exceeded",
+            Kind::InvalidObject => "surfaceseg: invalid object",
+            Kind::UnsupportedSopClass => "surfaceseg: unsupported SOP class",
+            Kind::ResourceLimitExceeded => "surfaceseg: resource limit exceeded",
             Kind::NonTrianglePrimitives => {
-                "dicom/surfaceseg: triangle-mesh export cannot preserve non-triangle primitives"
+                "surfaceseg: triangle-mesh export cannot preserve non-triangle primitives"
             }
             Kind::Other => "",
         }

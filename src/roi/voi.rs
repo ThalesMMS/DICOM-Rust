@@ -492,7 +492,7 @@ pub fn rasterize_voi(
 ) -> Result<VoiMask, Error> {
     let t = grid.transform()?;
     let Some(primitive) = primitive else {
-        return Err(Error::wrap(ERR_INVALID_VOI, "nil primitive"));
+        return Err(Error::wrap(ERR_INVALID_VOI, "missing primitive"));
     };
     primitive.validate()?;
     let supersampling = opts.resolved_supersampling()?;

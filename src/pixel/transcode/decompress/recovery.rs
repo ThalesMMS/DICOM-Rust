@@ -109,7 +109,7 @@ impl DecodeRecovery {
             jpeg_color: Default::default(),
         }
     }
-    pub(crate) fn requires_legacy_pixel_repair(&self) -> bool {
+    pub(crate) fn requires_pixel_repair(&self) -> bool {
         self.native_planar_layout != NATIVE_PLANAR_DECLARED
             || self.native_ow_byte_swap
             || self.rle_reversed_byte_segments
@@ -484,7 +484,7 @@ fn unpack_12_bit(packed: &[u8], big_endian: bool) -> Vec<u8> {
     }
     out
 }
-pub(crate) fn with_legacy_image_recovery(
+pub(crate) fn with_image_recovery(
     dataset: &Object,
     source: &Syntax,
     recovery: &DecodeRecovery,
@@ -651,7 +651,7 @@ fn with_photometric_recovery(
     let raw_len = raw.len() as i64;
     if raw_len > limits.max_input_bytes {
         return Err(limit_error(
-            "MaxInputBytes",
+            "max_input_bytes",
             raw_len,
             limits.max_input_bytes,
         ));
@@ -776,7 +776,11 @@ fn with_photometric_recovery(
         return Err(fail("exact native byte count"));
     }
     if size > limits.max_native_bytes {
-        return Err(limit_error("MaxNativeBytes", size, limits.max_native_bytes));
+        return Err(limit_error(
+            "max_native_bytes",
+            size,
+            limits.max_native_bytes,
+        ));
     }
     let mut elements = dataset.elements().to_vec();
     for change in changes {
@@ -834,13 +838,16 @@ fn parse_jpeg_frame_header(data: &[u8]) -> Option<CodestreamHeader> {
                 return None;
             }
             let segment = data.get(i.saturating_add(4)..)?;
-            let lossless = marker == 0xc3 || marker == 0xc7;
+            let id = |c: usize| segment.get(6usize.saturating_add(c.saturating_mul(3)));
+            let rgb = marker == 0xc3
+                || marker == 0xc7
+                || [id(0), id(1), id(2)] == [Some(&b'R'), Some(&b'G'), Some(&b'B')];
             return Some(CodestreamHeader {
                 precision: i64::from(*segment.first()?),
                 rows: be16(segment, 1),
                 columns: be16(segment, 3),
                 components: i64::from(*segment.get(5)?),
-                color_photometric: if lossless { "RGB" } else { "YBR_FULL_422" },
+                color_photometric: if rgb { "RGB" } else { "YBR_FULL_422" },
                 ..CodestreamHeader::default()
             });
         }
@@ -920,6 +927,9 @@ fn reconcile_with_codestream(
         || header.precision > 16
         || (header.components != 1 && header.components != 3)
     {
+        return None;
+    }
+    if source.uid == "1.2.840.10008.1.2.4.50" && get_u16(dataset, TAG_BITS_ALLOCATED) == Some(16) {
         return None;
     }
     let order = dataset.value_big_endian();
@@ -1048,10 +1058,10 @@ const RETIRED_COLOR_FREE_TAGS: [Tag; 7] = [
     Tag::new(0x0028, 0x2000),
     Tag::new(0x0028, 0x2002),
 ];
-fn legacy_layout_error() -> Error {
-    invalid("unsupported legacy pixel repair layout")
+fn repair_layout_error() -> Error {
+    invalid("unsupported pixel repair layout")
 }
-fn bounded_legacy_palette(dataset: &Object) -> Result<(), Error> {
+fn bounded_palette(dataset: &Object) -> Result<(), Error> {
     for (tags, limit) in [
         (PALETTE_DESCRIPTOR_TAGS, 6usize),
         (PALETTE_DATA_TAGS, 2 * 65536),
@@ -1061,7 +1071,7 @@ fn bounded_legacy_palette(dataset: &Object) -> Result<(), Error> {
             if let Some(elem) = dataset.get(tag)
                 && !matches!(elem.raw(), Some(raw) if raw.len() <= limit)
             {
-                return Err(unsupported("legacy palette exceeds bounded profile"));
+                return Err(unsupported("palette exceeds bounded profile"));
             }
         }
     }
@@ -1086,7 +1096,7 @@ fn repair_palette_tags(out: &mut Object, m: &Metadata) -> Result<bool, Error> {
     }
     let photometric = normalized_photometric(&m.photometric_interpretation);
     if count != 6 || (photometric != "PALETTE COLOR" && photometric != "ARGB") {
-        return Err(invalid("incomplete legacy palette tag set"));
+        return Err(invalid("incomplete palette tag set"));
     }
     for (c, tag) in canonical.iter().enumerate() {
         if out.has(*tag) || out.has(Tag::new(0x0028, ((c / 2) as u16).saturating_add(0x1221))) {
@@ -1101,10 +1111,10 @@ fn repair_palette_tags(out: &mut Object, m: &Metadata) -> Result<bool, Error> {
         out.remove(*tag);
         out.put(elem);
     }
-    bounded_legacy_palette(out)?;
+    bounded_palette(out)?;
     match display::palette_from_object(out, LutOptions::default()) {
         Ok(Some(_)) => Ok(true),
-        _ => Err(invalid("malformed legacy palette")),
+        _ => Err(invalid("malformed palette")),
     }
 }
 fn with_legacy_pixel_repairs(
@@ -1113,16 +1123,16 @@ fn with_legacy_pixel_repairs(
     m: &Metadata,
     r: &DecodeRecovery,
 ) -> Result<Option<(Object, Metadata, Vec<String>)>, Error> {
-    if !r.requires_legacy_pixel_repair() {
+    if !r.requires_pixel_repair() {
         return Ok(None);
     }
     if r.native_planar_layout > NATIVE_PLANAR_WHOLE_IMAGE {
-        return Err(legacy_layout_error());
+        return Err(repair_layout_error());
     }
     if (r.native_planar_layout != NATIVE_PLANAR_DECLARED || r.native_ow_byte_swap)
         && source.encapsulated
     {
-        return Err(legacy_layout_error());
+        return Err(repair_layout_error());
     }
     let mut m = m.clone();
     let mut out = object_from(dataset.elements().to_vec(), dataset.value_big_endian());
@@ -1135,9 +1145,9 @@ fn with_legacy_pixel_repairs(
         let (vr, mut raw) = match out.get(TAG_PIXEL_DATA) {
             Some(pixel) => match pixel.raw() {
                 Some(raw) => (pixel.vr(), raw.to_vec()),
-                None => return Err(legacy_layout_error()),
+                None => return Err(repair_layout_error()),
             },
-            None => return Err(legacy_layout_error()),
+            None => return Err(repair_layout_error()),
         };
         let len = raw.len() as i64;
         if size <= 0
@@ -1145,11 +1155,11 @@ fn with_legacy_pixel_repairs(
             || len > size.saturating_add(size % 2)
             || (m.bits_allocated != 8 && m.bits_allocated != 16)
         {
-            return Err(legacy_layout_error());
+            return Err(repair_layout_error());
         }
         if r.native_ow_byte_swap {
             if vr != Vr::OW || !raw.len().is_multiple_of(2) {
-                return Err(legacy_layout_error());
+                return Err(repair_layout_error());
             }
             for pair in raw.as_chunks_mut::<2>().0 {
                 pair.swap(0, 1);
@@ -1166,13 +1176,13 @@ fn with_legacy_pixel_repairs(
                 || m.bits_stored > m.bits_allocated
                 || m.high_bit != m.bits_stored.wrapping_sub(1)
             {
-                return Err(legacy_layout_error());
+                return Err(repair_layout_error());
             }
             if !matches!(
                 photometric.as_str(),
                 "RGB" | "YBR_FULL" | "ARGB" | "CMYK" | "HSV"
             ) {
-                return Err(legacy_layout_error());
+                return Err(repair_layout_error());
             }
             let planar = u16::from(r.native_planar_layout != NATIVE_PLANAR_INTERLEAVED);
             if r.native_planar_layout == NATIVE_PLANAR_WHOLE_IMAGE {
@@ -1196,7 +1206,7 @@ fn with_legacy_pixel_repairs(
                             reordered.get_mut(to..to.saturating_add(plane)),
                             raw.get(from..from.saturating_add(plane)),
                         ) else {
-                            return Err(legacy_layout_error());
+                            return Err(repair_layout_error());
                         };
                         dst.copy_from_slice(src);
                     }
@@ -1251,7 +1261,7 @@ fn retired_color_frames(
     }
     let mut palette = None;
     if name == "ARGB" {
-        bounded_legacy_palette(dataset)?;
+        bounded_palette(dataset)?;
         palette = palette_of(dataset)?;
     }
     let tables = palette
@@ -1372,7 +1382,7 @@ fn remove_retired_color_attributes(out: &mut Object) {
     }
 }
 fn incompatible_incomplete_recovery(r: &DecodeRecovery) -> bool {
-    r.requires_legacy_pixel_repair()
+    r.requires_pixel_repair()
         || r.ignore_inconsistent_basic_offset_table
         || r.default_image_pixel_module
         || r.repair_photometric_interpretation
@@ -1413,7 +1423,7 @@ fn codec_table_attribute(obj: &Object, tag: Tag) -> Option<encapsulated::TableAt
     let elem = obj.get(tag)?;
     let value = match &elem.value {
         Value::Raw(raw) => encapsulated::TableValue::Raw(raw),
-        _ => encapsulated::TableValue::Unsupported("core.Value"),
+        _ => encapsulated::TableValue::Unsupported("not raw bytes"),
     };
     Some(encapsulated::TableAttribute {
         vr_ov: elem.vr() == Vr::OV,
@@ -1761,8 +1771,8 @@ pub(crate) fn decompress_recovering(
         defaulted.push(DIAGNOSTIC_DEFINED_LENGTH_FRAGMENTS.into());
         owned = Some(out);
     }
-    if let Some((out, legacy)) = with_legacy_image_recovery(current!(), &source, r)? {
-        defaulted.extend(legacy);
+    if let Some((out, image_repairs)) = with_image_recovery(current!(), &source, r)? {
+        defaulted.extend(image_repairs);
         owned = Some(out);
     }
     if r.repair_photometric_interpretation
@@ -1794,7 +1804,7 @@ pub(crate) fn decompress_recovering(
         let lossy = detect_lossy_state_crate(ds, &source.uid);
         let Some(input) = input_bytes(&pixel) else {
             return Err(limit_error(
-                "MaxInputBytes",
+                "max_input_bytes",
                 i64::MAX,
                 limits.max_input_bytes,
             ));
@@ -1803,7 +1813,11 @@ pub(crate) fn decompress_recovering(
             Ok(m) => m,
             Err(e) => {
                 if input > limits.max_input_bytes {
-                    return Err(limit_error("MaxInputBytes", input, limits.max_input_bytes));
+                    return Err(limit_error(
+                        "max_input_bytes",
+                        input,
+                        limits.max_input_bytes,
+                    ));
                 }
                 return Err(e.into());
             }

@@ -1,5 +1,5 @@
 use super::charset::{
-    Encoder, Encoding, RUNE_NOT_SUPPORTED, Set, encode_character_set, encoding_for,
+    CHAR_NOT_SUPPORTED, Encoder, Encoding, Set, encode_character_set, encoding_for,
 };
 use super::error::{Error, ParseError, Sentinel};
 use super::parse::{raw_character_set, valid_segment_name};
@@ -264,7 +264,7 @@ impl TransformWriter {
         let result = self.encoder.encode(text, &mut encoded);
         out.write(&encoded)?;
         if result.is_err() {
-            return Err(Error::text(RUNE_NOT_SUPPORTED));
+            return Err(Error::text(CHAR_NOT_SUPPORTED));
         }
         self.pending = src[valid..].to_vec();
         Ok(())

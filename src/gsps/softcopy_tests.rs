@@ -2,11 +2,11 @@ use super::*;
 use crate::gsps::{self, DisplayedArea, GraphicAnnotation, Point2D, SpatialTransform};
 use crate::object::Vr;
 const CT: &str = "1.2.840.10008.5.1.4.1.1.2";
-const IMAGE: &str = "1.2.826.0.1.3680043.10.1561.475.1.1";
-const OTHER_IMAGE: &str = "1.2.826.0.1.3680043.10.1561.475.3.1";
+const IMAGE: &str = "1.2.826.0.1.3680043.10.1010.475.1.1";
+const OTHER_IMAGE: &str = "1.2.826.0.1.3680043.10.1010.475.3.1";
 fn reference(sop: &str) -> ReferencedImage {
     ReferencedImage {
-        series_instance_uid: "1.2.826.0.1.3680043.10.1561.475.1".into(),
+        series_instance_uid: "1.2.826.0.1.3680043.10.1010.475.1".into(),
         sop_class_uid: CT.into(),
         sop_instance_uid: sop.into(),
         frames: Vec::new(),
@@ -24,9 +24,9 @@ fn grayscale() -> Object {
         ..DisplayedArea::default()
     };
     let state = State {
-        sop_instance_uid: "1.2.826.0.1.3680043.10.1561.475.2.1".into(),
-        study_instance_uid: "1.2.826.0.1.3680043.10.1561.475".into(),
-        series_instance_uid: "1.2.826.0.1.3680043.10.1561.475.2".into(),
+        sop_instance_uid: "1.2.826.0.1.3680043.10.1010.475.2.1".into(),
+        study_instance_uid: "1.2.826.0.1.3680043.10.1010.475".into(),
+        series_instance_uid: "1.2.826.0.1.3680043.10.1010.475.2".into(),
         content_label: "SOFTCOPY".into(),
         referenced_images: vec![reference(IMAGE)],
         spatial_transform: SpatialTransform {
@@ -193,7 +193,7 @@ fn a_blending_state_references_its_underlying_images_only() {
                 vec![dio::data_set(vec![
                     dio::ui(
                         dio::TAG_SERIES_INSTANCE_UID,
-                        "1.2.826.0.1.3680043.10.1561.475.1",
+                        "1.2.826.0.1.3680043.10.1010.475.1",
                     ),
                     dio::seq(
                         TAG_REFERENCED_IMAGE_SEQUENCE,

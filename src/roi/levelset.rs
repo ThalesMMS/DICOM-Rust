@@ -120,7 +120,7 @@ pub const ERR_LEVEL_SET_EMPTY: &str = "roi: level set has no initial region";
 pub const ERR_LEVEL_SET_RESOURCE_LIMIT: &str = "roi: level set resource limit exceeded";
 pub const ERR_LEVEL_SET_CANCELLED: &str = "roi: level set cancelled";
 pub const ERR_SHAPE_INTERFACE_DOMAIN: &str =
-    "roi: InterfaceLocal Shape requires a finite dense domain";
+    "roi: interface_local shape requires a finite dense domain";
 const DEFAULT_MAX_VOXELS: i64 = 16 << 20;
 const DEFAULT_MAX_BYTES: i64 = 1 << 30;
 const DEFAULT_MARGIN_MM: f64 = 30.0;

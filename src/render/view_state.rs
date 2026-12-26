@@ -67,10 +67,6 @@ pub const VIEW_STATE_CONTRACT_VERSION_V27: u32 = 27;
 pub const VIEW_STATE_CONTRACT_VERSION_V28: u32 = 28;
 pub const VIEW_STATE_CONTRACT_VERSION_V29: u32 = 29;
 pub const VIEW_STATE_CONTRACT_VERSION: u32 = VIEW_STATE_CONTRACT_VERSION_V1;
-pub const VIEW_STATE_HEADER_SIZES: [u32; 30] = [
-    0, 48, 96, 112, 144, 152, 184, 232, 272, 280, 288, 296, 304, 312, 424, 432, 456, 472, 480, 488,
-    488, 520, 560, 752, 752, 760, 920, 1432, 1432, 1432,
-];
 pub const MAX_VR_ISO_SURFACES: usize = 8;
 pub const MAX_VR_LABEL_STYLES: usize = 4096;
 pub const MAX_VIEW_LABEL_BYTES: u64 = 512 << 20;
@@ -331,7 +327,6 @@ pub struct ViewState {
     pub components: ComponentPresentation,
     pub volume_filter: VolumeFilterState,
     pub contract_version: u32,
-    pub struct_size: u32,
     pub kind: ViewKind,
     pub volume_generation: u64,
     pub view_generation: u64,
@@ -420,17 +415,8 @@ fn v3_text(v: [f64; 3]) -> String {
 }
 pub fn validate_view_state(state: &ViewState) -> Result<(), RenderError> {
     let version = state.contract_version;
-    let Some(minimum_header) = (1..=29)
-        .contains(&version)
-        .then(|| VIEW_STATE_HEADER_SIZES[version as usize])
-    else {
+    if !(VIEW_STATE_CONTRACT_VERSION_V1..=VIEW_STATE_CONTRACT_VERSION_V29).contains(&version) {
         return Err(fail(format!("contract version {version}")));
-    };
-    if state.struct_size < minimum_header {
-        return Err(fail(format!(
-            "struct size {} below V{version} minimum {minimum_header}",
-            state.struct_size
-        )));
     }
     state.components.validate()?;
     state.vr.surface_probe.validate()?;
@@ -576,7 +562,7 @@ pub fn validate_view_state(state: &ViewState) -> Result<(), RenderError> {
             && (state.vr.geometry.enabled != 0 || state.vr.image_sample_distance != 1.0)
         {
             return Err(fail(
-                "stereo requires per-eye GPU rendering without preprojected geometry or legacy image LOD",
+                "stereo requires per-eye GPU rendering without preprojected geometry or reduced ray spacing",
             ));
         }
         if state.vr.stereo.mode == super::view_contracts::StereoMode::SIDE_BY_SIDE
@@ -721,7 +707,7 @@ fn validate_mpr_derived_geometry(
 }
 fn iso_surface_text(s: &VrIsoSurfaceState) -> String {
     format!(
-        "{{Value:{} Color:{} Opacity:{}}}",
+        "{{value: {} color: {} opacity: {}}}",
         float_v(s.value),
         v3_text(s.color),
         float_v(s.opacity)
@@ -926,7 +912,7 @@ fn validate_vr_view_state(
             || (light.length() - 1.0).abs() > 1e-6
         {
             return Err(fail(format!(
-                "invalid VR scattering {{Blend:{} ReachMM:{} Anisotropy:{} LightDirectionLPS:{}}}",
+                "invalid VR scattering {{blend: {} reach_mm: {} anisotropy: {} light_direction_lps: {}}}",
                 float_v(scattering.blend),
                 float_v(scattering.reach_mm),
                 float_v(scattering.anisotropy),
@@ -989,7 +975,7 @@ fn validate_vr_view_state(
                     || cut.cap_window[1] <= cut.cap_window[0]))
         {
             return Err(fail(format!(
-                "invalid VR cut planes {{Planes:{} ClippedVoxelIntensity:{} CapOpacity:{} CapWindow:[{} {}]}}",
+                "invalid VR cut planes {{planes: {} clipped_voxel_intensity: {} cap_opacity: {} cap_window: [{} {}]}}",
                 cut.planes,
                 float_v(cut.clipped_voxel_intensity),
                 float_v(cut.cap_opacity),
@@ -1614,9 +1600,9 @@ fn json_vr(out: &mut String, v: &VrViewState) {
         co.finish();
     }
     if v.geometry != VrGeometryState::default() {
-        let mut go = JsonObject::new(o.key("Geometry"));
-        go.int("Enabled", v.geometry.enabled);
-        go.finish();
+        let mut geometry = JsonObject::new(o.key("Geometry"));
+        geometry.int("Enabled", v.geometry.enabled);
+        geometry.finish();
     }
     if !v.gradient_opacity.0.is_empty() {
         json_list(o.key("GradientOpacity"), &v.gradient_opacity.0, |out, p| {
@@ -1668,7 +1654,6 @@ pub fn marshal_view_state_json(state: &ViewState) -> Result<String, String> {
         state.components.json(o.key("Components"));
     }
     o.int("ContractVersion", state.contract_version);
-    o.int("StructSize", state.struct_size);
     o.int("Kind", state.kind.0);
     o.int("VolumeGeneration", state.volume_generation);
     o.int("ViewGeneration", state.view_generation);
@@ -1689,7 +1674,7 @@ pub fn marshal_view_state_json(state: &ViewState) -> Result<String, String> {
         .filter_map(|t| out.find(t).map(|at| (at, *t)))
         .min()
     {
-        return Err(format!("json: unsupported value: {}", bad.1));
+        return Err(format!("JSON cannot hold the value {}", bad.1));
     }
     Ok(out)
 }

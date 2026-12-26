@@ -106,7 +106,7 @@ pub fn write_binary_stl(vol: Option<&Arc<Volume>>, iso: f64) -> Result<Vec<u8>, 
     }
     let mut out = Vec::with_capacity(84 + 50 * tris.len());
     let mut header = [0u8; 80];
-    let title = b"dcm-rust 3D iso-surface";
+    let title = b"dicom-rust 3D iso-surface";
     header[..title.len()].copy_from_slice(title);
     out.extend_from_slice(&header);
     out.extend_from_slice(&(tris.len() as u32).to_le_bytes());

@@ -17,7 +17,7 @@ use super::volume::series_pixel_spacing;
 use super::volume::{
     Sampler, Stack, Volume, VoxelLine, checked_voxel_count, first_renderable_slice,
 };
-use super::volume_interpolation::{cubic_taps, sample_at};
+use super::volume_interpolation::{CubicInner, cubic_bounded, cubic_taps, sample_at};
 use super::vr_surface::gradient_at;
 use super::vr_transfer::VrLightingMaterial;
 use super::vr_volume::{VR_OPACITY_THRESHOLD, headlight_shading};
@@ -204,15 +204,15 @@ impl SlabSampling {
             fraction = 1.0;
         }
         if !(fraction > 0.0 && fraction <= 1.0) {
-            return Err(invalid_field("Slab.SpacingFraction"));
+            return Err(invalid_field("slab.spacing_fraction"));
         }
         let limits = normalize_mpr_limits(limits)?;
         if coarse_samples < 1 {
-            return Err(invalid_field("SlabSamples"));
+            return Err(invalid_field("slab_samples"));
         }
         let intervals = ((coarse_samples - 1) as f64 / fraction).round();
         if intervals.is_infinite() || intervals > (limits.max_slab_samples - 1) as f64 {
-            return Err(limited_field("SlabSamples"));
+            return Err(limited_field("slab_samples"));
         }
         Ok(fmath::f64_to_i64(intervals) + 1)
     }
@@ -253,7 +253,7 @@ pub struct MprResliceOptions {
     pub interpolation: Interpolation,
 }
 fn slab_mode(code: i64) -> Result<SlabMode, RenderError> {
-    SlabMode::from_code(code).ok_or_else(|| invalid_field("SlabMode"))
+    SlabMode::from_code(code).ok_or_else(|| invalid_field("slab_mode"))
 }
 fn scalar_projection_range(center: i64, thickness: i64, count: i64, mode: SlabMode) -> (i64, i64) {
     let thickness = if mode == SlabMode::None { 1 } else { thickness };
@@ -286,7 +286,7 @@ pub fn render_scalar_slab(
     }
     let mode = slab_mode(mode)?;
     let limits = normalize_mpr_limits(options.limits)?;
-    let plane = MprPlane::parse(plane).ok_or_else(|| invalid_field("Plane"))?;
+    let plane = MprPlane::parse(plane).ok_or_else(|| invalid_field("plane"))?;
     let axis_count = match plane {
         MprPlane::Axial => series.frames.len() as i64,
         MprPlane::Coronal => rows,
@@ -533,7 +533,8 @@ fn interpolate_scalar_axis(
         for k in 0..taps {
             value += weights[k] * sample(indices[k])?;
         }
-        return Some(value);
+        return CubicInner::new(coordinate, count)
+            .bounded(value, |k| sample(k).unwrap_or(f64::NAN));
     }
     let lo = fmath::f64_to_i64(coordinate.floor());
     let a = sample(lo);
@@ -573,7 +574,9 @@ fn reduce_trapezoid(
 ) -> Option<f64> {
     let (mut sum, mut weight) = (0.0, 0.0);
     for k in 0..count {
-        let Some(value) = sample(k) else { continue };
+        let Some(value) = sample(k).filter(|v| v.is_finite()) else {
+            continue;
+        };
         let w = if count > 1 && (k == 0 || k == count - 1) {
             0.5
         } else {
@@ -599,7 +602,9 @@ fn reduce_cached_scalar(
     let mut acc = 0.0;
     let mut count = 0i64;
     for index in start..=end {
-        let Some(value) = sample(index) else { continue };
+        let Some(value) = sample(index).filter(|v| v.is_finite()) else {
+            continue;
+        };
         match mode {
             SlabMode::MinIp => {
                 if count == 0 || value < acc {
@@ -636,7 +641,7 @@ pub fn reslice_oblique_scalar(
     }
     let limits = validate_mpr_reslice(plane, out_w, out_h, 1, 9, options.limits)?;
     if options.antialias_2x && options.interpolation == Interpolation::NEAREST {
-        return Err(invalid_field("Antialias2x"));
+        return Err(invalid_field("antialias2x"));
     }
     let Some(vol) = vol else {
         return ScalarPlane::new(out_w, out_h, 1, "", &default_scalar_voi(), limits);
@@ -709,7 +714,7 @@ pub fn reslice_oblique_slab_scalar(
         return reslice_oblique_scalar(ctx, vol, plane, out_w, out_h, options);
     }
     if options.antialias_2x {
-        return Err(invalid_field("Antialias2x"));
+        return Err(invalid_field("antialias2x"));
     }
     let Some(vol) = vol else {
         return ScalarPlane::new(
@@ -907,7 +912,9 @@ impl ScalarSlabRow {
         samples: i64,
         value: Option<f64>,
     ) {
-        let Some(value) = value else { return };
+        let Some(value) = value.filter(|v| v.is_finite()) else {
+            return;
+        };
         match self.mode {
             SlabMode::MinIp => {
                 if valid[x] == 0 || value < values[x] {
@@ -1090,6 +1097,7 @@ struct CubicAxisTaps {
     n: usize,
     index: [i64; 4],
     weight: [f64; 4],
+    inner: CubicInner,
 }
 impl CubicAxisTaps {
     fn new(v: f64, n: i64) -> CubicAxisTaps {
@@ -1102,6 +1110,7 @@ impl CubicAxisTaps {
             n: taps,
             index,
             weight,
+            inner: CubicInner::new(v, n),
         }
     }
 }
@@ -1126,7 +1135,9 @@ fn cubic_from_taps(
         }
         sum += z.weight[k] * plane;
     }
-    Some(sum)
+    cubic_bounded(sum, [&x.inner, &y.inner, &z.inner], |i, j, k| {
+        s.value_or_zero(i, j, k)
+    })
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LineAxis {
@@ -1244,13 +1255,14 @@ pub struct VolumeSlabOptions {
     pub gantry_tilt_mode: GantryTiltRenderMode,
 }
 pub fn default_volume_slab_options() -> VolumeSlabOptions {
+    let light = VrLightingMaterial::basic_clinical();
     VolumeSlabOptions {
         opacity: SLAB_OPACITY_LINEAR,
         shading: false,
-        ambient: 0.15,
-        diffuse: 0.90,
-        specular: 0.30,
-        specular_power: 15.0,
+        ambient: light.ambient,
+        diffuse: light.diffuse,
+        specular: light.specular,
+        specular_power: light.specular_power,
         gantry_tilt_mode: GantryTiltRenderMode::Corrected,
     }
 }
@@ -1575,17 +1587,17 @@ pub fn plan_oblique_resolution(
     request: ObliqueResolutionRequest,
 ) -> Result<ObliqueResolution, RenderError> {
     if !valid_mpr_plane(plane) {
-        return Err(invalid_field("Plane"));
+        return Err(invalid_field("plane"));
     }
     if request.slab_samples < 0 {
-        return Err(invalid_field("SlabSamples"));
+        return Err(invalid_field("slab_samples"));
     }
     let mut max_dimension = request.max_dimension;
     let mut bounded = false;
     if max_dimension == 0 {
         max_dimension = MAX_OBLIQUE_OUTPUT_DIMENSION;
     } else if max_dimension < 2 {
-        return Err(invalid_field("MaxDimension"));
+        return Err(invalid_field("max_dimension"));
     }
     if max_dimension > MAX_OBLIQUE_OUTPUT_DIMENSION {
         max_dimension = MAX_OBLIQUE_OUTPUT_DIMENSION;
@@ -1598,7 +1610,7 @@ pub fn plan_oblique_resolution(
         }
         max_working_bytes = DEFAULT_OBLIQUE_WORKING_SET_BYTES;
     } else if max_working_bytes < 0 {
-        return Err(invalid_field("MaxWorkingBytes"));
+        return Err(invalid_field("max_working_bytes"));
     }
     let u_length = finite_positive_or(plane.u.length(), 1.0);
     let v_length = finite_positive_or(plane.v.length(), 1.0);
@@ -1632,7 +1644,7 @@ pub fn plan_oblique_resolution(
     }
     let bytes_per_pixel = 1 + 8 * slab_samples;
     if max_working_bytes < 4 * bytes_per_pixel {
-        return Err(limited_field("MaxWorkingBytes"));
+        return Err(limited_field("max_working_bytes"));
     }
     let max_pixels = max_working_bytes / bytes_per_pixel;
     let pixels = width * height;
@@ -1701,7 +1713,7 @@ fn mpr_antialias_volume(
     let output_bytes = width * height * 9;
     match count {
         Some(c) if (c as i64) <= (limits.max_working_bytes - output_bytes) / 4 => {}
-        _ => return Err(limited_field("Antialias2x")),
+        _ => return Err(limited_field("antialias2x")),
     }
     let level = interactive_volume(ctx, source)?;
     if let Some(e) = ctx_err(ctx) {
@@ -1814,7 +1826,7 @@ pub fn mpr_antialias_level(
     mpr_antialias_volume(None, source, plane, width, height, limits)
 }
 pub fn mpr_antialias_refusal() -> RenderError {
-    invalid_field("Antialias2x")
+    invalid_field("antialias2x")
 }
 #[cfg(test)]
 mod tests {

@@ -223,6 +223,17 @@ pub(crate) fn lossy_text(data: &[u8]) -> String {
 fn trimmed(data: &[u8]) -> String {
     lossy_text(data).trim().to_string()
 }
+fn syntax_uid(data: &[u8]) -> Result<String> {
+    let name = String::from_utf8_lossy(data);
+    let uid = name.trim_end_matches([' ', '\0']);
+    if uid.contains('\0') || uid.chars().any(char::is_whitespace) {
+        return Err(Error::wrap(
+            Kind::InvalidPduItem,
+            "invalid syntax UID padding",
+        ));
+    }
+    Ok(uid.to_owned())
+}
 struct Fixed {
     protocol_version: u16,
     called: String,
@@ -377,7 +388,7 @@ fn read_variable_items(data: &[u8], for_ac: bool) -> Result<VariableItems> {
                         "duplicate application-context",
                     ));
                 }
-                app_context = trimmed(item);
+                app_context = syntax_uid(item)?;
                 if app_context.is_empty() {
                     return Err(Error::wrap(
                         Kind::InvalidPduItem,
@@ -466,9 +477,18 @@ fn read_presentation_context_proposed(data: &[u8]) -> Result<PresentationContext
                         "multiple abstract syntax sub-items",
                     ));
                 }
-                pc.abstract_syntax_uid = trimmed(item);
+                pc.abstract_syntax_uid = syntax_uid(item)?;
+                if pc.abstract_syntax_uid.is_empty() {
+                    return Err(Error::wrap(Kind::MissingPduField, "abstract syntax"));
+                }
             }
-            ITEM_TRANSFER_SYNTAX => pc.transfer_syntax_uids.push(trimmed(item)),
+            ITEM_TRANSFER_SYNTAX => {
+                let syntax = syntax_uid(item)?;
+                if syntax.is_empty() {
+                    return Err(Error::wrap(Kind::MissingPduField, "transfer syntax"));
+                }
+                pc.transfer_syntax_uids.push(syntax);
+            }
             _ => {}
         }
     }
@@ -511,7 +531,15 @@ fn read_presentation_context_result(data: &[u8]) -> Result<PresentationContextRe
                     "multiple accepted transfer syntaxes",
                 ));
             }
-            pc.transfer_syntax_uid = trimmed(item);
+            pc.transfer_syntax_uid = if pc.result == PRESENTATION_CONTEXT_ACCEPTANCE {
+                let syntax = syntax_uid(item)?;
+                if syntax.is_empty() {
+                    return Err(Error::wrap(Kind::MissingPduField, "transfer syntax"));
+                }
+                syntax
+            } else {
+                trimmed(item)
+            };
         }
     }
     if pc.result == PRESENTATION_CONTEXT_ACCEPTANCE && pc.transfer_syntax_uid.is_empty() {
@@ -849,4 +877,108 @@ fn read_common_extended_negotiation(data: &[u8]) -> Result<SopClassCommonExtende
     };
     validate_common_extended_negotiation_item(&item)?;
     Ok(item)
+}
+#[cfg(test)]
+mod syntax_tests {
+    use super::super::{negotiation::*, writer::encode_pdu};
+    use super::*;
+    fn wire(pdu: Pdu) -> Result<Pdu> {
+        let raw = encode_pdu(&pdu)?;
+        parse_pdu_body(raw[0], &raw[PDU_HEADER_SIZE as usize..])
+    }
+    #[test]
+    fn padded_associations_negotiate_the_same_context_both_ways() {
+        const CLASS: &str = "1.2.840.10008.1.1";
+        let server = AcceptOptions {
+            supported_abstract_syntaxes: vec![CLASS.into()],
+            supported_transfer_syntaxes: vec![IMPLICIT_VR_LITTLE_ENDIAN.into()],
+            ..Default::default()
+        };
+        let client = DialOptions {
+            protocol_version: DEFAULT_PROTOCOL_VERSION,
+            application_context_name: APPLICATION_CONTEXT_NAME.into(),
+            ..Default::default()
+        };
+        let contexts = vec![
+            PresentationContextProposed {
+                id: 1,
+                abstract_syntax_uid: CLASS.into(),
+                transfer_syntax_uids: vec![IMPLICIT_VR_LITTLE_ENDIAN.into()],
+            },
+            PresentationContextProposed {
+                id: 3,
+                abstract_syntax_uid: "1.2.3".into(),
+                transfer_syntax_uids: vec!["1.2.4".into()],
+            },
+        ];
+        for suffix in ["", " ", "\0", " \0 "] {
+            let mut offered = contexts.clone();
+            for item in &mut offered {
+                item.abstract_syntax_uid.push_str(suffix);
+                item.transfer_syntax_uids[0].push_str(suffix);
+            }
+            let Pdu::AssociateRq(rq) = wire(Pdu::AssociateRq(AssociationRq {
+                protocol_version: DEFAULT_PROTOCOL_VERSION,
+                called_ae_title: "STORE".into(),
+                calling_ae_title: "SEND".into(),
+                application_context_name: format!("{APPLICATION_CONTEXT_NAME}{suffix}"),
+                presentation_contexts: offered,
+                user_info: Some(vec![
+                    UserItem::MaxLength(16_384),
+                    UserItem::ImplementationClassUid("1.2.9".into()),
+                ]),
+            }))
+            .unwrap() else {
+                panic!()
+            };
+            assert!(reject_association_request(&rq, &server).is_none());
+            assert_eq!(rq.presentation_contexts, contexts);
+            let (mut response, accepted) = negotiate_presentation_contexts_with_roles(
+                &rq.presentation_contexts,
+                &server,
+                &[],
+                &[],
+            );
+            assert_eq!(accepted.len(), 1);
+            assert_eq!(accepted[0].id, 1);
+            response[0].transfer_syntax_uid.push_str(suffix);
+            response[1].transfer_syntax_uid = "unoffered\0value".into();
+            let reply = AssociationAc {
+                protocol_version: DEFAULT_PROTOCOL_VERSION,
+                called_ae_title: "STORE".into(),
+                calling_ae_title: "SEND".into(),
+                application_context_name: format!("{APPLICATION_CONTEXT_NAME}{suffix}"),
+                presentation_contexts: response,
+                user_info: Some(vec![
+                    UserItem::MaxLength(16_384),
+                    UserItem::ImplementationClassUid("1.2.9".into()),
+                ]),
+            };
+            let Pdu::AssociateAc(ac) = wire(Pdu::AssociateAc(reply.clone())).unwrap() else {
+                panic!()
+            };
+            let (result, _) = process_association_ac(&ac, &contexts, &client).unwrap();
+            assert_eq!(result, accepted);
+            for wrong in [" ", "\0", "1.2\0.3", "1.2 .3"] {
+                let mut bad = reply.clone();
+                bad.presentation_contexts[0].transfer_syntax_uid = wrong.into();
+                assert!(wire(Pdu::AssociateAc(bad)).is_err());
+                let mut bad = rq.clone();
+                bad.presentation_contexts[0].abstract_syntax_uid = wrong.into();
+                assert!(wire(Pdu::AssociateRq(bad)).is_err());
+                let mut bad = rq.clone();
+                bad.presentation_contexts[0].transfer_syntax_uids[0] = wrong.into();
+                assert!(wire(Pdu::AssociateRq(bad)).is_err());
+                let mut bad = rq.clone();
+                bad.application_context_name = wrong.into();
+                assert!(wire(Pdu::AssociateRq(bad)).is_err());
+            }
+            let mut other = reply;
+            other.presentation_contexts[0].transfer_syntax_uid = "1.2.4\0".into();
+            let Pdu::AssociateAc(ac) = wire(Pdu::AssociateAc(other)).unwrap() else {
+                panic!()
+            };
+            assert!(process_association_ac(&ac, &contexts, &client).is_err());
+        }
+    }
 }

@@ -377,7 +377,7 @@ pub fn encode_to(
     opts: &mut Options,
 ) -> Result<(), String> {
     let Some(w) = w else {
-        return Err(XErr::at("encode", "", format!("{ERR_INVALID_XML}: nil writer")).text());
+        return Err(XErr::at("encode", "", format!("{ERR_INVALID_XML}: missing writer")).text());
     };
     marshal_into(obj, opts, Some(w)).map(|_| ())
 }
@@ -395,7 +395,7 @@ fn marshal_into(
             "encode",
             "",
             format!(
-                "{ERR_INVALID_XML}: RecoverPrivate requires PrivateRecovered to report recoveries"
+                "{ERR_INVALID_XML}: recover_private requires private_recovered to report recoveries"
             ),
         )
         .text());
@@ -404,7 +404,7 @@ fn marshal_into(
         return Err(XErr::at(
             "encode",
             "",
-            format!("{ERR_INVALID_XML}: RecoverText requires TextRecovered to report recoveries"),
+            format!("{ERR_INVALID_XML}: recover_text requires text_recovered to report recoveries"),
         )
         .text());
     }
@@ -675,7 +675,7 @@ impl Encoder<'_, '_, '_> {
                 } else if vr == Vr::SQ {
                     let Value::Sequence(seq) = value else {
                         return Err(fail(format!(
-                            "expected SequenceValue, got {}",
+                            "expected a sequence, got {}",
                             kind_name(value)
                         )));
                     };
@@ -997,7 +997,10 @@ fn binary_length(elem: &Element) -> Result<(i64, bool), XErr> {
     }
 }
 pub fn charset_reader(label: &str, input: &[u8]) -> Result<Vec<u8>, Error> {
-    charset_reader_text(label, input).map_err(Error::new)
+    charset_reader_text(label, input).map_err(|e| {
+        let label = crate::textfmt::quote(label);
+        Error::new(format!("XML encoding {label}: {e}"))
+    })
 }
 pub(crate) fn charset_reader_text(label: &str, input: &[u8]) -> Result<Vec<u8>, String> {
     let l = label.to_ascii_lowercase();
@@ -1051,10 +1054,7 @@ pub(crate) fn charset_reader_text(label: &str, input: &[u8]) -> Result<Vec<u8>, 
             }
         }));
     }
-    Err(format!(
-        "unsupported XML encoding {}",
-        crate::textfmt::quote(label)
-    ))
+    Err("not supported".to_string())
 }
 struct Attribute {
     tag: String,
@@ -1111,7 +1111,7 @@ fn decode(
         return Err(XErr::at(
             "decode",
             "",
-            format!("{ERR_INVALID_XML}: ResolveBulkData requires a resolver"),
+            format!("{ERR_INVALID_XML}: resolve_bulk_data requires a resolver"),
         )
         .text());
     }
@@ -1781,12 +1781,8 @@ impl Parser<'_, '_> {
         {
             return Err(XErr::at("decode", path, ERR_MAX_BINARY_BYTES));
         }
-        let decoded = sizedparse::base64_decode(encoded, true).map_err(|(off, _)| {
-            invalid(
-                path,
-                &format!("invalid base64: illegal base64 data at input byte {off}"),
-            )
-        })?;
+        let decoded = sizedparse::base64_decode(encoded, true)
+            .map_err(|(off, _)| invalid(path, &format!("invalid base64 at byte {off}")))?;
         if decoded.len() != n {
             return Err(invalid(path, "invalid base64: decoded length mismatch"));
         }
@@ -2019,7 +2015,7 @@ impl Parser<'_, '_> {
                 }),
                 Vr::FL | Vr::OF | Vr::FD | Vr::OD => {
                     let n = match value.to_lowercase().as_str() {
-                        "nan" => Ok(crate::dicomjson::GO_NAN),
+                        "nan" => Ok(crate::dicomjson::CANONICAL_NAN),
                         "inf" | "+inf" | "infinity" | "+infinity" => Ok(f64::INFINITY),
                         "-inf" | "-infinity" => Ok(f64::NEG_INFINITY),
                         _ if width == 4 => sizedparse::parse_float32(value),
@@ -2184,7 +2180,7 @@ impl Parser<'_, '_> {
                         return Err(XErr::at(
                             "decode",
                             path,
-                            format!("{ERR_BULK_DATA_RESOLVER}: resolver returned nil reader"),
+                            format!("{ERR_BULK_DATA_RESOLVER}: resolver returned no reader"),
                         ));
                     }
                     Ok(Some(d)) => d,
@@ -2412,7 +2408,7 @@ mod urlrules {
         let end = i.saturating_add(3).min(s.len());
         let bytes = s.as_bytes().get(i..end).unwrap_or_default();
         format!(
-            "invalid URL escape {}",
+            "malformed percent escape {}",
             crate::object::error::quote_bytes(bytes)
         )
     }
@@ -2446,7 +2442,7 @@ mod urlrules {
                 }
                 c if c < 0x80 && should_escape_host(c) => {
                     return Err(format!(
-                        "invalid character {} in host name",
+                        "character {} is not allowed in a host name",
                         crate::textfmt::quote(&char::from(c).to_string())
                     ));
                 }
@@ -2486,24 +2482,18 @@ mod urlrules {
     fn parse_host(host: &str) -> Result<(), String> {
         if host.starts_with('[') {
             let Some(i) = host.rfind(']') else {
-                return Err("missing ']' in host".to_string());
+                return Err("the host has no closing ']'".to_string());
             };
             let port = host.get(i.saturating_add(1)..).unwrap_or_default();
             if !port.is_empty() && !valid_port(port) {
-                return Err(format!(
-                    "invalid port {} after host",
-                    crate::textfmt::quote(port)
-                ));
+                return Err(format!("malformed port {}", crate::textfmt::quote(port)));
             }
             return Ok(());
         }
         if let Some(i) = host.rfind(':') {
             let port = &host[i..];
             if !valid_port(port) {
-                return Err(format!(
-                    "invalid port {} after host",
-                    crate::textfmt::quote(port)
-                ));
+                return Err(format!("malformed port {}", crate::textfmt::quote(port)));
             }
         }
         host_escape_error(host)
@@ -2530,7 +2520,7 @@ mod urlrules {
                 }
                 b':' => {
                     if i == 0 {
-                        return Err("missing protocol scheme".to_string());
+                        return Err("the URL scheme is missing".to_string());
                     }
                     let (scheme, rest) = raw.split_at(i);
                     return Ok((scheme, rest.get(1..).unwrap_or_default()));
@@ -2556,7 +2546,7 @@ mod urlrules {
             }
             let segment = rest.split_once('/').map_or(rest, |(a, _)| a);
             if segment.contains(':') {
-                return Err("first path segment in URL cannot contain colon".to_string());
+                return Err("the first segment of a relative path holds a colon".to_string());
             }
         }
         let mut path = rest;
@@ -2577,12 +2567,12 @@ mod urlrules {
             None => (raw, None),
         };
         if let Err(e) = parse_inner(u) {
-            return Err(format!("parse {}: {e}", crate::textfmt::quote(u)));
+            return Err(format!("URL {}: {e}", crate::textfmt::quote(u)));
         }
         if let Some(f) = frag
             && let Err(e) = check_escapes(f)
         {
-            return Err(format!("parse {}: {e}", crate::textfmt::quote(raw)));
+            return Err(format!("URL {}: {e}", crate::textfmt::quote(raw)));
         }
         Ok(())
     }

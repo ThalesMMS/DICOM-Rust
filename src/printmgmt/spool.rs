@@ -638,8 +638,8 @@ impl SpoolBackend {
                 status: PRINTER_NORMAL.into(),
                 info: "NORMAL".into(),
                 name,
-                manufacturer: "dcm-rust".into(),
-                manufacturer_model_name: "dcm-rust spool backend".into(),
+                manufacturer: "dicom-rust".into(),
+                manufacturer_model_name: "dicom-rust spool backend".into(),
             },
             on_stored: None,
         }

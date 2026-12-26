@@ -1,7 +1,7 @@
 use crate::nifti::gzip::{Terminal, crc32_update};
 use crate::object::error::Kind;
 use crate::object::inflate::inflate_raw;
-const GZIP_HEADER: &str = "gzip: invalid header";
+const GZIP_HEADER: &str = "malformed gzip header";
 pub(crate) struct Gunzipped {
     pub name: String,
     pub data: Vec<u8>,
@@ -109,7 +109,7 @@ pub(crate) fn gunzip(input: &[u8], multistream: bool) -> Result<Gunzipped, Termi
         if stored_crc != crc || stored_size != size {
             return done(
                 data,
-                Terminal::Other("gzip: invalid checksum".to_string()),
+                Terminal::Other("gzip checksum mismatch".to_string()),
                 member.len(),
             );
         }

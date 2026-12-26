@@ -255,7 +255,7 @@ impl<'a> StoreClient<'a> {
         }
         let Some(write) = write else {
             return Err(fail(Error::new(
-                "dicom dimse: C-STORE dataset writer is nil",
+                "dicom dimse: C-STORE dataset writer is missing",
             )));
         };
         let ctx = ctx.cloned().unwrap_or_default();
@@ -862,7 +862,7 @@ pub(crate) fn serve_storage_c_store(
                         Some(handler) => handler(&ctx_v, &req_ctx),
                         None => (
                             STATUS_C_STORE_CANNOT_UNDERSTAND,
-                            Some(Error::new("dicom dimse: nil C-STORE handler")),
+                            Some(Error::new("dicom dimse: missing C-STORE handler")),
                         ),
                     };
                     let (status, c) = normalize_store_status(status, err.as_ref());

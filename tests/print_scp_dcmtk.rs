@@ -9,7 +9,7 @@ use std::time::Duration;
 const SC: &str = "1.2.840.10008.5.1.4.1.1.7";
 const STORED_PRINT: &str = "1.2.840.10008.5.1.1.27";
 const HARDCOPY_GRAYSCALE: &str = "1.2.840.10008.5.1.1.29";
-const UID_ROOT: &str = "1.2.826.0.1.3680043.10.1337.595";
+const UID_ROOT: &str = "1.2.826.0.1.3680043.10.1337.101";
 fn tool(name: &str) -> PathBuf {
     let exe = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     match std::env::var_os("DCMTK_BIN") {
@@ -81,7 +81,7 @@ fn write_image(dir: &Path, n: u32) -> PathBuf {
         text(Tag::new(0x0008, 0x0060), Vr::CS, "OT"),
         text(Tag::new(0x0008, 0x0064), Vr::CS, "WSD"),
         text(Tag::new(0x0010, 0x0010), Vr::PN, "PHANTOM^FILM"),
-        text(Tag::new(0x0010, 0x0020), Vr::LO, "SYN-595"),
+        text(Tag::new(0x0010, 0x0020), Vr::LO, "SYN-101"),
         text(Tag::new(0x0020, 0x000D), Vr::UI, UID_ROOT),
         text(Tag::new(0x0020, 0x000E), Vr::UI, &format!("{UID_ROOT}.1")),
         text(Tag::new(0x0020, 0x0010), Vr::SH, "1"),

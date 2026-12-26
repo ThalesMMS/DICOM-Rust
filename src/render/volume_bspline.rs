@@ -33,7 +33,7 @@ impl CubicBSpline {
         sample: Option<&(dyn Fn(i64, i64, i64) -> f64 + Sync)>,
     ) -> Result<CubicBSpline, RenderError> {
         let Some(sample) = sample else {
-            return Err(bspline_error("nil sample reader"));
+            return Err(bspline_error("missing sample reader"));
         };
         let Some(count) = checked_voxel_count(size[0], size[1], size[2]) else {
             return Err(bspline_error(&format!(

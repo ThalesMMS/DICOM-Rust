@@ -285,6 +285,83 @@ fn jpeg_baseline_and_extended_are_close() {
     };
     lossy(extended, &[&MONO12], 4095 / 6, 4095.0 / 60.0);
 }
+#[cfg(feature = "jpeg")]
+#[test]
+fn an_unmarked_colour_jpeg_follows_its_header_everywhere() {
+    use dicom_rust::codec::jpeg::Encoder;
+    use dicom_rust::iconimage::{ThumbnailFrameOptions, render_thumbnail_frame};
+    use dicom_rust::pixel::extract::{extract_frame, extract_frames, render_frame};
+    use dicom_rust::pixel::frame::FrameImage;
+    use dicom_rust::pixel::frame_reader::decode_file_frame;
+    use dicom_rust::pixel::render_single::render_single_frame;
+    use dicom_rust::pixel::transcode::JpegColorConversion;
+    const COLOUR: [u8; 3] = [200, 40, 90];
+    const COMPONENTS: [u8; 3] = [94, 126, 204];
+    let close = |got: &[u8], want: [u8; 3], what: &str| {
+        assert!(
+            got.len() >= 3 && got.iter().zip(want).all(|(a, b)| a.abs_diff(b) < 5),
+            "{what}: {:?}, want {want:?}",
+            &got[..got.len().min(3)]
+        );
+    };
+    let rendered = |image: FrameImage| match image {
+        FrameImage::Rgba(image) => image.pixels,
+        FrameImage::Gray(_) => panic!("a gray image"),
+    };
+    let (mut ds, _) = data_set(&RGB8);
+    let mut bytes = COLOUR.repeat(RGB8.rows * RGB8.cols);
+    bytes.push(0);
+    ds.put(raw(0x7FE0, 0x0010, Vr::OB, bytes));
+    let mut encoders = EncoderRegistry::new();
+    encoders
+        .register_own(FrameEncoder::JpegBaseline(Encoder::new(100).unwrap()))
+        .unwrap();
+    let options = TranscodeOptions {
+        encoders: Some(encoders),
+        allow_lossy: true,
+        ..TranscodeOptions::default()
+    };
+    let (encoded, _) =
+        tc::transcode_file(&file(ds, EXPLICIT_LE), "1.2.840.10008.1.2.4.50", &options).unwrap();
+    for (label, want) in [("YBR_FULL_422", COLOUR), ("RGB", COMPONENTS)] {
+        let mut stored = encoded.clone();
+        stored.dataset.put(text(0x0028, 0x0004, Vr::CS, label));
+        let samples = |frame: &dicom_rust::pixel::frame::Frame| {
+            let frame = frame.encapsulated_frame().unwrap();
+            assert_eq!(frame.metadata.photometric_interpretation, "RGB");
+            frame.data[..3].to_vec()
+        };
+        let all = extract_frames(&stored).unwrap();
+        close(&samples(&all[0]), want, "extract_frames");
+        let one = extract_frame(&stored, 0).unwrap().unwrap();
+        close(&samples(&one), want, "extract_frame");
+        let image = rendered(render_frame(&stored, 0).unwrap());
+        close(&image[..3], want, "render_frame");
+        let image = rendered(render_single_frame(&stored, 0).unwrap());
+        close(&image[..3], want, "render_single_frame");
+        let icon = render_thumbnail_frame(&stored, &ThumbnailFrameOptions::default()).unwrap();
+        close(&icon.pixels()[..3], want, "render_thumbnail_frame");
+        for registry in [
+            None,
+            Some(DecoderRegistry::Builtin),
+            Some(DecoderRegistry::BuiltinWithoutJpeg2000),
+            Some(DecoderRegistry::BuiltinWithJpegXl),
+        ] {
+            let what = format!("{registry:?}");
+            let (_, data, _) = decode_file_frame(&stored, 0, registry).unwrap();
+            close(&data[..3], want, &what);
+            let options = DecompressOptions {
+                registry,
+                ..DecompressOptions::default()
+            };
+            let native = tc::decompress_file(&stored, &options).unwrap();
+            close(&pixel_bytes(&native)[..3], want, &what);
+        }
+        let guess = DecoderRegistry::BuiltinWithJpegColor(JpegColorConversion::Guess);
+        let (_, data, _) = decode_file_frame(&stored, 0, Some(guess)).unwrap();
+        close(&data[..3], COLOUR, "Guess");
+    }
+}
 #[cfg(feature = "jpeg-xl")]
 #[test]
 fn jpeg_xl_lossless_is_lossless() {

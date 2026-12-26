@@ -25,9 +25,9 @@ pub fn resolve(
 ) -> Result<Resolution, ResolutionError> {
     let Some(dataset) = dataset else {
         return Err(ResolutionError {
-            code: DiagnosticCode::NilDataset,
+            code: DiagnosticCode::MissingDataset,
             kind: ObjectKind::Other,
-            cause: Some(Cause::Message("dataset is nil".into())),
+            cause: Some(Cause::Message("dataset is missing".into())),
             resolution: Box::new(Resolution {
                 kind: ObjectKind::Other,
                 ..Default::default()
@@ -634,7 +634,7 @@ fn reference_from_object(item: &Object, role: ReferenceRole) -> Reference {
 }
 fn malformed(kind: ObjectKind, cause: Cause, resolution: Resolution) -> ResolutionError {
     let code = match cause {
-        Cause::NotPorted(_) => DiagnosticCode::ReaderNotPorted,
+        Cause::Unavailable(_) => DiagnosticCode::ReaderUnavailable,
         _ => DiagnosticCode::MalformedObject,
     };
     ResolutionError {
@@ -811,14 +811,14 @@ mod tests {
     use super::*;
     use crate::clinicalrelation::VOLUME_RENDERING_VPS_STORAGE as VPS;
     #[test]
-    fn vps_reader_is_ported() {
+    fn an_empty_vps_is_malformed() {
         let dataset = Object::new();
         let identity = Identity {
             sop_class_uid: VPS.into(),
             ..Default::default()
         };
         let err = resolve(Some(&dataset), &identity).unwrap_err();
-        assert!(!err.is_not_ported());
+        assert!(!err.is_reader_unavailable());
         assert_eq!(err.kind, ObjectKind::Vps);
         assert!(matches!(err.cause, Some(Cause::Vps(_))));
         assert_eq!(err.resolution.kind, ObjectKind::Vps);

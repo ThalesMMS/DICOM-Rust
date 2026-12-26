@@ -4,7 +4,7 @@ use dicom_rust::textfmt::quote;
 use dicom_rust::transfer::{self as t, MemoryRegistry, NativeStorePreference, Syntax};
 use serde::Deserialize;
 use std::borrow::Cow;
-const HARNESS: &str = "harness: input rejected";
+const REJECTED: &str = "case: input rejected";
 fn b(v: bool) -> &'static str {
     if v { "1" } else { "0" }
 }
@@ -147,7 +147,7 @@ pub fn named(index: i64) -> Result<String, String> {
     let (name, syntax) = usize::try_from(index)
         .ok()
         .and_then(|i| all.get(i))
-        .ok_or(HARNESS)?;
+        .ok_or(REJECTED)?;
     Ok(format!("{name} {}", dump(syntax)))
 }
 pub fn error_texts() -> Result<String, String> {
@@ -197,9 +197,9 @@ pub fn preference_values() -> Result<String, String> {
         NativeStorePreference::ImplicitLittleEndianFirst as i64
     ))
 }
-pub fn receive_ui_ds(native: Vec<String>) -> Result<String, String> {
+pub fn receive_uids(native: Vec<String>) -> Result<String, String> {
     if native.len() > 256 {
-        return Ok("harness: too many".to_string());
+        return Ok("case: too many".to_string());
     }
     let order: Vec<Syntax> = native
         .into_iter()
@@ -219,11 +219,11 @@ pub fn preservable() -> Result<String, String> {
 }
 pub fn filter(proposals: Vec<String>, allowlist: Vec<String>) -> Result<String, String> {
     if proposals.len() > 256 || allowlist.len() > 256 {
-        return Ok("harness: too many".to_string());
+        return Ok("case: too many".to_string());
     }
     let out = t::filter_transfer_syntax_uids(&proposals, &allowlist);
     if !allowlist.is_empty() && out.is_empty() {
-        return Ok("nil".to_string());
+        return Ok("none".to_string());
     }
     Ok(list(&out))
 }
@@ -244,13 +244,13 @@ struct RegScript {
 }
 pub fn registry_script(spec: String) -> Result<String, String> {
     if !spec.trim_start().starts_with('{') {
-        return Err(HARNESS.to_string());
+        return Err(REJECTED.to_string());
     }
-    let script: RegScript = serde_json::from_str(&spec).map_err(|_| HARNESS.to_string())?;
+    let script: RegScript = serde_json::from_str(&spec).map_err(|_| REJECTED.to_string())?;
     let initial = script.initial.unwrap_or_default();
     let ops = script.ops.unwrap_or_default();
     if initial.len() > 256 || ops.len() > 256 {
-        return Err(HARNESS.to_string());
+        return Err(REJECTED.to_string());
     }
     let registry: Option<MemoryRegistry> = match script.kind.as_str() {
         "new" => Some(MemoryRegistry::new(
@@ -259,8 +259,8 @@ pub fn registry_script(spec: String) -> Result<String, String> {
                 .map(|op| from_flags(&op.uid, &op.name, op.flags)),
         )),
         "zero" => Some(MemoryRegistry::default()),
-        "nil" => None,
-        _ => return Err(HARNESS.to_string()),
+        "none" => None,
+        _ => return Err(REJECTED.to_string()),
     };
     let mut out = Vec::new();
     for op in &ops {
@@ -284,72 +284,72 @@ pub fn registry_script(spec: String) -> Result<String, String> {
                     }
                     out.push(format!("all {text}"));
                 }
-                None => out.push("all nil".to_string()),
+                None => out.push("all none".to_string()),
             },
-            _ => return Err(HARNESS.to_string()),
+            _ => return Err(REJECTED.to_string()),
         }
     }
     Ok(out.join("\n"))
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "SyntaxFlags" => {
+        "syntax_flags" => {
             let out = syntax_flags(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "NamedCount" => {
+        "named_count" => {
             let out = named_count()?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Named" => {
+        "named" => {
             let out = named(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "ErrorTexts" => {
+        "error_texts" => {
             let out = error_texts()?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "NormalizeUID" => {
+        "normalize_uid" => {
             let out = normalize_uid(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "DefaultGet" => {
+        "default_get" => {
             let out = default_get(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "DefaultAll" => {
+        "default_all" => {
             let out = default_all()?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "LegacySyntax" => {
+        "legacy_syntax" => {
             let out = legacy_syntax(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Classify" => {
+        "classify" => {
             let out = classify(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "ProposedStore" => {
+        "proposed_store" => {
             let out = proposed_store(arg(args, 0)?, arg(args, 1)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "PreferenceValues" => {
+        "preference_values" => {
             let out = preference_values()?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "ReceiveUIDs" => {
-            let out = receive_ui_ds(arg(args, 0)?)?;
+        "receive_uids" => {
+            let out = receive_uids(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Preservable" => {
+        "preservable" => {
             let out = preservable()?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Filter" => {
+        "filter" => {
             let out = filter(arg(args, 0)?, arg(args, 1)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "RegistryScript" => {
+        "registry_script" => {
             let out = registry_script(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

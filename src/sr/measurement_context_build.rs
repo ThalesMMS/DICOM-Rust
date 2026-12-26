@@ -403,10 +403,10 @@ impl Author {
         &mut self,
         n: &mut AuthoredNode,
         c: &MeasurementGroupContext,
-        legacy: &MeasurementGroup,
+        basic: &MeasurementGroup,
     ) -> Result<(), SrError> {
         if !c.path.is_empty()
-            || (!c.measurements.is_empty() && c.measurements.len() != legacy.measurements.len())
+            || (!c.measurements.is_empty() && c.measurements.len() != basic.measurements.len())
         {
             return Err(conflict());
         }
@@ -416,11 +416,11 @@ impl Author {
             .map(|i| i.identifier.clone())
             .unwrap_or_default();
         let sites = &c.finding_sites;
-        if !sites.is_empty() && !legacy.finding_sites.is_empty() {
-            if sites.len() != legacy.finding_sites.len() {
+        if !sites.is_empty() && !basic.finding_sites.is_empty() {
+            if sites.len() != basic.finding_sites.len() {
                 return Err(conflict());
             }
-            for (site, old) in sites.iter().zip(&legacy.finding_sites) {
+            for (site, old) in sites.iter().zip(&basic.finding_sites) {
                 if code_key_for_entry(&site.site.code, &site.site.context)
                     != code_key_for_entry(old, &CodeContext::default())
                 {
@@ -447,7 +447,7 @@ impl Author {
                 references.push(ch);
             }
         }
-        if numeric.len() != legacy.measurements.len() {
+        if numeric.len() != basic.measurements.len() {
             return Err(conflict());
         }
         if !c.measurements.is_empty() {

@@ -25,7 +25,7 @@ impl Affine {
         let Some(t) = t else {
             return Err(Error::new(
                 super::ErrorKind::UnsupportedTransform,
-                "nil transform",
+                "missing transform",
             ));
         };
         let mut a = Affine::new();

@@ -250,7 +250,7 @@ pub fn rel(basepath: &str, targpath: &str) -> Result<String, String> {
     }
     let base_slashed = base.as_bytes().first() == Some(&SEPARATOR);
     let targ_slashed = targ.as_bytes().first() == Some(&SEPARATOR);
-    let err = || format!("Rel: can't make {targpath} relative to {basepath}");
+    let err = || format!("{targpath} has no path relative to {basepath}");
     if base_slashed != targ_slashed || !same_word(&base_vol, &targ_vol) {
         return Err(err());
     }
@@ -378,10 +378,14 @@ pub fn join(parts: &[&str]) -> String {
     }
     #[cfg(not(windows))]
     {
-        match parts.iter().position(|e| !e.is_empty()) {
-            Some(i) => clean(&parts[i..].join("/")),
-            None => String::new(),
+        let mut remaining = parts;
+        while let Some((first, rest)) = remaining.split_first() {
+            if !first.is_empty() {
+                return clean(&remaining.join("/"));
+            }
+            remaining = rest;
         }
+        String::new()
     }
 }
 pub(crate) fn sep_str() -> &'static str {

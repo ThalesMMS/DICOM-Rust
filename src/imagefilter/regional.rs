@@ -24,9 +24,6 @@ pub enum RegionalFilter {
     Median(MedianOptions),
     Bilateral(BilateralOptions),
     NonLocalMeans(NonLocalMeansOptions),
-    NilMedian,
-    NilBilateral,
-    NilNonLocalMeans,
     Other,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -102,9 +99,6 @@ fn regional_params(
         nlm: NlmParams::default(),
     };
     match f {
-        RegionalFilter::NilMedian => return Err(invalid("nil median options")),
-        RegionalFilter::NilBilateral => return Err(invalid("nil bilateral options")),
-        RegionalFilter::NilNonLocalMeans => return Err(invalid("nil NLM options")),
         RegionalFilter::Other => {
             return Err(invalid("filter is not regional median, bilateral or NLM"));
         }
@@ -456,7 +450,7 @@ pub fn filter_regions(
 ) -> (RegionalResult, Result<(), FilterError>) {
     let mut res = RegionalResult::default();
     let (Some(src), Some(dst)) = (io.src, io.dst) else {
-        return (res, Err(invalid("nil regional IO")));
+        return (res, Err(invalid("missing regional IO")));
     };
     let f = freeze_workers(f);
     let k = match plan_impl(&f, dims, spacing, requested, opts, &mut res) {

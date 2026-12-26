@@ -103,14 +103,14 @@ fn normalize_prefix_options(
     if extras.stop_before_tag.is_none() {
         if extras.prefix_max_tokens != 0 {
             return Err(prefix_options_error(
-                "PrefixMaxTokens requires StopBeforeTag",
+                "prefix_max_tokens requires stop_before_tag",
             ));
         }
         return Ok((opts, 0));
     }
     if opts.allow_partial_read {
         return Err(prefix_options_error(
-            "sinks and AllowPartialRead cannot accompany StopBeforeTag",
+            "sinks and allow_partial_read cannot accompany stop_before_tag",
         ));
     }
     if extras.prefix_max_tokens < 0

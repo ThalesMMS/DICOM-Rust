@@ -259,7 +259,7 @@ pub fn find_with_options(
         return Err(new_operation_error("C-FIND", e, false));
     }
     let Some(identifier) = identifier else {
-        return Err(Error::new("dicom dimse: nil C-FIND identifier"));
+        return Err(Error::new("dicom dimse: missing C-FIND identifier"));
     };
     let _guard = begin_association_operation(Some(assoc))
         .map_err(|e| new_operation_error("C-FIND", e, false))?;
@@ -731,7 +731,7 @@ pub(crate) fn serve_c_find_command(
                     return Err(e);
                 }
                 let Some(identifier) = &m.identifier else {
-                    return Err(Error::new("dicom dimse: C-FIND handler returned nil match"));
+                    return Err(Error::new("dicom dimse: C-FIND handler returned no match"));
                 };
                 let status = if m.status == 0 {
                     STATUS_PENDING

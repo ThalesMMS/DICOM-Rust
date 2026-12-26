@@ -235,7 +235,7 @@ pub(super) fn decode_struct<T: Default>(
         None => Ok(T::default()),
     }
 }
-pub(super) fn decode_pointer<T>(
+pub(super) fn decode_optional<T>(
     raw: Option<&[u8]>,
     decode: fn(&Members) -> Result<T, ()>,
 ) -> Result<Option<T>, ()> {
@@ -270,7 +270,7 @@ pub(super) fn decode_identifier(m: &Members) -> Result<Identifier, ()> {
 pub(super) fn decode_reference(m: &Members) -> Result<Reference, ()> {
     Ok(Reference {
         reference: decode_string(m, "reference")?,
-        identifier: decode_pointer(field(m, "identifier"), decode_identifier)?,
+        identifier: decode_optional(field(m, "identifier"), decode_identifier)?,
         display: decode_string(m, "display")?,
     })
 }

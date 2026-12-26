@@ -155,7 +155,7 @@ pub fn with_metadata_path(
     use_file: Option<&mut MetadataCallback<'_>>,
 ) -> Result<(), crate::BoxError> {
     let Some(use_file) = use_file else {
-        return Err("deid: nil metadata callback".into());
+        return Err("deid: missing metadata callback".into());
     };
     let file = open_path_source(path.as_ref(), true).map_err(|e| e.to_string())?;
     use_file(&file)
@@ -166,13 +166,13 @@ pub fn with_metadata_source(
 ) -> Result<(), crate::BoxError> {
     use std::io::{Read, Seek, SeekFrom};
     let Some(use_file) = use_file else {
-        return Err("deid: nil metadata callback".into());
+        return Err("deid: missing metadata callback".into());
     };
     let Some(open) = open else {
-        return Err("deid: nil metadata opener".into());
+        return Err("deid: missing metadata opener".into());
     };
     let Some(mut source) = open()? else {
-        return Err("deid: nil metadata source".into());
+        return Err("deid: missing metadata source".into());
     };
     let mut data = Vec::new();
     source.read_to_end(&mut data).map_err(os_error)?;

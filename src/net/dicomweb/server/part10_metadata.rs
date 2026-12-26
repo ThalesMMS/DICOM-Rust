@@ -271,12 +271,12 @@ impl Read for ValueReader {
     }
 }
 impl PartReader for ValueReader {}
-struct ValueReaderAt {
+struct ValueRange {
     data: Arc<[u8]>,
     start: usize,
     end: usize,
 }
-impl ReadAt for ValueReaderAt {
+impl ReadAt for ValueRange {
     fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
         let at = self.start.saturating_add(offset as usize);
         if at >= self.end {
@@ -320,7 +320,7 @@ pub fn part10_bulk_data(
                 width: 0,
             })),
             size: length,
-            reader_at: Some(Box::new(ValueReaderAt {
+            reader_at: Some(Box::new(ValueRange {
                 data: source,
                 start,
                 end,

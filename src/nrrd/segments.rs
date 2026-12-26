@@ -14,7 +14,7 @@ use crate::textfmt::float_v;
 use std::collections::{BTreeMap, BTreeSet};
 pub type SegmentDef = crate::seg::Segment;
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct SlicerSegment {
+pub struct LabelmapSegment {
     pub index: i64,
     pub id: String,
     pub name: String,
@@ -26,7 +26,7 @@ pub struct SlicerSegment {
     pub typ: CodedEntry,
 }
 impl Header {
-    pub fn slicer_segments(&self) -> Result<Vec<SlicerSegment>, Error> {
+    pub fn segments(&self) -> Result<Vec<LabelmapSegment>, Error> {
         let mut indices = BTreeSet::new();
         for key in self.key_values.keys() {
             let Some(rest) = key.strip_prefix(b"Segment") else {
@@ -50,13 +50,13 @@ impl Header {
                     .get(key.as_bytes())
                     .map_or(&[][..], |v| trim_space(v))
             };
-            let mut segment = SlicerSegment {
+            let mut segment = LabelmapSegment {
                 index,
                 id: lossy_text(value("ID")),
                 name: lossy_text(value("Name")),
                 tags: lossy_text(value("Tags")),
                 label_value: 1,
-                ..SlicerSegment::default()
+                ..LabelmapSegment::default()
             };
             let text = value("LabelValue");
             if !text.is_empty() {
@@ -124,7 +124,7 @@ fn terminology_entry(tags: &str) -> (CodedEntry, CodedEntry) {
     }
     (CodedEntry::default(), CodedEntry::default())
 }
-impl SlicerSegment {
+impl LabelmapSegment {
     pub fn segment(&self) -> SegmentDef {
         let mut rgb = [0i64; 3];
         for (slot, &c) in rgb.iter_mut().zip(&self.color) {
@@ -140,7 +140,7 @@ impl SlicerSegment {
             ..SegmentDef::default()
         }
     }
-    fn slicer_tags(&self) -> String {
+    fn tags_value(&self) -> String {
         if !self.tags.trim().is_empty() {
             return self.tags.clone();
         }
@@ -165,15 +165,15 @@ impl SlicerSegment {
             )
         };
         format!(
-            "{tags}TerminologyEntry:{SLICER_CATEGORY_TYPE_CONTEXT}~{}~{}~^^~{SLICER_ANATOMIC_CONTEXT}~^^~^^|",
+            "{tags}TerminologyEntry:{CATEGORY_TYPE_CONTEXT}~{}~{}~^^~{ANATOMIC_CONTEXT}~^^~^^|",
             code(&self.category),
             code(&self.typ)
         )
     }
 }
-const SLICER_CATEGORY_TYPE_CONTEXT: &str = "Segmentation category and type - DICOM master list";
-const SLICER_ANATOMIC_CONTEXT: &str = "Anatomic codes - DICOM master list";
-const SLICER_FALLBACK_COLORS: [[i64; 3]; 8] = [
+const CATEGORY_TYPE_CONTEXT: &str = "Segmentation category and type - DICOM master list";
+const ANATOMIC_CONTEXT: &str = "Anatomic codes - DICOM master list";
+const FALLBACK_COLORS: [[i64; 3]; 8] = [
     [128, 174, 128],
     [241, 214, 145],
     [177, 122, 101],
@@ -183,31 +183,31 @@ const SLICER_FALLBACK_COLORS: [[i64; 3]; 8] = [
     [144, 238, 144],
     [192, 104, 88],
 ];
-pub fn new_slicer_segment(segment: &SegmentDef, label_value: i64, layer: i64) -> SlicerSegment {
+pub fn new_labelmap_segment(segment: &SegmentDef, label_value: i64, layer: i64) -> LabelmapSegment {
     let mut name = segment.label.trim().to_string();
     if name.is_empty() {
         name = format!("Segment {}", segment.number);
     }
-    let mut rgb = SLICER_FALLBACK_COLORS[((segment.number.max(1) - 1) % 8) as usize];
+    let mut rgb = FALLBACK_COLORS[((segment.number.max(1) - 1) % 8) as usize];
     if segment.recommended_display_cielab != [0u16; 3] {
         rgb = cielab_to_rgb(segment.recommended_display_cielab);
     }
-    let mut out = SlicerSegment {
+    let mut out = LabelmapSegment {
         name,
         label_value,
         layer,
         category: segment.segmented_property_category.clone(),
         typ: segment.segmented_property_type.clone(),
-        ..SlicerSegment::default()
+        ..LabelmapSegment::default()
     };
     for (slot, &c) in out.color.iter_mut().zip(&rgb) {
         *slot = fmath::min(fmath::max(c as f64 / 255.0, 0.0), 1.0);
     }
     out
 }
-pub fn write_slicer_segmentation(
+pub fn write_segmentation(
     labelmap: &Volume,
-    segments: &[SlicerSegment],
+    segments: &[LabelmapSegment],
     options: &WriteOptions,
 ) -> Result<Vec<u8>, Error> {
     let malformed = |detail: String| wrap(Sentinel::MalformedHeader, detail);
@@ -231,7 +231,7 @@ pub fn write_slicer_segmentation(
     let layers = d[3].max(1);
     let mut by_slot: BTreeMap<(i64, i64), usize> = BTreeMap::new();
     let mut ids: BTreeSet<String> = BTreeSet::new();
-    let mut written: Vec<SlicerSegment> = Vec::with_capacity(segments.len());
+    let mut written: Vec<LabelmapSegment> = Vec::with_capacity(segments.len());
     for (index, segment) in segments.iter().enumerate() {
         let mut segment = segment.clone();
         segment.index = index as i64;
@@ -332,7 +332,7 @@ pub fn write_slicer_segmentation(
             ("LabelValue", segment.label_value.to_string()),
             ("Layer", segment.layer.to_string()),
             ("Extent", extent),
-            ("Tags", segment.slicer_tags()),
+            ("Tags", segment.tags_value()),
         ] {
             key_values.insert(format!("{prefix}{key}"), value);
         }
@@ -395,7 +395,7 @@ fn interleaved_layers(labelmap: &Volume, layers: usize) -> Vec<Vec<u8>> {
     writes
 }
 #[derive(Debug, Clone, Default)]
-pub struct SlicerSegmentMask {
+pub struct LabelmapSegmentMask {
     pub segment: SegmentDef,
     pub slices: Vec<Option<RasterMask>>,
 }
@@ -421,7 +421,7 @@ impl LabelLayers {
             if layer.last_label == u16::MAX as i64 {
                 continue;
             }
-            if !visit_slicer_mask(dimensions, slices, &mut layer.data, width, 0)? {
+            if !visit_mask(dimensions, slices, &mut layer.data, width, 0)? {
                 index = candidate;
                 break;
             }
@@ -439,7 +439,7 @@ impl LabelLayers {
         }
         let width = self.width;
         let layer = &mut self.layers[index];
-        visit_slicer_mask(dimensions, slices, &mut layer.data, width, label as u16)?;
+        visit_mask(dimensions, slices, &mut layer.data, width, label as u16)?;
         layer.last_label = label;
         Ok((index, label))
     }
@@ -451,7 +451,7 @@ impl LabelLayers {
             return Err(wrap(
                 Sentinel::LimitExceeded,
                 format!(
-                    "{layers} Slicer layers of {} voxels at {width} bytes per voxel",
+                    "{layers} layers of {} voxels at {width} bytes per voxel",
                     self.voxels
                 ),
             ));
@@ -471,7 +471,7 @@ impl LabelLayers {
         Ok(())
     }
 }
-fn visit_slicer_mask(
+fn visit_mask(
     dimensions: &[i64; 3],
     slices: &[Option<RasterMask>],
     data: &mut [u8],
@@ -518,12 +518,12 @@ fn visit_slicer_mask(
     }
     Ok(false)
 }
-pub fn pack_slicer_segmentation(
+pub fn pack_segmentation(
     dimensions: [i64; 3],
     index_to_lps: GeometryAffine,
-    masks: &[SlicerSegmentMask],
+    masks: &[LabelmapSegmentMask],
     limits: ReadLimits,
-) -> Result<(Volume, Vec<SlicerSegment>), Error> {
+) -> Result<(Volume, Vec<LabelmapSegment>), Error> {
     if masks.is_empty() || !index_to_lps.finite() {
         return Err(wrap(
             Sentinel::MalformedHeader,
@@ -531,7 +531,7 @@ pub fn pack_slicer_segmentation(
         ));
     }
     if masks.len() > 1 << 16 {
-        return Err(wrap(Sentinel::LimitExceeded, "too many Slicer segments"));
+        return Err(wrap(Sentinel::LimitExceeded, "too many segments"));
     }
     let mut limits = limits;
     let defaults = nifti::default_read_limits();
@@ -562,7 +562,7 @@ pub fn pack_slicer_segmentation(
             return Err(wrap(
                 Sentinel::LimitExceeded,
                 format!(
-                    "Slicer grid dimensions [{} {} {}]",
+                    "grid dimensions [{} {} {}]",
                     dimensions[0], dimensions[1], dimensions[2]
                 ),
             ));
@@ -586,11 +586,11 @@ pub fn pack_slicer_segmentation(
             .map_err(|err| match err {
                 Error::Nrrd { sentinel, message } => Error::Nrrd {
                     sentinel,
-                    message: format!("Slicer segment {index}: {message}"),
+                    message: format!("segment {index}: {message}"),
                 },
                 other => other,
             })?;
-        let mut segment = new_slicer_segment(&mask.segment, label, layer as i64);
+        let mut segment = new_labelmap_segment(&mask.segment, label, layer as i64);
         segment.index = index as i64;
         segments.push(segment);
     }
@@ -642,7 +642,7 @@ impl super::Image {
     > {
         use nifti::segconv::SegDocumentFailure;
         let report = nifti::segconv::SegReport::default();
-        let segments = self.header.slicer_segments().map_err(|e| {
+        let segments = self.header.segments().map_err(|e| {
             Box::new(SegDocumentFailure {
                 error: SegDocumentError::Nrrd(e),
                 report: report.clone(),

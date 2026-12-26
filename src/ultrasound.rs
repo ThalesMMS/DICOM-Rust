@@ -36,13 +36,11 @@ pub enum ErrorKind {
 impl ErrorKind {
     fn text(self) -> &'static str {
         match self {
-            ErrorKind::Uncalibrated => "dicom/ultrasound: no compatible calibration",
-            ErrorKind::CrossRegion => "dicom/ultrasound: measurement crosses incompatible regions",
-            ErrorKind::AmbiguousRegion => {
-                "dicom/ultrasound: overlapping calibrations are ambiguous"
-            }
-            ErrorKind::UnsupportedUnits => "dicom/ultrasound: unsupported physical units",
-            ErrorKind::InvalidCalibration => "dicom/ultrasound: invalid region calibration",
+            ErrorKind::Uncalibrated => "ultrasound: no compatible calibration",
+            ErrorKind::CrossRegion => "ultrasound: measurement crosses incompatible regions",
+            ErrorKind::AmbiguousRegion => "ultrasound: overlapping calibrations are ambiguous",
+            ErrorKind::UnsupportedUnits => "ultrasound: unsupported physical units",
+            ErrorKind::InvalidCalibration => "ultrasound: invalid region calibration",
             ErrorKind::Other => "",
         }
     }
@@ -201,7 +199,7 @@ pub struct RegionReference {
 }
 pub fn read(root: Option<&Object>) -> Result<Calibration, Error> {
     let Some(root) = root else {
-        return Err(Error::other("dicom/ultrasound: nil dataset"));
+        return Err(Error::other("ultrasound: missing dataset"));
     };
     let mut frame_count = derivedio::int(root, TAG_NUMBER_OF_FRAMES);
     let per_frame = derivedio::sequence(root, TAG_PER_FRAME_FUNCTIONAL_GROUPS);
@@ -213,21 +211,21 @@ pub fn read(root: Option<&Object>) -> Result<Calibration, Error> {
     }
     if frame_count > 1_000_000 {
         return Err(Error::other(format!(
-            "dicom/ultrasound: unreasonable frame count {frame_count}"
+            "ultrasound: unreasonable frame count {frame_count}"
         )));
     }
     if !per_frame.is_empty() && per_frame.len() as i64 != frame_count {
         return Err(Error::other(format!(
-            "dicom/ultrasound: {} per-frame groups for {frame_count} frames",
+            "ultrasound: {} per-frame groups for {frame_count} frames",
             per_frame.len()
         )));
     }
     let legacy = read_region_items(&derivedio::sequence(root, TAG_US_REGIONS))
-        .map_err(|e| Error::other(format!("dicom/ultrasound: top-level calibration: {e}")))?;
+        .map_err(|e| Error::other(format!("ultrasound: top-level calibration: {e}")))?;
     let mut shared = Vec::new();
     if let Some(first) = derivedio::sequence(root, TAG_SHARED_FUNCTIONAL_GROUPS).first() {
         shared = read_region_items(&recursive_region_items(first, 0))
-            .map_err(|e| Error::other(format!("dicom/ultrasound: shared calibration: {e}")))?;
+            .map_err(|e| Error::other(format!("ultrasound: shared calibration: {e}")))?;
     }
     let mut out = Calibration {
         frames: Vec::with_capacity(frame_count as usize),
@@ -243,7 +241,7 @@ pub fn read(root: Option<&Object>) -> Result<Calibration, Error> {
             if !items.is_empty() {
                 regions = read_region_items(&items).map_err(|e| {
                     Error::other(format!(
-                        "dicom/ultrasound: frame {} calibration: {e}",
+                        "ultrasound: frame {} calibration: {e}",
                         frame_index + 1
                     ))
                 })?;
@@ -555,7 +553,7 @@ pub fn distance(frame: &FrameCalibration, a: Point, b: Point) -> Result<Measurem
 pub fn polyline_length(frame: &FrameCalibration, points: &[Point]) -> Result<Measurement, Error> {
     if points.len() < 2 {
         return Err(Error::other(
-            "dicom/ultrasound: polyline requires at least two points",
+            "ultrasound: polyline requires at least two points",
         ));
     }
     let region = compatible_region(frame, points, CM, CM, false)?;
@@ -571,7 +569,7 @@ pub fn polyline_length(frame: &FrameCalibration, points: &[Point]) -> Result<Mea
 pub fn circumference(frame: &FrameCalibration, points: &[Point]) -> Result<Measurement, Error> {
     if points.len() < 3 {
         return Err(Error::other(
-            "dicom/ultrasound: circumference requires at least three points",
+            "ultrasound: circumference requires at least three points",
         ));
     }
     let mut closed = points.to_vec();
@@ -607,7 +605,7 @@ pub fn ellipse_area(frame: &FrameCalibration, bounds: Rectangle) -> Result<Measu
 pub fn polygon_area(frame: &FrameCalibration, points: &[Point]) -> Result<Measurement, Error> {
     if points.len() < 3 {
         return Err(Error::other(
-            "dicom/ultrasound: polygon requires at least three points",
+            "ultrasound: polygon requires at least three points",
         ));
     }
     let region = compatible_region(frame, points, CM, CM, false)?;
@@ -803,7 +801,7 @@ pub fn template(kind: BiometryKind) -> BiometryTemplate {
 }
 pub fn unsupported_biometry_template(kind: &str) -> Error {
     Error::other(format!(
-        "dicom/ultrasound: unsupported biometry template {}",
+        "ultrasound: unsupported biometry template {}",
         quote(kind)
     ))
 }
@@ -819,7 +817,7 @@ pub fn measure_biometry(
         distance(frame, points[0], points[1])
     } else {
         Err(Error::other(format!(
-            "dicom/ultrasound: {} requires two points",
+            "ultrasound: {} requires two points",
             kind.as_str()
         )))
     };
@@ -891,7 +889,7 @@ impl Annotation {
             || self.source_image.sop_instance_uid.is_empty()
         {
             return Err(Error::other(
-                "dicom/ultrasound: annotation has no source image evidence",
+                "ultrasound: annotation has no source image evidence",
             ));
         }
         if let Some(region) = &self.region
@@ -899,7 +897,7 @@ impl Annotation {
             && !self.source_image.frames.contains(&region.frame_number)
         {
             return Err(Error::other(
-                "dicom/ultrasound: annotation region frame is not referenced by its source image",
+                "ultrasound: annotation region frame is not referenced by its source image",
             ));
         }
         Ok(())

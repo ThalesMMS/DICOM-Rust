@@ -302,7 +302,7 @@ impl AffineRegistration {
             ));
         }
         let Some(source) = source else {
-            return Err(Error::new(Kind::InvalidObject, "source volume is nil"));
+            return Err(Error::new(Kind::InvalidObject, "source volume is missing"));
         };
         let reader = source
             .acquire_reader()

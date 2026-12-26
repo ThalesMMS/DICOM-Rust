@@ -774,7 +774,7 @@ fn write_with_progress(
                 Error::wrap(
                     Kind::AssociationTimeout,
                     format!(
-                        "write tcp {}->{}: i/o timeout",
+                        "write on the connection from {} to {}: timed out",
                         conn.local_addr(),
                         conn.peer_addr()
                     ),
@@ -913,6 +913,13 @@ pub fn dial(address: &str, opts: DialOptions) -> Result<Association> {
         Ok(mut assoc) => {
             assoc.context = Ctx::background();
             lifecycle.mark_established();
+            if assoc.accepted_contexts.is_empty() {
+                let error = Error::no_accepted(assoc.context_outcomes.clone());
+                let release = negotiation_ctx.with_timeout(Duration::from_secs(5));
+                let _ = assoc.release_bounded(Some(&release), 8);
+                assoc.close();
+                return Err(error);
+            }
             Ok(assoc)
         }
         Err(err) => {
@@ -987,12 +994,11 @@ fn connect_once(
     local: Option<&SocketAddr>,
     buffers: &super::socket_buffers::SocketBuffers,
 ) -> Result<Conn> {
-    let source = match local {
-        Some(l) => l.to_string(),
-        None => "<nil>".to_string(),
+    let target = match local {
+        Some(l) => format!("{address} from {l}"),
+        None => address.to_string(),
     };
-    let dial_error =
-        |message: String| Error::other(format!("dial tcp {source}->{address}: {message}"));
+    let dial_error = |message: String| Error::other(format!("connect to {target}: {message}"));
     if ctx.err() == Some(Kind::Canceled) {
         return Err(dial_error("operation was canceled".into()).also(Kind::Canceled));
     }
@@ -1013,7 +1019,7 @@ fn connect_once(
         .collect();
     if addrs.is_empty() && local.is_some() {
         return Err(Error::other(format!(
-            "dial tcp: address {address}: no suitable address found"
+            "connect to {address}: no suitable address found"
         )));
     }
     let mut last = None;
@@ -1253,7 +1259,7 @@ fn listen_error(address: &str, e: &std::io::Error) -> Error {
         Some(i) => text[..i].to_string(),
         None => text,
     };
-    let err = Error::other(format!("listen tcp {address}: {text}"));
+    let err = Error::other(format!("listen on {address}: {text}"));
     if is_lookup_failure(e) {
         return err.also(Kind::NameLookup);
     }
@@ -1338,7 +1344,7 @@ impl Listener {
                 Err(e) => {
                     return Err(AcceptFailure {
                         transient: !super::server::accept_error_is_fatal(&e),
-                        error: Error::other(format!("accept tcp: {e}")),
+                        error: Error::other(format!("accept a connection: {e}")),
                     });
                 }
             }
@@ -1628,9 +1634,9 @@ fn accept_negotiate(
     if let Some(e) = identity_err {
         return Err(reject_with(e));
     }
-    let requested_roles = role_selections_from_user_info(&user_info).map_err(&reject_with)?;
+    let requested_roles = role_selections_from_user_info(&user_info).map_err(reject_with)?;
     let requested_common =
-        common_extended_negotiation_from_user_info(&user_info).map_err(&reject_with)?;
+        common_extended_negotiation_from_user_info(&user_info).map_err(reject_with)?;
     let (results, accepted) = negotiate_presentation_contexts_with_roles(
         &rq.presentation_contexts,
         opts,
@@ -1642,7 +1648,7 @@ fn accept_negotiate(
         return Err(reject_with(Error::no_accepted(outcomes)));
     }
     let accepted_roles =
-        negotiate_role_selections(&requested_roles, opts, &accepted).map_err(&reject_with)?;
+        negotiate_role_selections(&requested_roles, opts, &accepted).map_err(reject_with)?;
     let (requested_ext, accepted_ext, ext_err) = negotiate_extended_negotiation(
         &user_info,
         opts.extended_negotiation_handler.as_ref(),
@@ -1652,7 +1658,7 @@ fn accept_negotiate(
         return Err(reject_with(e));
     }
     let requested_async =
-        asynchronous_operations_window_from_user_info(&user_info).map_err(&reject_with)?;
+        asynchronous_operations_window_from_user_info(&user_info).map_err(reject_with)?;
     let accepted_async = match (requested_async, opts.asynchronous_operations_window) {
         (Some(r), Some(local)) => Some(negotiate_asynchronous_operations_window(r, local)),
         _ => None,

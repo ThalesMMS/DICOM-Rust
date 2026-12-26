@@ -168,7 +168,7 @@ fn check_action_request(class: &str, instance: &str, type_id: u16) -> Result<()>
     )?;
     if type_id != STORAGE_COMMITMENT_ACTION_TYPE_ID {
         return Err(Error::new(format!(
-            "dicom dimse: N-ACTION request ActionTypeID {type_id}, want StorageCommitmentActionTypeID {STORAGE_COMMITMENT_ACTION_TYPE_ID}"
+            "dicom dimse: N-ACTION request ActionTypeID {type_id}, want {STORAGE_COMMITMENT_ACTION_TYPE_ID}"
         )));
     }
     Ok(())
@@ -752,7 +752,7 @@ pub fn serve_storage_commitment_scp(
     let ctx = ctx.cloned().unwrap_or_default();
     let Some(handler) = handler else {
         return Err(Error::new(
-            "dicom dimse: nil Storage Commitment action handler",
+            "dicom dimse: missing Storage Commitment action handler",
         ));
     };
     if !storage_commitment_requestor_can_act_as_scu(assoc) {

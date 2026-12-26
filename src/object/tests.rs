@@ -144,10 +144,10 @@ fn implicit_vr_uses_dictionary_and_relabels_xs() {
     assert_eq!(vrs, vec![Vr::US, Vr::SS]);
 }
 #[test]
-fn inflates_go_compatible_errors() {
+fn inflate_errors_name_the_offset() {
     let (out, err, _) = inflate::inflate_raw(&[0x03, 0x00]);
     assert!(out.is_empty());
     assert!(err.is_exactly(Kind::Eof));
     let (_, err, _) = inflate::inflate_raw(&[0xFF]);
-    assert_eq!(err.to_string(), "flate: corrupt input before offset 1");
+    assert_eq!(err.to_string(), "corrupt deflate data before offset 1");
 }

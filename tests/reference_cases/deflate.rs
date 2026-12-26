@@ -68,9 +68,8 @@ fn generate(kind: i64, size: i64, seed: i64) -> Vec<u8> {
     out
 }
 fn compress(data: &[u8], level: i64, chunks: &[i64]) -> Result<String, String> {
-    let level = i32::try_from(level).map_err(|_| {
-        format!("flate: invalid compression level {level}: want value in range [-2, 9]")
-    })?;
+    let level = i32::try_from(level)
+        .map_err(|_| format!("compression level {level} is outside -2 to 9"))?;
     let mut ends = Vec::new();
     let mut pos = 0usize;
     let mut i = 0usize;
@@ -293,7 +292,7 @@ pub fn validate_padding(
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Deflate" => {
+        "deflate" => {
             let out = deflate(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -303,11 +302,11 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "DeflateBytes" => {
+        "deflate_bytes" => {
             let out = deflate_bytes(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "WriteFile" => {
+        "write_file" => {
             let out = write_file(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -317,7 +316,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "WriteBytes" => {
+        "write_bytes" => {
             let out = write_bytes(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -327,7 +326,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "WriteDataSet" => {
+        "write_data_set" => {
             let out = write_data_set(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -337,11 +336,11 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Validate" => {
+        "validate" => {
             let () = validate(arg(args, 0)?, arg(args, 1)?)?;
             Ok(serde_json::Value::Null)
         }
-        "WritePadded" => {
+        "write_padded" => {
             let out = write_padded(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -355,7 +354,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "WriteDataSetPadded" => {
+        "write_data_set_padded" => {
             let out = write_data_set_padded(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -369,7 +368,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "ValidatePadding" => {
+        "validate_padding" => {
             let () = validate_padding(
                 arg(args, 0)?,
                 arg(args, 1)?,

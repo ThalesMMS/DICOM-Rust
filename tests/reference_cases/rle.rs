@@ -8,13 +8,6 @@ fn bytes(values: &[i64]) -> Vec<u8> {
 fn ints(values: &[u8]) -> Vec<i64> {
     values.iter().map(|&v| i64::from(v)).collect()
 }
-fn diagnostics(list: &[&str]) -> Value {
-    if list.is_empty() {
-        Value::Null
-    } else {
-        json!(list)
-    }
-}
 fn metadata(
     rows: i64,
     columns: i64,
@@ -49,7 +42,7 @@ fn frames_json(f: Frames) -> Value {
         "columns": f.columns,
         "data": ints(&f.data.concat()),
         "frame_lengths": lengths,
-        "diagnostics": diagnostics(&f.diagnostics),
+        "diagnostics": f.diagnostics,
     })
 }
 fn recovery(overrun: bool, reversed: bool) -> Recovery {
@@ -60,7 +53,7 @@ fn recovery(overrun: bool, reversed: bool) -> Recovery {
 }
 fn too_large(rows: i64, columns: i64, overrun: bool) -> Result<(), String> {
     if overrun && i64::from(rows as u16) * i64::from(columns as u16) > 1 << 20 {
-        return Err("harness: tolerant decode of a frame over 1 Mi pixels".into());
+        return Err("case: tolerant decode of a frame over 1 Mi pixels".into());
     }
     Ok(())
 }
@@ -257,8 +250,8 @@ pub fn decode_frame_into(
         &mut dst,
         recovery(overrun, reversed),
     ) {
-        Ok((n, diags)) => (n, diagnostics(&diags), String::new()),
-        Err(e) => (e.written, Value::Null, e.error.to_string()),
+        Ok((n, diags)) => (n, diags, String::new()),
+        Err(e) => (e.written, Vec::new(), e.error.to_string()),
     };
     Ok(json!({"n": n, "dst": ints(&dst), "diagnostics": diags, "err": err}))
 }
@@ -307,7 +300,7 @@ pub fn capabilities() -> Result<Value, String> {
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Decode" => {
+        "decode" => {
             let out = decode(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -328,7 +321,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "DecodeRegion" => {
+        "decode_region" => {
             let out = decode_region(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -351,7 +344,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "BufferMetadata" => {
+        "buffer_metadata" => {
             let out = buffer_metadata(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -372,7 +365,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "DecodeFrameInto" => {
+        "decode_frame_into" => {
             let out = decode_frame_into(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -397,7 +390,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "EncodeFrame" => {
+        "encode_frame" => {
             let out = encode_frame(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -414,7 +407,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Capabilities" => {
+        "capabilities" => {
             let out = capabilities()?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

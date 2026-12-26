@@ -351,17 +351,14 @@ pub fn encode(
     }))
 }
 fn flatten(c: EncoderCapabilities, error: &str) -> Value {
-    fn list<T: serde::Serialize>(v: Vec<T>) -> Value {
-        if v.is_empty() { Value::Null } else { json!(v) }
-    }
     json!({
         "transferSyntaxUID": c.transfer_syntax_uid,
-        "bitsAllocated": list(c.bits_allocated),
-        "pixelRepresentations": list(c.pixel_representations),
-        "samplesPerPixel": list(c.samples_per_pixel),
-        "photometricInterpretations": list(c.photometric_interpretations),
-        "outputPhotometric": list(c.output_photometric_interpretations),
-        "outputPlanar": list(c.output_planar_configurations),
+        "bitsAllocated": c.bits_allocated,
+        "pixelRepresentations": c.pixel_representations,
+        "samplesPerPixel": c.samples_per_pixel,
+        "photometricInterpretations": c.photometric_interpretations,
+        "outputPhotometric": c.output_photometric_interpretations,
+        "outputPlanar": c.output_planar_configurations,
         "lossless": c.lossless,
         "lossyMethod": c.lossy_method,
         "backend": c.backend,
@@ -451,7 +448,7 @@ pub fn encode_part2(
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Decode" => {
+        "decode" => {
             let out = decode(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -472,7 +469,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "DecodePartial" => {
+        "decode_partial" => {
             let out = decode_partial(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -493,7 +490,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "PartialCapabilities" => {
+        "partial_capabilities" => {
             let out = partial_capabilities(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -507,11 +504,11 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "DecodeReduced" => {
+        "decode_reduced" => {
             let out = decode_reduced(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "DecodePart2" => {
+        "decode_part2" => {
             let out = decode_part2(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -526,7 +523,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Encode" => {
+        "encode" => {
             let out = encode(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -547,7 +544,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "EncoderCaps" => {
+        "encoder_caps" => {
             let out = encoder_caps(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -558,7 +555,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "EncodePart2" => {
+        "encode_part2" => {
             let out = encode_part2(
                 arg(args, 0)?,
                 arg(args, 1)?,

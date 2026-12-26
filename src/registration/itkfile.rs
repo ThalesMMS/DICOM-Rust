@@ -786,7 +786,7 @@ pub fn read_itk_hdf5_2d(data: &[u8]) -> Result<Vec<FileTransform2D>, RegError> {
 }
 pub fn write_itk_text_2d(t: Option<&FileTransform2D>) -> Result<String, RegError> {
     let Some(t) = t else {
-        return Err(file_err("nil transform/writer"));
+        return Err(file_err("missing transform/writer"));
     };
     let mut ts: Vec<FileTransform2D> = vec![t.clone()];
     if let FileTransform2D::Composite(c) = t {

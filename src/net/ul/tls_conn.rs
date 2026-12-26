@@ -97,9 +97,9 @@ fn alert_text(alert: u8) -> String {
         116 => "certificate required",
         120 => "no application protocol",
         121 => "encrypted client hello required",
-        other => return format!("tls: alert({other})"),
+        other => return format!("TLS alert {other}"),
     };
-    format!("tls: {text}")
+    format!("TLS alert \"{text}\"")
 }
 fn failure(class: TlsFailureClass, text: impl Into<String>) -> Error {
     Error::other(text).with_detail(Detail::Tls(class))
@@ -114,12 +114,12 @@ fn tls_error(e: rustls::Error) -> Error {
             let code = u8::from(alert);
             failure(
                 TlsFailureClass::RemoteAlert(code),
-                format!("remote error: {}", alert_text(code)),
+                format!("the peer sent {}", alert_text(code)),
             )
         }
         rustls::Error::NoCertificatesPresented => failure(
             TlsFailureClass::NoClientCertificate,
-            "tls: client didn't provide a certificate",
+            "the client sent no TLS certificate",
         ),
         rustls::Error::PeerIncompatible(reason) => {
             let name = format!("{reason:?}");
@@ -128,7 +128,7 @@ fn tls_error(e: rustls::Error) -> Error {
             } else {
                 TlsFailureClass::HandshakeFailed
             };
-            failure(class, format!("tls: {name}"))
+            failure(class, format!("TLS: {name}"))
         }
         rustls::Error::InvalidCertificate(reason) => {
             let class = match reason {
@@ -145,17 +145,14 @@ fn tls_error(e: rustls::Error) -> Error {
                 }
                 _ => TlsFailureClass::BadCertificate,
             };
-            let err = failure(
-                class,
-                format!("tls: failed to verify certificate: {reason:?}"),
-            );
+            let err = failure(class, format!("TLS certificate not accepted: {reason:?}"));
             if matches!(reason, C::NotValidYet | C::NotValidYetContext { .. }) {
                 err.also(Kind::TlsCertificateNotYetValid)
             } else {
                 err
             }
         }
-        other => failure(TlsFailureClass::HandshakeFailed, format!("tls: {other}")),
+        other => failure(TlsFailureClass::HandshakeFailed, format!("TLS: {other}")),
     }
 }
 #[cfg_attr(not(feature = "dicomweb"), allow(dead_code))]
@@ -222,7 +219,7 @@ fn handshake(
             if !first_record_is_tls(&pending) {
                 return Err(failure(
                     TlsFailureClass::NotTls,
-                    "tls: first record does not look like a TLS handshake",
+                    "the peer did not start a TLS handshake",
                 ));
             }
             first_checked = true;
@@ -323,7 +320,7 @@ pub(crate) fn client_handshake(
         Err(_) => ServerName::IpAddress(conn.peer_addr().ip().into()),
     };
     let session = rustls::ClientConnection::new(config.config.clone(), server_name)
-        .map_err(|e| wrap(Error::other(format!("tls: {e}"))))?;
+        .map_err(|e| wrap(Error::other(format!("TLS: {e}"))))?;
     let io = handshake(conn, rustls::Connection::Client(session), ctx, true)
         .map_err(|e| wrap(super::conn::association_context_error(ctx, e)))?;
     Ok(io)
@@ -331,7 +328,7 @@ pub(crate) fn client_handshake(
 pub(crate) fn server_handshake(conn: &Conn, config: &TlsServerConfig, ctx: &Ctx) -> Result<TlsIo> {
     let wrap = |e: Error| e.prefixed("dicom ul: TLS server handshake");
     let session = rustls::ServerConnection::new(config.config.clone())
-        .map_err(|e| wrap(Error::other(format!("tls: {e}"))))?;
+        .map_err(|e| wrap(Error::other(format!("TLS: {e}"))))?;
     let io = handshake(conn, rustls::Connection::Server(session), ctx, false)
         .map_err(|e| wrap(super::conn::association_context_error(ctx, e)))?;
     if io.state.did_resume
@@ -372,7 +369,7 @@ impl TlsIo {
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
                     Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(0),
                     Err(e) => {
-                        let err = Error::other(format!("tls: {e}"));
+                        let err = Error::other(format!("TLS: {e}"));
                         read.failed = Some(err.clone());
                         return Err(err);
                     }
@@ -406,7 +403,7 @@ impl TlsIo {
                         let _ = self.flush(conn, ctx);
                     }
                     if taken == 0 {
-                        let err = Error::other("tls: record overflow");
+                        let err = Error::other("TLS: record too long");
                         read.failed = Some(err.clone());
                         return Err(err);
                     }
@@ -436,7 +433,7 @@ impl TlsIo {
                 let n = session
                     .writer()
                     .write(data)
-                    .map_err(|e| Error::other(format!("tls: {e}")))?;
+                    .map_err(|e| Error::other(format!("TLS: {e}")))?;
                 if n == 0 && !session.wants_write() {
                     return Err(Error::sentinel(Kind::ShortWrite));
                 }

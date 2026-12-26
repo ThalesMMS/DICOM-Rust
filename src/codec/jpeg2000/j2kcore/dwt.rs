@@ -1,5 +1,5 @@
 use super::geometry::{BAND_HH, BAND_HL, BAND_LH, BAND_LL, TileComponent};
-use super::{Result, errorf};
+use super::{Result, core_error};
 use crate::fmath;
 mod fast;
 #[cfg(test)]
@@ -22,10 +22,10 @@ pub fn inverse_53(low: &[i32], high: &[i32], odd: bool, boundary: Boundary) -> R
         || low.len() != len.saturating_sub(first).div_ceil(2)
         || (boundary == Boundary::Periodic && !len.is_multiple_of(2))
     {
-        return Err(errorf("invalid 5/3 band dimensions"));
+        return Err(core_error("invalid 5/3 band dimensions"));
     }
     if low.iter().chain(high).any(|v| v.unsigned_abs() > (1 << 20)) {
-        return Err(errorf("5/3 coefficient out of range"));
+        return Err(core_error("5/3 coefficient out of range"));
     }
     let mut line = vec![0f32; len];
     for (parity, band) in [(first, low), (first ^ 1, high)] {
@@ -47,7 +47,7 @@ pub fn inverse_53(low: &[i32], high: &[i32], odd: bool, boundary: Boundary) -> R
                     let a = i.checked_sub(1).unwrap_or(last);
                     let b = if i == last { 0 } else { i.saturating_add(1) };
                     let Some((&l, &r)) = line.get(a).zip(line.get(b)) else {
-                        return Err(errorf("5/3 wrap outside line"));
+                        return Err(core_error("5/3 wrap outside line"));
                     };
                     if let Some(v) = line.get_mut(i) {
                         *v += if parity == first {
@@ -108,12 +108,12 @@ fn inverse_dwt_plain(
     reversible: bool,
 ) -> Result<Vec<f32>> {
     if tc.resolutions.is_empty() {
-        return Err(errorf("a tile-component with no resolutions"));
+        return Err(core_error("a tile-component with no resolutions"));
     }
     const _: () = assert!(BAND_LL == 0 && BAND_HL == 1 && BAND_LH == 2 && BAND_HH == 3);
     let mut current = match bands.first_mut().and_then(|[ll, ..]| ll.take()) {
         Some(g) => g,
-        None => return Err(errorf("resolution 0 has no LL band")),
+        None => return Err(core_error("resolution 0 has no LL band")),
     };
     for (res, detail) in tc.resolutions.iter().zip(&bands).skip(1) {
         let (w, h) = (res.x1.saturating_sub(res.x0), res.y1.saturating_sub(res.y0));
@@ -129,7 +129,7 @@ fn inverse_dwt_plain(
         current = next;
     }
     if current.x0 != tc.x0 || current.y0 != tc.y0 || current.x1 != tc.x1 || current.y1 != tc.y1 {
-        return Err(errorf(format_args!(
+        return Err(core_error(format_args!(
             "the synthesized grid is {}x{} at ({},{}), not the tile-component's",
             current.width(),
             current.height(),

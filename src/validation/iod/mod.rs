@@ -60,17 +60,11 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::UnknownIod(d) if d.is_empty() => {
-                f.write_str("dicom/validation/iod: unknown IOD")
-            }
-            Error::UnknownIod(d) => write!(f, "dicom/validation/iod: unknown IOD: {d}"),
-            Error::ExternalContext => f.write_str("dicom/validation/iod: invalid external context"),
-            Error::FunctionalGroupLimit => {
-                f.write_str("dicom/validation/iod: functional group resource limit")
-            }
-            Error::FunctionalGroupOptions => {
-                f.write_str("dicom/validation/iod: invalid functional group options")
-            }
+            Error::UnknownIod(d) if d.is_empty() => f.write_str("iod: unknown IOD"),
+            Error::UnknownIod(d) => write!(f, "iod: unknown IOD: {d}"),
+            Error::ExternalContext => f.write_str("iod: invalid external context"),
+            Error::FunctionalGroupLimit => f.write_str("iod: functional group resource limit"),
+            Error::FunctionalGroupOptions => f.write_str("iod: invalid functional group options"),
         }
     }
 }

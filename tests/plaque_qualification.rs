@@ -180,8 +180,8 @@ fn the_plaque_of_a_coronary_artery_is_its_volume_and_its_bands() {
         );
         assert!((plaque.plaque_volume_mm3 - total).abs() < whole * total);
         assert!((plaque.vessel_volume_mm3 - vessel).abs() < whole * vessel);
-        for i in 0..3 {
-            let (got, put) = (plaque.band_volumes_mm3[i], truth[i]);
+        for (i, put) in truth.into_iter().take(3).enumerate() {
+            let got = plaque.band_volumes_mm3[i];
             assert!(
                 (got - put).abs() < band * put,
                 "blur {blur}, band {i}: {got} of {put}"

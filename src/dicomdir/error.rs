@@ -36,7 +36,7 @@ impl ErrorKind {
             ErrorKind::ProfileViolation => "dicomdir: file set violates the application profile",
             ErrorKind::UnknownProfile => "dicomdir: unknown application profile",
             ErrorKind::IconUnavailable => "dicomdir: icon image could not be rendered",
-            ErrorKind::ShortWrite => "short write",
+            ErrorKind::ShortWrite => "incomplete write",
         }
     }
 }

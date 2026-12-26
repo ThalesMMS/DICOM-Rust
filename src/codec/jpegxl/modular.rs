@@ -486,8 +486,8 @@ impl WpState {
             wsum += *wt;
         }
         let mut sum = i64::from(wsum >> 1) - 1;
-        for i in 0..4 {
-            sum = sum.wrapping_add(self.prediction[i].wrapping_mul(i64::from(weights[i])));
+        for (&prediction, weight) in self.prediction.iter().zip(weights) {
+            sum = sum.wrapping_add(prediction.wrapping_mul(i64::from(weight)));
         }
         self.pred = sum.wrapping_mul(i64::from(WP_DIV_LOOKUP[(wsum - 1) as usize])) >> 24;
         if ((te_n ^ te_w) | (te_n ^ te_nw)) > 0 {

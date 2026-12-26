@@ -214,7 +214,7 @@ impl<'a> Client<'a> {
                 Vec::new(),
                 Status::default(),
                 Err(Error::Other(
-                    "printmgmt: Film Box columns and rows must be positive and within MaxImageBoxesCeiling image boxes"
+                    "printmgmt: Film Box columns and rows must be positive and within the limit of image boxes"
                         .into(),
                 )),
             );
@@ -838,8 +838,7 @@ impl<'a> Client<'a> {
         };
         if !box_count_within(film.columns, film.rows, MAX_IMAGE_BOXES_CEILING) {
             return Err(invalid_film(
-                "columns and rows must be positive and within MaxImageBoxesCeiling image boxes"
-                    .into(),
+                "columns and rows must be positive and within the limit of image boxes".into(),
             ));
         }
         if film.images.len() as i64 > film.columns * film.rows {

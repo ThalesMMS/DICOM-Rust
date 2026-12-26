@@ -64,19 +64,19 @@ impl fmt::Display for ColorFault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             ColorFault::UnsupportedPhotometric => PHOTOMETRIC,
-            ColorFault::UnsupportedLayout => "dicom/display: unsupported color pixel layout",
+            ColorFault::UnsupportedLayout => "display: unsupported color pixel layout",
         })
     }
 }
 impl std::error::Error for ColorFault {}
-const PHOTOMETRIC: &str = "dicom/display: unsupported color photometric interpretation";
+const PHOTOMETRIC: &str = "display: unsupported color photometric interpretation";
 impl fmt::Display for ColorError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ColorError::Display(e) => e.fmt(f),
             ColorError::Frame { field, fault } => write!(f, "{fault}: {field}"),
             ColorError::MissingPalette => {
-                f.write_str("dicom/display: PALETTE COLOR frame is missing palette LUTs")
+                f.write_str("display: PALETTE COLOR frame is missing palette LUTs")
             }
             ColorError::Photometric(detail) => write!(f, "{PHOTOMETRIC}: {detail}"),
         }

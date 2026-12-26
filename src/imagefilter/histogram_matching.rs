@@ -210,7 +210,7 @@ fn match_points(points: i64) -> Result<usize, FilterError> {
     };
     if !(1..=MAX_HISTOGRAM_MATCH_POINTS).contains(&p) {
         return Err(invalid(format!(
-            "MatchPoints={points} outside 1..{MAX_HISTOGRAM_MATCH_POINTS}"
+            "match_points={points} outside 1..{MAX_HISTOGRAM_MATCH_POINTS}"
         )));
     }
     Ok(p as usize)
@@ -248,13 +248,13 @@ pub fn new_histogram_match(
     points: i64,
 ) -> Result<HistogramMatch, FilterError> {
     let points = match_points(points)?;
-    let nil = || invalid("nil histogram");
+    let missing = || invalid("missing histogram");
     let source = source
-        .ok_or_else(nil)
+        .ok_or_else(missing)
         .and_then(|s| s.validate().map(|_| s))
         .map_err(|e| prefixed("source", e))?;
     let reference = reference
-        .ok_or_else(nil)
+        .ok_or_else(missing)
         .and_then(|s| s.validate().map(|_| s))
         .map_err(|e| prefixed("reference", e))?;
     let n = points + 2;

@@ -102,7 +102,7 @@ pub struct DisplacementFieldTransform {
 impl DisplacementFieldTransform {
     pub fn new(field: Option<&DisplacementField>) -> Result<DisplacementFieldTransform, Error> {
         let Some(field) = field else {
-            return Err(Error::parameters("nil displacement field"));
+            return Err(Error::parameters("missing displacement field"));
         };
         let mut t = DisplacementFieldTransform {
             field: DisplacementField::default(),

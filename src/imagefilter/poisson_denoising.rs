@@ -83,7 +83,7 @@ pub fn denoise_poisson(
 ) -> Result<PoissonDenoisingResult, FilterError> {
     let a = admit(ctx, src, opts)?;
     let Some(src) = src else {
-        return Err(bad("nil volume"));
+        return Err(bad("missing volume"));
     };
     let mut x = vec![0f64; a.n];
     let (mut sum, mut max_count, mut max_source) = (0.0, 0.0, 0.0);
@@ -215,7 +215,7 @@ fn admit(
     ctx_err(ctx)?;
     let mut a = Admission::default();
     let Some(src) = src else {
-        return Err(bad("nil volume"));
+        return Err(bad("missing volume"));
     };
     let n = match voxel_count(src.dims) {
         Some(n) if n == src.data.len() as i64 => n,

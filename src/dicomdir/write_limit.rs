@@ -51,16 +51,16 @@ fn encoder_writes(pieces: Vec<Piece>) -> Vec<Piece> {
                 out.push(Piece {
                     size: 2,
                     wrap: format!(
-                        "{}dicom: write tag {half}: dicom: write uint16: ",
+                        "{}dicom: write tag {half}: dicom: write 16-bit value: ",
                         piece.wrap
                     ),
                 });
             }
         } else if innermost.starts_with("dicom: write length for") {
-            let width = if piece.size == 2 { "uint16" } else { "uint32" };
+            let bits = if piece.size == 2 { 16 } else { 32 };
             out.push(Piece {
                 size: piece.size,
-                wrap: format!("{}dicom: write {width}: ", piece.wrap),
+                wrap: format!("{}dicom: write {bits}-bit value: ", piece.wrap),
             });
         } else {
             out.push(piece);

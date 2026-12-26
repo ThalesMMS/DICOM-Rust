@@ -23,7 +23,7 @@ pub fn files(
     options: &FilesOptions,
 ) -> Result<Metrics, Error> {
     let (Some(reference), Some(test)) = (reference, test) else {
-        return Err(Error::Mismatch(Some("nil file")));
+        return Err(Error::Mismatch(Some("missing file")));
     };
     let registry = options
         .registry

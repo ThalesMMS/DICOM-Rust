@@ -434,7 +434,7 @@ fn write_photon_devices(w: &mut WriteBuilder, beam: &mut Object, devices: &[Beam
         w.str(it, tagRTBeamLimitingDeviceType, Vr::CS, &device.typ);
         w.integer(it, tagNumberOfLeafJawPairs, device.pairs);
         w.opt_float(it, tagSourceToBLDDistance, device.source_distance);
-        if device.leaf_boundaries.is_nil() && !it.has(tagLeafPositionBoundaries) {
+        if device.leaf_boundaries.is_missing() && !it.has(tagLeafPositionBoundaries) {
             it.remove(tagLeafPositionBoundaries);
         } else {
             w.numbers(it, tagLeafPositionBoundaries, &device.leaf_boundaries);

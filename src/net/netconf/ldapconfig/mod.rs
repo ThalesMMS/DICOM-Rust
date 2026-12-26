@@ -33,8 +33,8 @@ impl fmt::Display for Error {
             Error::Protocol => "LDAP directory response is invalid",
             Error::Referral => "LDAP directory referral is not allowed",
             Error::Identity => "LDAP directory user identity is missing or ambiguous",
-            Error::Canceled => "context canceled",
-            Error::DeadlineExceeded => "context deadline exceeded",
+            Error::Canceled => "canceled",
+            Error::DeadlineExceeded => "deadline exceeded",
             Error::Netconf(e) => return e.fmt(f),
         };
         f.write_str(text)

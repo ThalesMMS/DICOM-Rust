@@ -212,10 +212,10 @@ fn open_sources(
 }
 fn normalize_options(opts: Options) -> Result<NormalizedOptions, Error> {
     for (value, name) in [
-        (opts.max_index_entries, "MaxIndexEntries"),
-        (opts.max_envelope_width, "MaxEnvelopeWidth"),
-        (opts.max_groups, "MaxGroups"),
-        (opts.max_channels_per_group, "MaxChannelsPerGroup"),
+        (opts.max_index_entries, "max_index_entries"),
+        (opts.max_envelope_width, "max_envelope_width"),
+        (opts.max_groups, "max_groups"),
+        (opts.max_channels_per_group, "max_channels_per_group"),
     ] {
         if value < 0 {
             return Err(Error::other(format!(
@@ -243,7 +243,7 @@ fn assign_index_budgets(groups: &mut [Group], max_entries: i64) -> Result<(), Er
         let channels = group.info.channels.len() as i64;
         if channels > max_entries - minimum {
             return Err(Error::other(format!(
-                "waveform: MaxIndexEntries {max_entries} cannot retain one bucket for each channel across all groups"
+                "waveform: max_index_entries {max_entries} cannot retain one bucket for each channel across all groups"
             )));
         }
         minimum += channels;
@@ -366,7 +366,7 @@ fn parse_group(
                 .raw()
                 .ok_or_else(|| {
                     Error::other(
-                        "open Waveform Data source: Waveform Data is deferred; configure Options.SourceFactory",
+                        "open Waveform Data source: Waveform Data is deferred; configure the source_factory option",
                     )
                 })?
                 .to_vec(),
@@ -435,7 +435,9 @@ fn parse_group(
         }
     };
     let Some(expected) = multiply_size(&[sample_count, channel_count, decoder.width as i64]) else {
-        return Err(Error::other("Waveform Data size overflows int64"));
+        return Err(Error::other(
+            "Waveform Data size does not fit a 64-bit integer",
+        ));
     };
     if source_size < expected || source_size > expected + expected % 2 {
         return Err(Error::other(format!(
@@ -755,12 +757,12 @@ fn optional_float(obj: &Object, tag: Tag) -> f64 {
 }
 fn value_type_name(value: &Value) -> &'static str {
     match value {
-        Value::Nil => "<nil>",
-        Value::Raw(_) => "core.RawValue",
-        Value::Strings(_) => "core.StringValue",
-        Value::Sequence(_) => "core.SequenceValue",
-        Value::Fragments { .. } => "core.FragmentSequence",
-        Value::BulkData(_) => "core.BulkDataValue",
+        Value::Nil => "no value",
+        Value::Raw(_) => "raw bytes",
+        Value::Strings(_) => "text",
+        Value::Sequence(_) => "sequence",
+        Value::Fragments { .. } => "fragments",
+        Value::BulkData(_) => "bulk data",
     }
 }
 pub(crate) fn lookup_optional_float(obj: &Object, tag: Tag) -> Result<Option<f64>, Error> {

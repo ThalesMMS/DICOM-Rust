@@ -1,5 +1,5 @@
 use super::{IccError, MAX_PROFILE_BYTES, Profile, Transform, lossy_text};
-use crate::textfmt::decode_rune;
+use crate::textfmt::decode_char;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -152,7 +152,7 @@ impl TransformCache {
 }
 fn trim_space(mut s: &[u8]) -> &[u8] {
     loop {
-        let (r, n) = decode_rune(s);
+        let (r, n) = decode_char(s);
         match r {
             Some(c) if !s.is_empty() && c.is_whitespace() => s = &s[n..],
             _ => break,
@@ -164,7 +164,7 @@ fn trim_space(mut s: &[u8]) -> &[u8] {
         while start > lim && s[start] & 0xC0 == 0x80 {
             start -= 1;
         }
-        let (r, n) = decode_rune(&s[start..]);
+        let (r, n) = decode_char(&s[start..]);
         let (r, width) = if start + n != s.len() {
             (None, 1)
         } else {

@@ -12,7 +12,7 @@ impl Session {
     fn lock(&self) -> io::Result<MutexGuard<'_, rustls::Connection>> {
         self.conn
             .lock()
-            .map_err(|_| io::Error::other("tls: session lock poisoned"))
+            .map_err(|_| io::Error::other("TLS: session lock poisoned"))
     }
 }
 fn flush(conn: &mut rustls::Connection, mut sock: &TcpStream) -> io::Result<()> {

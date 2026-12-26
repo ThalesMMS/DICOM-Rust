@@ -152,8 +152,8 @@ pub fn mosaic_geometry_of(dataset: &Object, opts: MosaicOptions) -> Result<Mosai
     g.positions = vec![[0f64; 3]; images as usize];
     g.tile_order = vec![0; images as usize];
     for k in 0..images as usize {
-        for i in 0..3 {
-            g.positions[k][i] = origin[i] + k as f64 * g.slice_spacing * g.normal[i];
+        for (i, &coordinate) in origin.iter().enumerate() {
+            g.positions[k][i] = coordinate + k as f64 * g.slice_spacing * g.normal[i];
         }
         g.tile_order[k] = if g.inverted {
             images - 1 - k as i64

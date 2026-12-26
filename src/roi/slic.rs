@@ -217,8 +217,8 @@ pub fn slic(
         seed_step_voxels: step,
         ..SlicResult::default()
     };
-    for a in 0..3 {
-        result.seed_step_mm[a] = step[a] as f64 * g.spacing[a];
+    for (a, stride) in step.into_iter().enumerate() {
+        result.seed_step_mm[a] = stride as f64 * g.spacing[a];
     }
     let total = n as usize;
     let mut valid = vec![false; total];

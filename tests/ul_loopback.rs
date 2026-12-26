@@ -319,7 +319,7 @@ fn idle_timeout() {
     );
     assert_eq!(
         scp.to_string(),
-        "dicom ul: association timeout: context deadline exceeded"
+        "dicom ul: association timeout: deadline exceeded"
     );
     assert!(scp.is(ul::Kind::AssociationTimeout));
 }
@@ -344,7 +344,7 @@ fn release_timeout_aborts() {
     );
     assert_eq!(
         scu.0.to_string(),
-        "dicom ul: association timeout: context deadline exceeded"
+        "dicom ul: association timeout: deadline exceeded"
     );
     assert_eq!((scu.1.released, scu.1.aborted, scu.1.closed), (0, 1, 1));
     assert_eq!(

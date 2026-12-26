@@ -174,7 +174,7 @@ impl FreeFormDeformation<'_> {
                 return Err(ffd_limit());
             }
             let Some(c) = ctx else {
-                return Err(ffd("bounded FFD nil context"));
+                return Err(ffd("bounded FFD without a context"));
             };
             ctx_check(c)?;
         }
@@ -183,7 +183,7 @@ impl FreeFormDeformation<'_> {
             let l = &level.level;
             if l.shrink < 1 || l.smoothing_sigma_mm < 0.0 {
                 return Err(ffd(format!(
-                    "level {{Shrink:{} SmoothingSigmaMM:{} SamplingPercentage:{}}}: shrink must be at least 1 and σ not negative",
+                    "level {{shrink: {} smoothing_sigma_mm: {} sampling_percentage: {}}}: shrink must be at least 1 and σ not negative",
                     l.shrink,
                     float_v(l.smoothing_sigma_mm),
                     float_v(l.sampling_percentage)

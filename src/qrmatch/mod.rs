@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tables::MULTI_VALUED;
 pub use temporal::{TimezoneOffset, TimezoneOffsetError, parse_timezone_offset};
-use text::{all_values_empty, equal_fold, trim_text_value_bytes, value_rune_len};
+use text::{all_values_empty, equal_fold, trim_text_value_bytes, value_char_len};
 const QUERY_RETRIEVE_LEVEL: Tag = Tag::new(0x0008, 0x0052);
 const RETRIEVE_AE_TITLE: Tag = Tag::new(0x0008, 0x0054);
 const TIMEZONE_OFFSET_FROM_UTC: Tag = Tag::new(0x0008, 0x0201);
@@ -92,7 +92,7 @@ pub fn match_identifier(
     options: &Options,
 ) -> Result<MatchResult, Error> {
     let Some(query) = query else {
-        return Err(Error::InvalidQuery("nil query".to_string()));
+        return Err(Error::InvalidQuery("missing query".to_string()));
     };
     let Some(candidate) = candidate else {
         return Ok(MatchResult::default());
@@ -246,7 +246,7 @@ impl State<'_> {
     }
     fn check_values(&self, values: &[String]) -> Result<(), Error> {
         if values.len() > self.limits.max_values
-            || value_rune_len(values) > self.limits.max_value_bytes
+            || value_char_len(values) > self.limits.max_value_bytes
         {
             return Err(Error::ResourceLimit);
         }

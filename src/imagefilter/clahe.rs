@@ -39,7 +39,7 @@ impl CLAHEOptions {
         };
         if !(1..=16).contains(&bit_depth) {
             return Err(invalid(format!(
-                "BitDepth={} outside 1..16",
+                "bit_depth={} outside 1..16",
                 self.bit_depth
             )));
         }
@@ -62,7 +62,7 @@ impl CLAHEOptions {
             clip_limit = DEFAULT_CLAHE_CLIP_LIMIT;
         } else if clip_limit.is_nan() || clip_limit < 1.0 {
             return Err(invalid(format!(
-                "ClipLimit={} (want 0, >= 1 or +Inf)",
+                "clip_limit={} (want 0, >= 1 or +Inf)",
                 float_v(self.clip_limit)
             )));
         }
@@ -159,7 +159,7 @@ pub fn clahe_gray16(
     opts: &CLAHEOptions,
 ) -> Result<Gray16Image, FilterError> {
     let Some(img) = img else {
-        return Err(invalid("nil image"));
+        return Err(invalid("missing image"));
     };
     let (w, h) = (img.width, img.height);
     let mut values = vec![0u16; w * h];
@@ -190,11 +190,11 @@ pub fn clahe_gray(
     opts: &CLAHEOptions,
 ) -> Result<GrayImage, FilterError> {
     let Some(img) = img else {
-        return Err(invalid("nil image"));
+        return Err(invalid("missing image"));
     };
     if opts.bit_depth != 0 && opts.bit_depth != 8 {
         return Err(invalid(format!(
-            "BitDepth={} for an 8-bit image",
+            "bit_depth={} for an 8-bit image",
             opts.bit_depth
         )));
     }

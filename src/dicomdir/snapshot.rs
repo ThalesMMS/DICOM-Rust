@@ -72,8 +72,6 @@ pub(crate) struct DirectorySnapshot {
     pub descriptor: FileId,
     pub descriptor_character_set: String,
     pub key_bytes: i64,
-    #[allow(dead_code)]
-    pub legacy: bool,
 }
 fn capture_directory_record_keys(
     src: &Object,
@@ -162,7 +160,6 @@ pub(crate) fn read_directory_snapshot(
         id,
         descriptor: FileId::default(),
         descriptor_character_set: String::new(),
-        legacy,
     };
     if dataset.has(TAG_FILE_SET_DESCRIPTOR_FILE_ID) {
         let Some(ids) = strings_with_vr(&dataset, TAG_FILE_SET_DESCRIPTOR_FILE_ID, Vr::CS) else {

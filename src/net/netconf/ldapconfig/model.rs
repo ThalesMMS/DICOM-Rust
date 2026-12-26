@@ -129,7 +129,7 @@ fn key(v: &[u8]) -> Result<String, Error> {
     dn_key(v).map_err(|_| Error::Invalid)
 }
 fn lossy(v: &[u8]) -> String {
-    crate::textfmt::runes(v).into_iter().collect()
+    crate::textfmt::decode_chars(v).into_iter().collect()
 }
 pub(crate) fn map_device(
     ctx: &Ctx,

@@ -245,7 +245,7 @@ impl Write for BoundedAvcWriter<'_> {
                 let n = n.min(p.len());
                 self.remaining -= n as i64;
                 if n != p.len() {
-                    self.err = Some(Error::other("short write"));
+                    self.err = Some(Error::other("incomplete write"));
                     return Err(self.failed());
                 }
                 Ok(n)

@@ -24,10 +24,10 @@ pub struct Equipment {
 }
 pub fn default_equipment() -> Equipment {
     Equipment {
-        manufacturer: "dcm-rust".into(),
-        model_name: "dcm-rust".into(),
-        device_serial_number: "dcm-rust".into(),
-        software_versions: "dcm-rust".into(),
+        manufacturer: "dicom-rust".into(),
+        model_name: "dicom-rust".into(),
+        device_serial_number: "dicom-rust".into(),
+        software_versions: "dicom-rust".into(),
     }
 }
 #[derive(Clone, Debug, Default)]

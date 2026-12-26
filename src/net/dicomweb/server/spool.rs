@@ -319,7 +319,7 @@ pub(crate) fn copy_bounded(
                 Ok(written) => {
                     total += written as i64;
                     if written != n {
-                        return (total, Err(ServerError::Other("short write".into())));
+                        return (total, Err(ServerError::Other("incomplete write".into())));
                     }
                 }
                 Err(e) => return (total, Err(e)),

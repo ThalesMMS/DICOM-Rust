@@ -5,17 +5,17 @@ pub enum TileFormat {
     Gray,
     Gray16,
     Rgba,
-    Nrgba,
+    StraightRgba,
     Rgba64,
-    Nrgba64,
+    StraightRgba64,
 }
 impl TileFormat {
     pub fn bytes_per_pixel(self) -> usize {
         match self {
             TileFormat::Gray => 1,
             TileFormat::Gray16 => 2,
-            TileFormat::Rgba | TileFormat::Nrgba => 4,
-            TileFormat::Rgba64 | TileFormat::Nrgba64 => 8,
+            TileFormat::Rgba | TileFormat::StraightRgba => 4,
+            TileFormat::Rgba64 | TileFormat::StraightRgba64 => 8,
         }
     }
     pub fn name(self) -> &'static str {
@@ -23,9 +23,9 @@ impl TileFormat {
             TileFormat::Gray => "Gray",
             TileFormat::Gray16 => "Gray16",
             TileFormat::Rgba => "RGBA",
-            TileFormat::Nrgba => "NRGBA",
+            TileFormat::StraightRgba => "straight RGBA",
             TileFormat::Rgba64 => "RGBA64",
-            TileFormat::Nrgba64 => "NRGBA64",
+            TileFormat::StraightRgba64 => "straight RGBA64",
         }
     }
 }
@@ -76,24 +76,24 @@ impl TileImage {
                 [y, y, y, 0xffff]
             }
             TileFormat::Rgba => std::array::from_fn(|c| u32::from(p[c]) * 0x101),
-            TileFormat::Nrgba => {
+            TileFormat::StraightRgba => {
                 let a = u32::from(p[3]);
                 let ch = |v: u8| u32::from(v) * 0x101 * a / 0xff;
                 [ch(p[0]), ch(p[1]), ch(p[2]), a * 0x101]
             }
             TileFormat::Rgba64 => std::array::from_fn(|c| be16(&p[2 * c..])),
-            TileFormat::Nrgba64 => {
+            TileFormat::StraightRgba64 => {
                 let a = be16(&p[6..]);
                 let ch = |c: usize| be16(&p[2 * c..]) * a / 0xffff;
                 [ch(0), ch(1), ch(2), a]
             }
         }
     }
-    pub(crate) fn to_nrgba(&self) -> TileImage {
-        if self.format == TileFormat::Nrgba {
+    pub(crate) fn to_straight_rgba(&self) -> TileImage {
+        if self.format == TileFormat::StraightRgba {
             return self.clone();
         }
-        let mut out = TileImage::new(TileFormat::Nrgba, self.width, self.height);
+        let mut out = TileImage::new(TileFormat::StraightRgba, self.width, self.height);
         for i in 0..self.width * self.height {
             let [r, g, b, a] = self.rgba64_at(i);
             let px = match a {

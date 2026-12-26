@@ -39,12 +39,10 @@ pub struct LocalTileSource {
 impl TileSource for LocalTileSource {
     fn fetch_tile(&self, tile: &Tile) -> Result<Option<TileImage>, Error> {
         let Some(open) = &self.open else {
-            return Err(Error::other(
-                "dicom/microscopy: local tile source has no opener",
-            ));
+            return Err(Error::other("microscopy: local tile source has no opener"));
         };
         let Some(file) = open(&tile.source)? else {
-            return Err(Error::other("dicom/microscopy: opener returned no dataset"));
+            return Err(Error::other("microscopy: opener returned no dataset"));
         };
         frame_from_file(&file, tile.frame_number).map(Some)
     }
@@ -54,7 +52,7 @@ fn pixel_error(err: impl std::fmt::Display) -> Error {
 }
 fn out_of_range(frame: i64, count: impl std::fmt::Display) -> Error {
     Error::other(format!(
-        "dicom/microscopy: frame {frame} out of range [1,{count}]"
+        "microscopy: frame {frame} out of range [1,{count}]"
     ))
 }
 fn native_image(
@@ -74,9 +72,7 @@ fn native_image(
 }
 pub(crate) fn frame_from_file(file: &File, frame_number: i64) -> Result<TileImage, Error> {
     if frame_number <= 0 {
-        return Err(Error::other(
-            "dicom/microscopy: frame numbers are one-based",
-        ));
+        return Err(Error::other("microscopy: frame numbers are one-based"));
     }
     let ds = &file.dataset;
     let metadata = pixeldata::extract_metadata(ds).map_err(pixel_error)?;
@@ -113,7 +109,7 @@ pub(crate) fn frame_from_file(file: &File, frame_number: i64) -> Result<TileImag
             Kind::Other,
             Some(Cause::UnsupportedFragmentLayout),
             format!(
-                "dicom/microscopy: compressed frame layout is not independently addressable: {} fragments for {} frames",
+                "microscopy: compressed frame layout is not independently addressable: {} fragments for {} frames",
                 fragments.len(),
                 metadata.number_of_frames
             ),
@@ -136,7 +132,7 @@ fn deferred_native_frame(
     let frame_bytes = pixeldata::frame_size(&metadata);
     if frame_bytes <= 0 {
         return Err(Error::other(format!(
-            "dicom/microscopy: invalid native frame size {frame_bytes}"
+            "microscopy: invalid native frame size {frame_bytes}"
         )));
     }
     let tag = derivedio::TAG_PIXEL_DATA;
@@ -161,7 +157,7 @@ fn deferred_native_frame(
     }
     if copied != frame_bytes {
         return Err(Error::other(format!(
-            "dicom/microscopy: copied {copied} of {frame_bytes} native frame bytes"
+            "microscopy: copied {copied} of {frame_bytes} native frame bytes"
         )));
     }
     native_image(frame_number - 1, data, metadata, big_endian)
@@ -183,12 +179,12 @@ impl<C: DicomwebFrameClient> TileSource for DicomwebTileSource<C> {
     fn fetch_tile(&self, tile: &Tile) -> Result<Option<TileImage>, Error> {
         let Some(client) = &self.client else {
             return Err(Error::other(
-                "dicom/microscopy: DICOMweb tile source has no client",
+                "microscopy: DICOMweb tile source has no client",
             ));
         };
         let Some(metadata) = self.metadata.get(&tile.source.sop_instance_uid) else {
             return Err(Error::other(format!(
-                "dicom/microscopy: no pixel metadata for instance {}",
+                "microscopy: no pixel metadata for instance {}",
                 tile.source.sop_instance_uid
             )));
         };
@@ -200,7 +196,7 @@ impl<C: DicomwebFrameClient> TileSource for DicomwebTileSource<C> {
         let parts = client.retrieve_frames(&instance, &[tile.frame_number], &self.options)?;
         if parts.len() != 1 || parts[0].frame_number != tile.frame_number {
             return Err(Error::other(format!(
-                "dicom/microscopy: WADO-RS returned no matching frame {}",
+                "microscopy: WADO-RS returned no matching frame {}",
                 tile.frame_number
             )));
         }
@@ -238,7 +234,7 @@ fn decode_encapsulated_frame(
     let decoded = pixeldata::decode_frames(syntax_uid, &pixels, &template).map_err(pixel_error)?;
     if decoded.data.len() != 1 {
         return Err(Error::other(format!(
-            "dicom/microscopy: codec returned {} frames for one tile",
+            "microscopy: codec returned {} frames for one tile",
             decoded.data.len()
         )));
     }

@@ -10,6 +10,50 @@ Each release ends with a "Release gates" note: the result of the
 hour-per-target fuzz run, the public API diff against the previous version
 and the minimum supported Rust version.
 
+## [0.5.0] - 2026-12-26
+
+### Breaking
+
+- Use `nrrd::segments` and `LabelmapSegment`, `ReadAtSource` and
+  `read_at_source`, `StraightRgba` image and raster types, `ClinicalVrPreset`
+  and `rtplan::OptionalFloats`. The display option `legacy` is now `lenient`.
+- Update struct literals for DICOMweb API keys, TLS certificate pins and
+  client resolvers, plaque edge thresholds and JPEG reduced precision.
+  Remove header sizes from frame, view and volume descriptors and
+  `legacy` from `MeasurementReport`.
+- Update matches on missing data, DIMSE instance store errors and image
+  variants. `CaptureKind::Other` also has a new discriminant.
+- `HttpsIdentity`, `GetOptions`, OIDC `HttpClient` and XDS-I `HttpOptions`
+  no longer implement `UnwindSafe` or `RefUnwindSafe`.
+- Removed JPEG 2000 `Quality`, NIfTI and RT Plan dump helpers, VPS
+  `read_with_options`, legacy GSPS table helpers, `adjust_vr_window`
+  and several ROI geometry helpers.
+
+### Added
+
+- DICOMweb request attempt reporting, API keys and TLS client certificate
+  selection. Association servers can limit the wait for the first byte.
+- SEG decoding progress, volume label styles and surfaces, and plaque
+  stenosis measurements between selected positions.
+
+### Fixed
+
+- Detect missing UIDs, overlapping pages and excessive QIDO-RS results.
+- Require `serde_json` 1.0.157 or later for tests.
+
+### Changed output
+
+- JPEG decoding now defaults to `MarkerOrPhotometric`. For three-component
+  images without colour markers, select `Guess` for the previous behaviour.
+- Updated the in-plane 5×5 smoothing kernel, volume lighting and CT presets.
+  NIfTI sidecars now use `dicom-rust.nifti.sidecar/v1`.
+
+### Release gates
+
+- Rust 1.88. The public API snapshot reflects the breaking changes above.
+- The hour-long run for each fuzz target and native Linux and Windows test
+  runs are pending.
+
 ## [0.4.0] - 2026-12-20
 
 ### Breaking

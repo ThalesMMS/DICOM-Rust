@@ -303,7 +303,7 @@ fn shape_profile_options(p: &ShapeDetectionParams) -> Result<(), Error> {
     if p.evolution == ShapeEvolutionProfile::INTERFACE_LOCAL
         && p.input != ShapeDetectionInput::EDGE_POTENTIAL_IMAGE
     {
-        return Err(invalid("InterfaceLocal requires supplied edge potential"));
+        return Err(invalid("interface_local requires supplied edge potential"));
     }
     Ok(())
 }
@@ -603,7 +603,7 @@ fn new_edge_level_set_grid<'a>(
         if interface_local {
             if size[0] < 3 || size[1] < 3 || size[2] != 1 && size[2] < 3 {
                 return Err(invalid(
-                    "InterfaceLocal requires at least 3 samples on active axes",
+                    "interface_local requires at least 3 samples on active axes",
                 ));
             }
             bytes += n * 32 + workers * 128;

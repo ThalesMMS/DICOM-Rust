@@ -26,7 +26,7 @@ pub use geometry::GantryArc;
 pub use records::*;
 pub use records_write::write_treatment_record;
 use reflect::Node;
-pub use reflect::{Bytes, NilFloats, Reflect};
+pub use reflect::{Bytes, OptionalFloats, Reflect};
 pub use rtimage::{Image, ImageExposure, read_image, read_image_dataset, write_image};
 use std::fmt;
 pub use summary::{
@@ -66,12 +66,12 @@ pub enum ErrorKind {
 impl ErrorKind {
     pub fn text(self) -> &'static str {
         match self {
-            ErrorKind::UnsupportedSopClass => "dicom/rtplan: unsupported SOP class",
-            ErrorKind::InvalidObject => "dicom/rtplan: invalid object",
-            ErrorKind::ResourceLimit => "dicom/rtplan: resource limit exceeded",
-            ErrorKind::Unmaterialized => "dicom/rtplan: metadata must be materialized",
-            ErrorKind::UnsupportedFeature => "dicom/rtplan: unsupported feature",
-            ErrorKind::NoAperture => "dicom/rtplan: no MLC aperture",
+            ErrorKind::UnsupportedSopClass => "rtplan: unsupported SOP class",
+            ErrorKind::InvalidObject => "rtplan: invalid object",
+            ErrorKind::ResourceLimit => "rtplan: resource limit exceeded",
+            ErrorKind::Unmaterialized => "rtplan: metadata must be materialized",
+            ErrorKind::UnsupportedFeature => "rtplan: unsupported feature",
+            ErrorKind::NoAperture => "rtplan: no MLC aperture",
         }
     }
 }
@@ -128,15 +128,15 @@ pub(crate) fn one_of(value: &str, candidates: &[&str]) -> bool {
     candidates.contains(&value)
 }
 macro_rules! model {
-    ($(#[$m:meta])* $name:ident $go:literal { $($(#[$fm:meta])* $field:ident : $ty:ty = $gname:literal),* $(,)? }) => {
+    ($(#[$m:meta])* $name:ident $label:literal { $($(#[$fm:meta])* $field:ident : $ty:ty = $field_name:literal),* $(,)? }) => {
         $(#[$m])*
         #[derive(Clone, Debug, Default, PartialEq)]
         pub struct $name { $($(#[$fm])* pub $field: $ty),* }
         impl $crate::rtplan::reflect::Reflect for $name {
             fn node(&self) -> $crate::rtplan::reflect::Node<'_> {
-                $crate::rtplan::reflect::Node::Struct($go, vec![$(($gname, &self.$field as &dyn $crate::rtplan::reflect::Reflect)),*])
+                $crate::rtplan::reflect::Node::Struct($label, vec![$(($field_name, &self.$field as &dyn $crate::rtplan::reflect::Reflect)),*])
             }
-            fn type_name() -> &'static str { $go }
+            fn type_name() -> &'static str { $label }
         }
     };
 }
@@ -349,7 +349,7 @@ model! {
         typ: String = "Type",
         source_distance: Option<f64> = "SourceDistance",
         pairs: i64 = "Pairs",
-        leaf_boundaries: NilFloats = "LeafBoundaries",
+        leaf_boundaries: OptionalFloats = "LeafBoundaries",
     }
 }
 impl BeamLimitingDevice {

@@ -25,10 +25,10 @@ fn too_large() -> Error {
     Error::sentinel(Kind::TooLarge)
 }
 fn trim_unicode_space(b: &[u8]) -> &[u8] {
-    use crate::textfmt::decode_rune;
+    use crate::textfmt::decode_char;
     let mut start = 0;
     while start < b.len() {
-        match decode_rune(&b[start..]) {
+        match decode_char(&b[start..]) {
             (Some(c), n) if c.is_whitespace() => start += n,
             _ => break,
         }
@@ -37,7 +37,7 @@ fn trim_unicode_space(b: &[u8]) -> &[u8] {
     'outer: while end > start {
         for k in (end.saturating_sub(4).max(start)..end).rev() {
             if b[k] & 0xC0 != 0x80 {
-                if let (Some(c), n) = decode_rune(&b[k..end])
+                if let (Some(c), n) = decode_char(&b[k..end])
                     && k + n == end
                     && c.is_whitespace()
                 {
@@ -156,16 +156,16 @@ pub fn inspect_payload(mime_type: &str, data: &[u8], limits: PayloadLimits) -> R
 pub(super) fn xml_decoder(data: &[u8]) -> crate::dicomxml::xmlwire::Decoder {
     crate::dicomxml::xmlwire::Decoder::new(data.to_vec(), None, no_charset_reader)
 }
-const NIL_READER: &str = "\u{0}nil CharsetReader";
+const NO_READER: &str = "\u{0}not supported";
 fn no_charset_reader(_: &str, _: &[u8]) -> std::result::Result<Vec<u8>, String> {
-    Err(NIL_READER.to_string())
+    Err(NO_READER.to_string())
 }
 pub(super) fn xml_error_text(err: &crate::dicomxml::xmlwire::XmlError) -> String {
     let text = err.to_string();
-    if let Some(rest) = text.strip_prefix("xml: opening charset ")
-        && let Some(quoted) = rest.strip_suffix(&format!(": {NIL_READER}"))
+    if let Some(rest) = text.strip_prefix("XML encoding ")
+        && let Some(quoted) = rest.strip_suffix(&format!(": {NO_READER}"))
     {
-        return format!("xml: encoding {quoted} declared but no charset reader is set");
+        return format!("XML encoding {quoted} is not supported");
     }
     text
 }

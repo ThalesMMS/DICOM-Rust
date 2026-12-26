@@ -32,7 +32,7 @@ const TAG_IMAGER_PIXEL_SPACING: Tag = Tag::new(0x0018, 0x1164);
 const TAG_PIXEL_ASPECT_RATIO: Tag = Tag::new(0x0028, 0x0034);
 pub fn from_image(image: Option<&Object>, opts: &FromImageOptions) -> Result<State, Error> {
     let Some(image) = image else {
-        return Err(invalid("image is nil"));
+        return Err(invalid("image is missing"));
     };
     let reference = ReferencedImage {
         series_instance_uid: dio::clean_uid(image, dio::TAG_SERIES_INSTANCE_UID),
@@ -113,7 +113,7 @@ pub fn from_image(image: Option<&Object>, opts: &FromImageOptions) -> Result<Sta
     }
     if !opts.ignore_shutter {
         state.shutter = shutter_from_object(image)
-            .map_err(|e| Error::other(format!("dicom/gsps: image shutter: {e}")))?;
+            .map_err(|e| Error::other(format!("gsps: image shutter: {e}")))?;
     }
     if !opts.ignore_overlays {
         let (overlays, _) = overlays_from_object(image);
@@ -182,7 +182,7 @@ fn image_voi(image: &Object, selection: VoiSelection) -> Result<Option<SoftcopyV
     if let Some(err) = err
         && transforms.is_empty()
     {
-        return Err(Error::other(format!("dicom/gsps: image VOI: {err}")));
+        return Err(Error::other(format!("gsps: image VOI: {err}")));
     }
     let mut window: Option<&VoiLut> = None;
     let mut lut: Option<&VoiLut> = None;

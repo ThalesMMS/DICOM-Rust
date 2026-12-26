@@ -235,14 +235,14 @@ impl CprPath {
         let per_span_min = CPR_TABLE_MIN_PER_SPAN.min(per_span_max);
         let mut counts = vec![0i64; self.spans.len()];
         let mut total = 1usize;
-        for i in 0..self.spans.len() {
+        for (i, count) in counts.iter_mut().enumerate() {
             let chord = self.points[i + 1].sub(self.points[i]).length();
             let mut steps = per_span_max;
             let want = (chord / CPR_TABLE_STEP_MM).ceil();
             if want < per_span_max as f64 {
                 steps = per_span_min.max(fmath::f64_to_i64(want));
             }
-            counts[i] = steps;
+            *count = steps;
             total += steps as usize;
         }
         let mut frames: Vec<CprFrame> = Vec::with_capacity(total);

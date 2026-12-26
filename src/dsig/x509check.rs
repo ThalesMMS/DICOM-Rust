@@ -206,26 +206,26 @@ fn valid_string(tag: u8, value: &[u8]) -> bool {
 fn name(raw: &[u8]) -> Check {
     let mut raw = S(raw);
     let Some(body) = raw.read(SEQUENCE) else {
-        return Err("x509: invalid RDNSequence");
+        return Err("certificate: invalid RDNSequence");
     };
     let mut rdns = S(body);
     while !rdns.empty() {
         let Some(set) = rdns.read(SET) else {
-            return Err("x509: invalid RDNSequence");
+            return Err("certificate: invalid RDNSequence");
         };
         let mut set = S(set);
         while !set.empty() {
             let Some(atav) = set.read(SEQUENCE) else {
-                return Err("x509: invalid RDNSequence: invalid attribute");
+                return Err("certificate: invalid RDNSequence: invalid attribute");
             };
             let mut atav = S(atav);
             atav.oid()
-                .ok_or("x509: invalid RDNSequence: invalid attribute type")?;
+                .ok_or("certificate: invalid RDNSequence: invalid attribute type")?;
             let (tag, value, _) = atav
                 .any()
-                .ok_or("x509: invalid RDNSequence: invalid attribute value")?;
+                .ok_or("certificate: invalid RDNSequence: invalid attribute value")?;
             if !valid_string(tag, value) {
-                return Err("x509: invalid RDNSequence: invalid attribute value");
+                return Err("certificate: invalid RDNSequence: invalid attribute value");
             }
         }
     }
@@ -233,11 +233,11 @@ fn name(raw: &[u8]) -> Check {
 }
 fn algorithm(der: &[u8]) -> Check<(&[u8], &[u8])> {
     let mut der = S(der);
-    let oid = der.oid().ok_or("x509: malformed OID")?;
+    let oid = der.oid().ok_or("certificate: malformed OID")?;
     if der.empty() {
         return Ok((oid, &[]));
     }
-    let (_, _, params) = der.any().ok_or("x509: malformed parameters")?;
+    let (_, _, params) = der.any().ok_or("certificate: malformed parameters")?;
     Ok((oid, params))
 }
 fn days_in(month: u32, year: i64) -> u32 {
@@ -369,20 +369,20 @@ fn valid_generalized_time(t: &[u8]) -> bool {
 }
 fn time<'a>(der: &mut S<'a>) -> Check<(u8, &'a [u8])> {
     if der.peek(UTC_TIME) {
-        let t = der.read(UTC_TIME).ok_or("x509: malformed UTCTime")?;
+        let t = der.read(UTC_TIME).ok_or("certificate: malformed UTCTime")?;
         return valid_utc_time(t)
             .then_some((UTC_TIME, t))
-            .ok_or("x509: malformed UTCTime");
+            .ok_or("certificate: malformed UTCTime");
     }
     if der.peek(GENERALIZED_TIME) {
         let t = der
             .read(GENERALIZED_TIME)
-            .ok_or("x509: malformed GeneralizedTime")?;
+            .ok_or("certificate: malformed GeneralizedTime")?;
         return valid_generalized_time(t)
             .then_some((GENERALIZED_TIME, t))
-            .ok_or("x509: malformed GeneralizedTime");
+            .ok_or("certificate: malformed GeneralizedTime");
     }
-    Err("x509: unsupported time format")
+    Err("certificate: unsupported time format")
 }
 fn positive(neg: bool, body: &[u8]) -> bool {
     !neg && body.iter().any(|&b| b != 0)
@@ -391,32 +391,36 @@ fn public_key(oid: &[u8], params: &[u8], data: &[u8]) -> Check {
     match oid {
         OID_RSA => {
             if params != [0x05, 0x00] {
-                return Err("x509: RSA key missing NULL parameters");
+                return Err("certificate: RSA key missing NULL parameters");
             }
             let mut der = S(data);
-            let body = der.read(SEQUENCE).ok_or("x509: invalid RSA public key")?;
+            let body = der
+                .read(SEQUENCE)
+                .ok_or("certificate: invalid RSA public key")?;
             let mut der = S(body);
-            let (n_neg, n) = der.big_integer().ok_or("x509: invalid RSA modulus")?;
+            let (n_neg, n) = der
+                .big_integer()
+                .ok_or("certificate: invalid RSA modulus")?;
             let e = der
                 .int64(INTEGER)
-                .ok_or("x509: invalid RSA public exponent")?;
+                .ok_or("certificate: invalid RSA public exponent")?;
             if !positive(n_neg, n) {
-                return Err("x509: RSA modulus is not a positive number");
+                return Err("certificate: RSA modulus is not a positive number");
             }
             if e <= 0 {
-                return Err("x509: RSA public exponent is not a positive number");
+                return Err("certificate: RSA public exponent is not a positive number");
             }
             Ok(())
         }
         OID_EC => {
             let mut p = S(params);
-            let named = p.oid().ok_or("x509: invalid ECDSA parameters")?;
+            let named = p.oid().ok_or("certificate: invalid ECDSA parameters")?;
             let curve = match named {
                 OID_P224 => Curve::P224,
                 OID_P256 => Curve::P256,
                 OID_P384 => Curve::P384,
                 OID_P521 => Curve::P521,
-                _ => return Err("x509: unsupported elliptic curve"),
+                _ => return Err("certificate: unsupported elliptic curve"),
             };
             let size = curve.byte_len();
             match data.split_first() {
@@ -433,17 +437,19 @@ fn public_key(oid: &[u8], params: &[u8], data: &[u8]) -> Check {
         }
         OID_ED25519 => {
             if !params.is_empty() {
-                return Err("x509: Ed25519 key encoded with illegal parameters");
+                return Err("certificate: Ed25519 key encoded with illegal parameters");
             }
             (data.len() == 32)
                 .then_some(())
-                .ok_or("x509: wrong Ed25519 public key size")
+                .ok_or("certificate: wrong Ed25519 public key size")
         }
         OID_DSA => {
             let mut der = S(data);
-            let (y_neg, y) = der.big_integer().ok_or("x509: invalid DSA public key")?;
+            let (y_neg, y) = der
+                .big_integer()
+                .ok_or("certificate: invalid DSA public key")?;
             let mut p = S(params);
-            let bad = "x509: invalid DSA parameters";
+            let bad = "certificate: invalid DSA parameters";
             let body = p.read(SEQUENCE).ok_or(bad)?;
             let mut p = S(body);
             let pp = p.big_integer().ok_or(bad)?;
@@ -454,7 +460,7 @@ fn public_key(oid: &[u8], params: &[u8], data: &[u8]) -> Check {
                 || !positive(q.0, q.1)
                 || !positive(g.0, g.1)
             {
-                return Err("x509: zero or negative DSA parameter");
+                return Err("certificate: DSA parameter not above zero");
             }
             Ok(())
         }
@@ -574,7 +580,7 @@ fn rfc2821_mailbox(input: &[u8]) -> bool {
     reverse_labels_valid(&input[i + 1..])
 }
 fn name_constraints(value: &[u8]) -> Check {
-    let invalid = "x509: invalid NameConstraints extension";
+    let invalid = "certificate: invalid NameConstraints extension";
     let mut outer = S(value);
     let top = outer.read(SEQUENCE).ok_or(invalid)?;
     if !outer.empty() {
@@ -589,7 +595,7 @@ fn name_constraints(value: &[u8]) -> Check {
     if permitted.is_none() && excluded.is_none()
         || permitted.unwrap_or_default().is_empty() && excluded.unwrap_or_default().is_empty()
     {
-        return Err("x509: empty name constraints extension");
+        return Err("certificate: empty name constraints extension");
     }
     for subtrees in [permitted, excluded].into_iter().flatten() {
         let mut subtrees = S(subtrees);
@@ -599,23 +605,23 @@ fn name_constraints(value: &[u8]) -> Check {
             match tag {
                 0x82 => {
                     if !is_ia5(value) {
-                        return Err("x509: invalid constraint value");
+                        return Err("certificate: invalid constraint value");
                     }
                     if !domain_name_valid(value, true) {
-                        return Err("x509: failed to parse dnsName constraint");
+                        return Err("certificate: unreadable dnsName constraint");
                     }
                 }
                 0x87 => {
                     let mask = match value.len() {
                         8 => &value[4..],
                         32 => &value[16..],
-                        _ => return Err("x509: IP constraint contained value of length"),
+                        _ => return Err("certificate: IP constraint of a wrong length"),
                     };
                     let mut seen_zero = false;
                     for &b in mask {
                         if seen_zero {
                             if b != 0 {
-                                return Err("x509: IP constraint contained invalid mask");
+                                return Err("certificate: IP constraint contained invalid mask");
                             }
                             continue;
                         }
@@ -624,13 +630,13 @@ fn name_constraints(value: &[u8]) -> Check {
                                 seen_zero = true
                             }
                             0xFF => {}
-                            _ => return Err("x509: IP constraint contained invalid mask"),
+                            _ => return Err("certificate: IP constraint contained invalid mask"),
                         }
                     }
                 }
                 0x81 => {
                     if !is_ia5(value) {
-                        return Err("x509: invalid constraint value");
+                        return Err("certificate: invalid constraint value");
                     }
                     let ok = if value.contains(&b'@') {
                         rfc2821_mailbox(value)
@@ -638,19 +644,19 @@ fn name_constraints(value: &[u8]) -> Check {
                         domain_name_valid(value, true)
                     };
                     if !ok {
-                        return Err("x509: failed to parse rfc822Name constraint");
+                        return Err("certificate: unreadable rfc822Name constraint");
                     }
                 }
                 0x86 => {
                     if !is_ia5(value) {
-                        return Err("x509: invalid constraint value");
+                        return Err("certificate: invalid constraint value");
                     }
                     let text = std::str::from_utf8(value).unwrap_or_default();
                     if text.parse::<std::net::IpAddr>().is_ok() {
-                        return Err("x509: failed to parse URI constraint: cannot be IP address");
+                        return Err("certificate: unreadable URI constraint: cannot be IP address");
                     }
                     if !domain_name_valid(value, true) {
-                        return Err("x509: failed to parse URI constraint");
+                        return Err("certificate: unreadable URI constraint");
                     }
                 }
                 _ => {}
@@ -663,28 +669,32 @@ fn subject_alt_names(value: &[u8]) -> Check {
     let mut der = S(value);
     let body = der
         .read(SEQUENCE)
-        .ok_or("x509: invalid subject alternative names")?;
+        .ok_or("certificate: invalid subject alternative names")?;
     let mut names = S(body);
     while !names.empty() {
         let (tag, data, _) = names
             .any()
-            .ok_or("x509: invalid subject alternative name")?;
+            .ok_or("certificate: invalid subject alternative name")?;
         match tag ^ 0x80 {
-            1 if !is_ia5(data) => return Err("x509: SAN rfc822Name is malformed"),
-            2 if !is_ia5(data) => return Err("x509: SAN dNSName is malformed"),
+            1 if !is_ia5(data) => {
+                return Err("certificate: alternative name rfc822Name is malformed");
+            }
+            2 if !is_ia5(data) => return Err("certificate: alternative name dNSName is malformed"),
             6 => {
                 if !is_ia5(data) {
-                    return Err("x509: SAN uniformResourceIdentifier is malformed");
+                    return Err(
+                        "certificate: alternative name uniformResourceIdentifier is malformed",
+                    );
                 }
                 let text = std::str::from_utf8(data).unwrap_or_default();
                 let uri = crate::net::dicomweb::urlrules::parse(text)
-                    .map_err(|_| "x509: cannot parse URI")?;
+                    .map_err(|_| "certificate: cannot parse URI")?;
                 if !uri.host.is_empty() && !domain_name_valid(uri.host.as_bytes(), false) {
-                    return Err("x509: cannot parse URI: invalid domain");
+                    return Err("certificate: cannot parse URI: invalid domain");
                 }
             }
             7 if data.len() != 4 && data.len() != 16 => {
-                return Err("x509: cannot parse IP address");
+                return Err("certificate: cannot parse IP address");
             }
             _ => {}
         }
@@ -696,10 +706,10 @@ fn process_extension(id: &[u8], critical: bool, value: &[u8]) -> Check {
         let mut val = S(value);
         match id[2] {
             15 => {
-                val.bit_string().ok_or("x509: invalid key usage")?;
+                val.bit_string().ok_or("certificate: invalid key usage")?;
             }
             19 => {
-                let bad = "x509: invalid basic constraints";
+                let bad = "certificate: invalid basic constraints";
                 let mut der = S(val.read(SEQUENCE).ok_or(bad)?);
                 if der.peek(BOOLEAN) {
                     der.boolean().ok_or(bad)?;
@@ -716,8 +726,8 @@ fn process_extension(id: &[u8], critical: bool, value: &[u8]) -> Check {
             31 => {
                 let mut points = S(val
                     .read(SEQUENCE)
-                    .ok_or("x509: invalid CRL distribution points")?);
-                let bad = "x509: invalid CRL distribution point";
+                    .ok_or("certificate: invalid CRL distribution points")?);
+                let bad = "certificate: invalid CRL distribution point";
                 while !points.empty() {
                     let mut dp = S(points.read(SEQUENCE).ok_or(bad)?);
                     let Some(name) = dp.optional(0xA0).ok_or(bad)? else {
@@ -735,16 +745,18 @@ fn process_extension(id: &[u8], critical: bool, value: &[u8]) -> Check {
             }
             35 => {
                 if critical {
-                    return Err("x509: authority key identifier incorrectly marked critical");
+                    return Err(
+                        "certificate: authority key identifier incorrectly marked critical",
+                    );
                 }
-                let bad = "x509: invalid authority key identifier";
+                let bad = "certificate: invalid authority key identifier";
                 let mut akid = S(val.read(SEQUENCE).ok_or(bad)?);
                 if akid.peek(0x80) {
                     akid.read(0x80).ok_or(bad)?;
                 }
             }
             36 => {
-                let bad = "x509: invalid policy constraints extension";
+                let bad = "certificate: invalid policy constraints extension";
                 let mut pc = S(val.read(SEQUENCE).ok_or(bad)?);
                 for tag in [0x80, 0x81] {
                     if pc.peek(tag) {
@@ -753,7 +765,7 @@ fn process_extension(id: &[u8], critical: bool, value: &[u8]) -> Check {
                 }
             }
             37 => {
-                let bad = "x509: invalid extended key usages";
+                let bad = "certificate: invalid extended key usages";
                 let mut usages = S(val.read(SEQUENCE).ok_or(bad)?);
                 while !usages.empty() {
                     usages.oid().ok_or(bad)?;
@@ -761,13 +773,13 @@ fn process_extension(id: &[u8], critical: bool, value: &[u8]) -> Check {
             }
             14 => {
                 if critical {
-                    return Err("x509: subject key identifier incorrectly marked critical");
+                    return Err("certificate: subject key identifier incorrectly marked critical");
                 }
                 val.read(OCTET_STRING)
-                    .ok_or("x509: invalid subject key identifier")?;
+                    .ok_or("certificate: invalid subject key identifier")?;
             }
             32 => {
-                let bad = "x509: invalid certificate policies";
+                let bad = "certificate: invalid certificate policies";
                 let mut policies = S(val.read(SEQUENCE).ok_or(bad)?);
                 let mut seen: Vec<&[u8]> = Vec::new();
                 while !policies.empty() {
@@ -783,7 +795,7 @@ fn process_extension(id: &[u8], critical: bool, value: &[u8]) -> Check {
                 }
             }
             33 => {
-                let bad = "x509: invalid policy mappings extension";
+                let bad = "certificate: invalid policy mappings extension";
                 let mut maps = S(val.read(SEQUENCE).ok_or(bad)?);
                 while !maps.empty() {
                     let mut s = S(maps.read(SEQUENCE).ok_or(bad)?);
@@ -793,15 +805,15 @@ fn process_extension(id: &[u8], critical: bool, value: &[u8]) -> Check {
             }
             54 => {
                 val.int64(INTEGER)
-                    .ok_or("x509: invalid inhibit any policy extension")?;
+                    .ok_or("certificate: invalid inhibit any policy extension")?;
             }
             _ => {}
         }
     } else if id == OID_AIA {
         if critical {
-            return Err("x509: authority info access incorrectly marked critical");
+            return Err("certificate: authority info access incorrectly marked critical");
         }
-        let bad = "x509: invalid authority info access";
+        let bad = "certificate: invalid authority info access";
         let mut val = S(value);
         let mut list = S(val.read(SEQUENCE).ok_or(bad)?);
         while !list.empty() {
@@ -826,61 +838,71 @@ pub(super) struct CertFields<'a> {
 }
 pub(super) fn parse_cert_fields(der: &[u8]) -> Check<CertFields<'_>> {
     let mut input = S(der);
-    let raw = input
-        .element(SEQUENCE)
-        .ok_or("x509: malformed certificate")?;
-    let mut input = S(S(raw).read(SEQUENCE).ok_or("x509: malformed certificate")?);
+    let raw = input.element(SEQUENCE).ok_or("malformed certificate")?;
+    let mut input = S(S(raw).read(SEQUENCE).ok_or("malformed certificate")?);
     let tbs = input
         .element(SEQUENCE)
-        .ok_or("x509: malformed tbs certificate")?;
+        .ok_or("certificate: malformed tbs certificate")?;
     let mut tbs = S(S(tbs)
         .read(SEQUENCE)
-        .ok_or("x509: malformed tbs certificate")?);
+        .ok_or("certificate: malformed tbs certificate")?);
     let mut version: i64 = 0;
     if tbs.peek(0xA0) {
-        let explicit = tbs.read(0xA0).ok_or("x509: malformed version")?;
+        let explicit = tbs.read(0xA0).ok_or("certificate: malformed version")?;
         let mut inner = S(explicit);
-        version = inner.int64(INTEGER).ok_or("x509: malformed version")?;
+        version = inner
+            .int64(INTEGER)
+            .ok_or("certificate: malformed version")?;
         if !inner.empty() {
-            return Err("x509: malformed version");
+            return Err("certificate: malformed version");
         }
     }
     if version < 0 {
-        return Err("x509: malformed version");
+        return Err("certificate: malformed version");
     }
     let version = version + 1;
     if version > 3 {
-        return Err("x509: invalid version");
+        return Err("certificate: invalid version");
     }
-    let (negative, serial) = tbs.big_integer().ok_or("x509: malformed serial number")?;
+    let (negative, serial) = tbs
+        .big_integer()
+        .ok_or("certificate: malformed serial number")?;
     if negative {
-        return Err("x509: negative serial number");
+        return Err("certificate: negative serial number");
     }
     let sig_ai = tbs
         .read(SEQUENCE)
-        .ok_or("x509: malformed signature algorithm identifier")?;
+        .ok_or("certificate: malformed signature algorithm identifier")?;
     let outer_ai = input
         .read(SEQUENCE)
-        .ok_or("x509: malformed algorithm identifier")?;
+        .ok_or("certificate: malformed algorithm identifier")?;
     if outer_ai != sig_ai {
-        return Err("x509: inner and outer signature algorithm identifiers don't match");
+        return Err("certificate: the two signature algorithm identifiers differ");
     }
     algorithm(sig_ai)?;
-    let issuer = tbs.element(SEQUENCE).ok_or("x509: malformed issuer")?;
+    let issuer = tbs
+        .element(SEQUENCE)
+        .ok_or("certificate: malformed issuer")?;
     name(issuer)?;
-    let mut validity = S(tbs.read(SEQUENCE).ok_or("x509: malformed validity")?);
+    let mut validity = S(tbs
+        .read(SEQUENCE)
+        .ok_or("certificate: malformed validity")?);
     let validity = [time(&mut validity)?, time(&mut validity)?];
-    let subject = tbs.element(SEQUENCE).ok_or("x509: malformed issuer")?;
+    let subject = tbs
+        .element(SEQUENCE)
+        .ok_or("certificate: malformed issuer")?;
     name(subject)?;
-    let spki = tbs.element(SEQUENCE).ok_or("x509: malformed spki")?;
-    let mut spki = S(S(spki).read(SEQUENCE).ok_or("x509: malformed spki")?);
+    let spki = tbs.element(SEQUENCE).ok_or("certificate: malformed spki")?;
+    let mut spki = S(S(spki)
+        .read(SEQUENCE)
+        .ok_or("certificate: malformed spki")?);
     let pk_ai = spki
         .read(SEQUENCE)
-        .ok_or("x509: malformed public key algorithm identifier")?;
+        .ok_or("certificate: malformed public key algorithm identifier")?;
     let (pk_oid, pk_params) = algorithm(pk_ai)?;
     let (padding, key) = spki
         .bit_string()
-        .ok_or("x509: malformed subjectPublicKey")?;
+        .ok_or("certificate: malformed subjectPublicKey")?;
     let key = right_align(padding, key);
     if [OID_RSA, OID_DSA, OID_EC, OID_ED25519].contains(&pk_oid) {
         public_key(pk_oid, pk_params, &key)?;
@@ -889,32 +911,38 @@ pub(super) fn parse_cert_fields(der: &[u8]) -> Check<CertFields<'_>> {
     if version > 1 {
         let skip = |tbs: &mut S<'_>, tag: u8| -> bool { !tbs.peek(tag) || tbs.any().is_some() };
         if !skip(&mut tbs, 0x81) {
-            return Err("x509: malformed issuerUniqueID");
+            return Err("certificate: malformed issuerUniqueID");
         }
         if !skip(&mut tbs, 0x82) {
-            return Err("x509: malformed subjectUniqueID");
+            return Err("certificate: malformed subjectUniqueID");
         }
         if version == 3 {
-            let present = tbs.optional(0xA3).ok_or("x509: malformed extensions")?;
+            let present = tbs
+                .optional(0xA3)
+                .ok_or("certificate: malformed extensions")?;
             if let Some(extensions) = present {
                 let mut list = S(S(extensions)
                     .read(SEQUENCE)
-                    .ok_or("x509: malformed extensions")?);
+                    .ok_or("certificate: malformed extensions")?);
                 let mut parsed: Vec<(&[u8], bool, &[u8])> = Vec::new();
                 while !list.empty() {
-                    let mut ext = S(list.read(SEQUENCE).ok_or("x509: malformed extension")?);
-                    let id = ext.oid().ok_or("x509: malformed extension OID field")?;
+                    let mut ext = S(list
+                        .read(SEQUENCE)
+                        .ok_or("certificate: malformed extension")?);
+                    let id = ext
+                        .oid()
+                        .ok_or("certificate: malformed extension OID field")?;
                     let mut critical = false;
                     if ext.peek(BOOLEAN) {
                         critical = ext
                             .boolean()
-                            .ok_or("x509: malformed extension critical field")?;
+                            .ok_or("certificate: malformed extension critical field")?;
                     }
                     let value = ext
                         .read(OCTET_STRING)
-                        .ok_or("x509: malformed extension value field")?;
+                        .ok_or("certificate: malformed extension value field")?;
                     if parsed.iter().any(|(seen, _, _)| *seen == id) {
-                        return Err("x509: certificate contains duplicate extension");
+                        return Err("certificate: duplicate extension");
                     }
                     parsed.push((id, critical, value));
                 }
@@ -925,7 +953,9 @@ pub(super) fn parse_cert_fields(der: &[u8]) -> Check<CertFields<'_>> {
             }
         }
     }
-    input.bit_string().ok_or("x509: malformed signature")?;
+    input
+        .bit_string()
+        .ok_or("certificate: malformed signature")?;
     Ok(CertFields {
         raw,
         serial,
@@ -940,7 +970,7 @@ pub(super) fn parse_cert_fields(der: &[u8]) -> Check<CertFields<'_>> {
 mod tests {
     use super::*;
     #[test]
-    fn times_round_trip_as_go() {
+    fn times_round_trip() {
         assert!(valid_utc_time(b"250101120000Z"));
         assert!(valid_utc_time(b"2501011200Z"));
         assert!(!valid_utc_time(b"250101120000+0000"));

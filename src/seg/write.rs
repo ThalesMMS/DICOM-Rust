@@ -56,7 +56,8 @@ pub(crate) fn write_document(doc: &Document, pixels: bool, overlap: &str) -> Res
         return Err(Error::wrap(Kind::UnsupportedSopClass, sop_class_uid));
     }
     validate_representable_segmentation_type(sop_class_uid, &doc.segmentation_type)?;
-    let source_references = SourceReferenceIndex::new(&doc.referenced_images)?;
+    let references = resolve_series(doc)?;
+    let source_references = SourceReferenceIndex::new(&references)?;
     let resolved = source_references.resolve_frames(&doc.frames)?;
     if pixels {
         validate_frame_payloads(doc, sop_class_uid)?;
@@ -103,9 +104,11 @@ pub(crate) fn write_document(doc: &Document, pixels: bool, overlap: &str) -> Res
         dio::cs(dio::TAG_PHOTOMETRIC_INTERPRETATION, "MONOCHROME2"),
         dio::cs(TAG_SEGMENTATION_TYPE, segmentation_type(doc)),
         segment_sequence(&doc.segments, label_map),
-        referenced_series_sequence(&doc.referenced_images),
         dimension_index_sequence(doc, sop_class_uid),
     ];
+    if references.iter().any(|r| !r.series_instance_uid.is_empty()) {
+        elements.push(referenced_series_sequence(&references));
+    }
     elements.extend(identification);
     elements.push(
         shared_functional_groups_sequence(doc)
@@ -260,11 +263,50 @@ fn ref_data_set(reference: &ReferencedImage) -> DataSet {
     }
     dio::data_set(elements)
 }
+fn resolve_series(doc: &Document) -> Result<Vec<ReferencedImage>, Error> {
+    let mut memberships = HashMap::new();
+    for r in &doc.referenced_images {
+        if !r.series_instance_uid.trim().is_empty() {
+            memberships.insert(&r.sop_instance_uid, &r.series_instance_uid);
+        }
+    }
+    let mut refs = doc.referenced_images.clone();
+    for r in &mut refs {
+        if r.series_instance_uid.trim().is_empty() {
+            r.series_instance_uid = memberships
+                .get(&r.sop_instance_uid)
+                .map_or_else(String::new, |id| (*id).clone());
+        }
+        if let Some(ds) = &doc.common.source
+            && ds.get_uid(dio::TAG_SOP_INSTANCE_UID).as_ref() == Some(&r.sop_instance_uid)
+        {
+            if ds
+                .get_uid(dio::TAG_SOP_CLASS_UID)
+                .is_some_and(|id| id != r.sop_class_uid)
+            {
+                return Err(invalid("ambiguous source SOP class"));
+            }
+            if let Some(series) = ds
+                .get_uid(dio::TAG_SERIES_INSTANCE_UID)
+                .filter(|s| !s.is_empty())
+            {
+                if !r.series_instance_uid.is_empty() && r.series_instance_uid != series {
+                    return Err(invalid("ambiguous source series"));
+                }
+                r.series_instance_uid = series;
+            }
+        }
+    }
+    Ok(refs)
+}
 fn referenced_series_sequence(refs: &[ReferencedImage]) -> Element {
     let mut groups: Vec<(&str, Vec<DataSet>)> = Vec::new();
     let mut index: HashMap<&str, usize> = HashMap::new();
     for reference in refs {
         let uid = reference.series_instance_uid.as_str();
+        if uid.is_empty() {
+            continue;
+        }
         match index.get(uid) {
             Some(&i) => groups[i].1.push(ref_data_set(reference)),
             None => {

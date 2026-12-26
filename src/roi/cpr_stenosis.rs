@@ -165,7 +165,18 @@ pub fn cpr_stenosis_from(
     reference: &CprStenosisReference,
     from_mm: f64,
 ) -> Result<CprStenosis, Error> {
-    if !reference.fits(profile.path_length_mm) || from_mm.is_nan() {
+    stenosis_within(profile, reference, from_mm, None)
+}
+pub(crate) fn stenosis_within(
+    profile: &CprLumenProfile,
+    reference: &CprStenosisReference,
+    from_mm: f64,
+    interval: Option<CprReferenceRange>,
+) -> Result<CprStenosis, Error> {
+    if !reference.fits(profile.path_length_mm)
+        || from_mm.is_nan()
+        || interval.is_some_and(|range| !range.checked(profile.path_length_mm))
+    {
         return Err(Error::sentinel(ERR_CPR_LUMEN_INPUT));
     }
     let (proximal, distal) = match *reference {
@@ -221,7 +232,11 @@ pub fn cpr_stenosis_from(
     let mut minimum_diameter: Option<usize> = None;
     let mut valid_sections = 0;
     for (i, s) in profile.sections.iter().enumerate() {
-        if !s.valid {
+        if !s.valid
+            || interval.is_some_and(|range| {
+                !range.contains(s.arc_length_mm) || s.arc_length_mm < from_mm - 1e-9
+            })
+        {
             sections.push(None);
             continue;
         }
@@ -251,6 +266,12 @@ pub fn cpr_stenosis_from(
         }
     }
     let (Some(ai), Some(di)) = (minimum_area, minimum_diameter) else {
+        if interval.is_some() {
+            return Err(Error::with_message(
+                ERR_CPR_LUMEN_INPUT,
+                format!("{ERR_CPR_LUMEN_INPUT}: no valid section in selected interval"),
+            ));
+        }
         if valid_sections > 0 && from_mm.is_finite() {
             return Err(Error::with_message(
                 ERR_CPR_LUMEN_INPUT,

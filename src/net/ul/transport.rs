@@ -116,7 +116,8 @@ impl TransportOptions {
         }
         let conn = match &self.dial_context {
             Some(dialer) => dialer(&ctx, "tcp", destination).and_then(|stream| {
-                Conn::new(stream).map_err(|e| Error::other(format!("dial tcp {destination}: {e}")))
+                Conn::new(stream)
+                    .map_err(|e| Error::other(format!("connect to {destination}: {e}")))
             }),
             None => connect(destination, &ctx),
         }

@@ -402,8 +402,8 @@ pub fn rasterize_vr_geometry(
                 normal: Vec3::ZERO,
             };
             let mut visible = true;
-            for k in 0..3 {
-                match projector.project(mesh.vertices[tri[k] as usize]) {
+            for (k, &vertex) in tri.iter().enumerate() {
+                match projector.project(mesh.vertices[vertex as usize]) {
                     Some((x, y)) if !x.is_nan() && !y.is_nan() => {
                         screen.x[k] = x;
                         screen.y[k] = y;

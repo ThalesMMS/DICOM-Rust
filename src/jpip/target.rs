@@ -28,7 +28,7 @@ fn table_attribute(obj: &Object, tag: Tag) -> Option<TableAttribute<'_>> {
     let elem = obj.get(tag)?;
     let value = match &elem.value {
         Value::Raw(raw) => TableValue::Raw(raw),
-        _ => TableValue::Unsupported("core.Value"),
+        _ => TableValue::Unsupported("not raw bytes"),
     };
     Some(TableAttribute {
         vr_ov: elem.vr() == Vr::OV,

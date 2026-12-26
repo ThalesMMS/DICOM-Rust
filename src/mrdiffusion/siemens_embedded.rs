@@ -39,7 +39,7 @@ fn invalid(detail: &str) -> SiemensEmbeddedError {
 fn rejected(cause: Error) -> SiemensEmbeddedError {
     SiemensEmbeddedError::Diffusion(Error::with_text(
         cause.kind,
-        "dicom/mrdiffusion: embedded diffusion attribute rejected",
+        "mrdiffusion: embedded diffusion attribute rejected",
     ))
 }
 fn canceled(ctx: &Context<'_>) -> Result<(), SiemensEmbeddedError> {

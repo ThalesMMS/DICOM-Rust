@@ -248,7 +248,7 @@ pub fn rebuild_meta(
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Write" => {
+        "write" => {
             let out = write(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -262,7 +262,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "WriteBytes" => {
+        "write_bytes" => {
             let out = write_bytes(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -276,7 +276,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "WriteDataSetBytes" => {
+        "write_data_set_bytes" => {
             let out = write_data_set_bytes(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -286,7 +286,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "RebuildMeta" => {
+        "rebuild_meta" => {
             let out = rebuild_meta(
                 arg(args, 0)?,
                 arg(args, 1)?,

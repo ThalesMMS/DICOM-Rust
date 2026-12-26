@@ -78,7 +78,7 @@ pub(crate) fn encode_array_context_text(
         pretty: opts.pretty,
     };
     let Some(next) = next else {
-        return Err("dicomjson: nil dataset producer".to_string());
+        return Err("dicomjson: missing dataset producer".to_string());
     };
     w.write("[")?;
     let mut count = 0usize;
@@ -199,7 +199,7 @@ impl WriteThrough<'_> {
             None => s.as_bytes(),
         };
         let Some(out) = self.out.as_deref_mut() else {
-            return Err("dicomjson: nil writer".to_string());
+            return Err("dicomjson: missing writer".to_string());
         };
         if self.maximum > 0 && bytes.len() as i64 > self.maximum.saturating_sub(self.written) {
             return Err(ERR_MAX_JSON_BYTES.to_string());
@@ -208,7 +208,7 @@ impl WriteThrough<'_> {
             Ok(n) => {
                 self.written = self.written.saturating_add(n as i64);
                 if n != bytes.len() {
-                    return Err("short write".to_string());
+                    return Err("incomplete write".to_string());
                 }
                 Ok(())
             }
@@ -297,7 +297,7 @@ pub fn encode_array_context_to(
     let mut budget = Budget::new(opts.limits)?;
     let mut w = WriteThrough::new(out, opts);
     let Some(next) = next else {
-        return Err("dicomjson: nil dataset producer".to_string());
+        return Err("dicomjson: missing dataset producer".to_string());
     };
     w.chunk("[")?;
     let mut count = 0usize;

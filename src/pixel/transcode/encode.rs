@@ -469,7 +469,7 @@ pub(crate) fn require_lossless_encoder(
     let Some(registry) = registry else {
         return Err(Error::new(
             ErrorKind::EncoderUnavailable,
-            "dicom: pixel data encoder registry is nil",
+            "dicom: pixel data encoder registry is missing",
         ));
     };
     let Some((_, _, caps)) = registry.get(uid) else {
@@ -555,7 +555,7 @@ pub(crate) fn resolve<'r>(
     }
     let Some(registry) = &options.encoders else {
         return Err(encoder_availability(
-            "dicom: pixel data encoder registry is nil",
+            "dicom: pixel data encoder registry is missing",
             &target.uid,
             None,
         ));

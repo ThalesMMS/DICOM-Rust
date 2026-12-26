@@ -1,14 +1,10 @@
 fn less(x: f64, y: f64) -> bool {
     (x.is_nan() && !y.is_nan()) || x < y
 }
-pub(crate) fn sort_float64s(x: &mut [f64]) {
+pub(crate) fn sort_f64(x: &mut [f64]) {
     let n = x.len();
     let limit = (usize::BITS - n.leading_zeros()) as usize;
     pdqsort(x, 0, n, limit);
-}
-#[allow(dead_code)]
-pub(crate) fn sort_ints(x: &mut [i64]) {
-    x.sort_unstable();
 }
 fn insertion_sort(data: &mut [f64], a: usize, b: usize) {
     for i in a + 1..b {

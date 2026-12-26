@@ -15,7 +15,7 @@ fn box_type_quote(typ: &[u8]) -> String {
     let mut out = String::from("\"");
     let mut rest = typ;
     while let Some(&first) = rest.first() {
-        let (r, width) = textfmt::decode_rune(rest);
+        let (r, width) = textfmt::decode_char(rest);
         match r {
             Some(r) => {
                 let q = textfmt::quote(&r.to_string());

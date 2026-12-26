@@ -15,6 +15,9 @@ mod display_frame;
 #[path = "reference_cases/dsig_sign.rs"]
 mod dsig_sign;
 #[cfg(feature = "dsig")]
+#[path = "reference_cases/dsig_timestamp.rs"]
+mod dsig_timestamp;
+#[cfg(feature = "dsig")]
 #[path = "reference_cases/dsig_verify.rs"]
 mod dsig_verify;
 #[cfg(feature = "jpeg")]
@@ -127,6 +130,11 @@ fn dsig_verify_cases() {
 #[test]
 fn dsig_sign_cases() {
     support::run("dsig_sign", dsig_sign::call);
+}
+#[cfg(feature = "dsig")]
+#[test]
+fn dsig_timestamp_cases() {
+    support::run("dsig_timestamp", dsig_timestamp::call);
 }
 #[cfg(feature = "codes")]
 #[test]

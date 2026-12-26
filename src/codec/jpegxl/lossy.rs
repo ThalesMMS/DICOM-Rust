@@ -34,7 +34,7 @@ pub fn encode_lossy(img: &Image, opts: LossyOptions) -> Result<Vec<u8>, Error> {
     if img.width >= 1 << 16 || img.height >= 1 << 16 {
         return Err(Error::new(
             ErrorKind::Other,
-            Some("jpeg: image is too large to encode".into()),
+            Some("the image is too large for JPEG".into()),
         ));
     }
     let pix: Vec<u8> = img.samples.iter().map(|&v| v as u8).collect();

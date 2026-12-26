@@ -150,10 +150,7 @@ impl Grid {
         if !(tolerance >= 0.0) {
             return false;
         }
-        let mut last = [0f64; 3];
-        for axis in 0..3 {
-            last[axis] = (self.size[axis] - 1).max(0) as f64;
-        }
+        let last = self.size.map(|size| (size - 1).max(0) as f64);
         for corner in 0..8 {
             let mut ci = Vec3::ZERO;
             if corner & 1 != 0 {

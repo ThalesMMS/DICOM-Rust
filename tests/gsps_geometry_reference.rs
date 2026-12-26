@@ -4,7 +4,7 @@ use dicom_rust::gsps::{
     SpatialTransform, State,
 };
 use serde_json::Value;
-const IMAGE_SOP: &str = "1.2.826.0.1.3680043.10.1561.475.1.1";
+const IMAGE_SOP: &str = "1.2.826.0.1.3680043.10.1010.475.1.1";
 const CT: &str = "1.2.840.10008.5.1.4.1.1.2";
 fn reference() -> Value {
     let path = concat!(
@@ -33,15 +33,15 @@ fn point(units: &str, at: (f64, f64)) -> GraphicAnnotation {
 }
 fn state(case: &Value, columns: i64, rows: i64, annotations: Vec<GraphicAnnotation>) -> State {
     let reference = ReferencedImage {
-        series_instance_uid: "1.2.826.0.1.3680043.10.1561.475.1".into(),
+        series_instance_uid: "1.2.826.0.1.3680043.10.1010.475.1".into(),
         sop_class_uid: CT.into(),
         sop_instance_uid: IMAGE_SOP.into(),
         frames: Vec::new(),
     };
     let mut state = State {
-        sop_instance_uid: "1.2.826.0.1.3680043.10.1561.475.2.1".into(),
-        study_instance_uid: "1.2.826.0.1.3680043.10.1561.475".into(),
-        series_instance_uid: "1.2.826.0.1.3680043.10.1561.475.2".into(),
+        sop_instance_uid: "1.2.826.0.1.3680043.10.1010.475.2.1".into(),
+        study_instance_uid: "1.2.826.0.1.3680043.10.1010.475".into(),
+        series_instance_uid: "1.2.826.0.1.3680043.10.1010.475.2".into(),
         content_label: "REFERENCE".into(),
         referenced_images: vec![reference],
         spatial_transform: SpatialTransform {

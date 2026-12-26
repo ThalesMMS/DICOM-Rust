@@ -68,12 +68,30 @@ pub struct HttpsOptions {
     pub system_roots: bool,
     pub insecure_skip_verify: bool,
 }
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct HttpsIdentity {
     pub server_name: String,
+    pub server_certificate_sha256: Option<[u8; 32]>,
     pub client_certificate_chain_der: Vec<Vec<u8>>,
     pub client_private_key_der: Vec<u8>,
+    #[cfg(feature = "tls")]
+    pub client_resolver: Option<std::sync::Arc<dyn rustls::client::ResolvesClientCert>>,
 }
+impl PartialEq for HttpsIdentity {
+    fn eq(&self, other: &Self) -> bool {
+        #[cfg(feature = "tls")]
+        match (&self.client_resolver, &other.client_resolver) {
+            (Some(a), Some(b)) if std::sync::Arc::ptr_eq(a, b) => (),
+            (None, None) => (),
+            _ => return false,
+        }
+        self.server_name == other.server_name
+            && self.server_certificate_sha256 == other.server_certificate_sha256
+            && self.client_certificate_chain_der == other.client_certificate_chain_der
+            && self.client_private_key_der == other.client_private_key_der
+    }
+}
+impl Eq for HttpsIdentity {}
 impl std::fmt::Debug for HttpsIdentity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HttpsIdentity")
@@ -188,6 +206,10 @@ mod tls {
     ) -> Option<rustls::ClientConnection> {
         let default = HttpsOptions::default();
         let options = options.unwrap_or(&default);
+        let pin = identity.and_then(|i| i.server_certificate_sha256);
+        if options.insecure_skip_verify && pin.is_some() {
+            return None;
+        }
         let host = match identity {
             Some(identity) if !identity.server_name.is_empty() => identity.server_name.as_str(),
             _ => host,
@@ -198,6 +220,15 @@ mod tls {
             .filter(|inner| inner.parse::<std::net::IpAddr>().is_ok())
             .unwrap_or(host);
         let client = match identity {
+            Some(identity) if identity.client_resolver.is_some() => {
+                if !identity.client_certificate_chain_der.is_empty()
+                    || !identity.client_private_key_der.is_empty()
+                    || options.insecure_skip_verify
+                {
+                    return None;
+                }
+                identity.client_resolver.clone()
+            }
             Some(identity) if !identity.client_certificate_chain_der.is_empty() => {
                 let chain = identity
                     .client_certificate_chain_der
@@ -232,7 +263,7 @@ mod tls {
                         .collect()
                 };
             builder.dangerous().with_custom_certificate_verifier(
-                crate::net::ul::https_server_verifier(roots, host, &provider),
+                crate::net::ul::https_server_verifier(roots, host, &provider, pin),
             )
         };
         let mut config = match client {
@@ -537,7 +568,7 @@ impl Body {
                                 Ok(_) => {}
                                 Err(ReadErr::UnexpectedEof) => {
                                     return Err(ReadErr::Other(
-                                        "http: unexpected EOF reading trailer".into(),
+                                        "unexpected EOF in the trailer of a chunked body".into(),
                                     ));
                                 }
                                 Err(e) => return Err(e),
@@ -579,8 +610,8 @@ fn chunk_size(wire: &mut Wire) -> Result<u64, ReadErr> {
         }
     };
     match line.iter().position(|&c| c == b'\r') {
-        None => return Err(other("chunked line ends with bare LF")),
-        Some(i) if i != line.len() - 2 => return Err(other("invalid CR in chunked line")),
+        None => return Err(other("a chunk line ends without CR")),
+        Some(i) if i != line.len() - 2 => return Err(other("a chunk line holds a stray CR")),
         Some(_) => {}
     }
     let mut line = &line[..line.len() - 2];
@@ -597,7 +628,7 @@ fn chunk_size(wire: &mut Wire) -> Result<u64, ReadErr> {
         line = &line[..i];
     }
     if line.is_empty() {
-        return Err(other("empty hex number for chunk length"));
+        return Err(other("a chunk has no length"));
     }
     let mut size: u64 = 0;
     for (i, &b) in line.iter().enumerate() {
@@ -605,10 +636,10 @@ fn chunk_size(wire: &mut Wire) -> Result<u64, ReadErr> {
             b'0'..=b'9' => b - b'0',
             b'a'..=b'f' => b - b'a' + 10,
             b'A'..=b'F' => b - b'A' + 10,
-            _ => return Err(other("invalid byte in chunk length")),
+            _ => return Err(other("a chunk length is not hexadecimal")),
         };
         if i == 16 {
-            return Err(other("http chunk length too large"));
+            return Err(other("a chunk length is too large"));
         }
         size = (size << 4) | u64::from(digit);
     }
@@ -1556,7 +1587,7 @@ impl std::fmt::Display for GetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             GetError::Timeout => "HTTP GET timed out",
-            GetError::Canceled => "context canceled",
+            GetError::Canceled => "canceled",
             GetError::ConnectionBroken => "HTTP GET: connection broken before the response head",
             GetError::Failed(_) => "HTTP GET failed below HTTP",
             GetError::Other => "HTTP GET failed",

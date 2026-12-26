@@ -1,9 +1,9 @@
 use crate::fmath;
 use crate::numtext;
 use crate::object::error::quote_bytes;
-use crate::textfmt::decode_rune;
+use crate::textfmt::decode_char;
 use std::collections::BTreeMap;
-pub const ERR_LABEL_TABLE: &str = "dicom/nifti: malformed label table";
+pub const ERR_LABEL_TABLE: &str = "nifti: malformed label table";
 pub const MAX_LABEL_TABLE_BYTES: usize = 4 << 20;
 const MAX_LABEL_VALUE: i64 = 65535;
 const MAX_LINE_BYTES: usize = 64 << 10;
@@ -13,13 +13,13 @@ pub struct LabelEntry {
     pub rgb: [u8; 3],
 }
 pub type LabelTable = BTreeMap<i64, LabelEntry>;
-fn is_space(byte_rune: Option<char>) -> bool {
-    byte_rune.is_some_and(char::is_whitespace)
+fn is_space(byte_char: Option<char>) -> bool {
+    byte_char.is_some_and(char::is_whitespace)
 }
 pub(crate) fn trim_space(mut s: &[u8]) -> &[u8] {
     while !s.is_empty() {
-        let (rune, size) = decode_rune(s);
-        if !is_space(rune) {
+        let (ch, size) = decode_char(s);
+        if !is_space(ch) {
             break;
         }
         s = &s[size..];
@@ -47,8 +47,8 @@ pub(crate) fn fields(s: &[u8]) -> Vec<&[u8]> {
     let mut start: Option<usize> = None;
     let mut at = 0;
     while at < s.len() {
-        let (rune, size) = decode_rune(&s[at..]);
-        if is_space(rune) {
+        let (ch, size) = decode_char(&s[at..]);
+        if is_space(ch) {
             if let Some(begin) = start.take() {
                 out.push(&s[begin..at]);
             }

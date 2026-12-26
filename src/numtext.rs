@@ -7,36 +7,27 @@ pub enum NumErrorKind {
 }
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct NumError {
-    pub func: &'static str,
     pub num: String,
     pub kind: NumErrorKind,
 }
 impl fmt::Display for NumError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let cause = match self.kind {
-            NumErrorKind::Syntax => "invalid syntax",
-            NumErrorKind::Range => "value out of range",
+            NumErrorKind::Syntax => "is not a valid number",
+            NumErrorKind::Range => "is out of range",
         };
-        write!(
-            f,
-            "{}: parsing {}: {}",
-            self.func,
-            crate::textfmt::quote(&self.num),
-            cause
-        )
+        write!(f, "{} {cause}", crate::textfmt::quote(&self.num))
     }
 }
 impl std::error::Error for NumError {}
-fn syntax(func: &'static str, s: &str) -> NumError {
+fn syntax(s: &str) -> NumError {
     NumError {
-        func,
         num: s.to_string(),
         kind: NumErrorKind::Syntax,
     }
 }
-fn range(func: &'static str, s: &str) -> NumError {
+fn range(s: &str) -> NumError {
     NumError {
-        func,
         num: s.to_string(),
         kind: NumErrorKind::Range,
     }
@@ -48,10 +39,9 @@ pub fn parse_float(s: &str) -> Result<f64, NumError> {
     }
 }
 pub fn parse_float_value(s: &str) -> (f64, Option<NumError>) {
-    const FN: &str = "parse_float";
     let (f, n, err) = atof64(s);
     if n != s.len() && err.as_ref().is_none_or(|e| e.kind != NumErrorKind::Syntax) {
-        return (0.0, Some(syntax(FN, s)));
+        return (0.0, Some(syntax(s)));
     }
     (f, err)
 }
@@ -305,7 +295,7 @@ fn atof_hex(
     if exp > max_exp {
         mantissa = 1 << MANTBITS;
         exp = max_exp + 1;
-        err = Some(range("parse_float", s));
+        err = Some(range(s));
     }
     let mut bits = mantissa & ((1 << MANTBITS) - 1);
     bits |= (((exp - BIAS) & ((1 << EXPBITS) - 1)) as u64) << MANTBITS;
@@ -315,14 +305,13 @@ fn atof_hex(
     (f64::from_bits(bits), err)
 }
 fn atof64(s: &str) -> (f64, usize, Option<NumError>) {
-    const FN: &str = "parse_float";
     let b = s.as_bytes();
     if let Some((v, n)) = special(b) {
         return (v, n, None);
     }
     let (n, parsed) = read_float(b);
     let Some(r) = parsed else {
-        return (0.0, n, Some(syntax(FN, s)));
+        return (0.0, n, Some(syntax(s)));
     };
     if r.hex {
         let (f, err) = atof_hex(&s[..n], r.mantissa, r.exp, r.neg, r.trunc);
@@ -331,10 +320,10 @@ fn atof64(s: &str) -> (f64, usize, Option<NumError>) {
     let text: String = s[..n].chars().filter(|&c| c != '_').collect();
     let f: f64 = match text.parse() {
         Ok(f) => f,
-        Err(_) => return (0.0, n, Some(syntax(FN, s))),
+        Err(_) => return (0.0, n, Some(syntax(s))),
     };
     if f.is_infinite() {
-        return (f, n, Some(range(FN, &s[..n])));
+        return (f, n, Some(range(&s[..n])));
     }
     (f, n, None)
 }
@@ -345,9 +334,8 @@ pub fn parse_int(s: &str) -> Result<i64, NumError> {
     }
 }
 pub fn parse_int_value(s: &str) -> (i64, Option<NumError>) {
-    const FN: &str = "parse_int";
     if s.is_empty() {
-        return (0, Some(syntax(FN, s)));
+        return (0, Some(syntax(s)));
     }
     let s0 = s;
     let mut neg = false;
@@ -362,22 +350,21 @@ pub fn parse_int_value(s: &str) -> (i64, Option<NumError>) {
     if let Some(e) = err
         && e.kind != NumErrorKind::Range
     {
-        return (0, Some(syntax(FN, s0)));
+        return (0, Some(syntax(s0)));
     }
     let cutoff: u64 = 1 << 63;
     if !neg && un >= cutoff {
-        return ((cutoff - 1) as i64, Some(range(FN, s0)));
+        return ((cutoff - 1) as i64, Some(range(s0)));
     }
     if neg && un > cutoff {
-        return (i64::MIN, Some(range(FN, s0)));
+        return (i64::MIN, Some(range(s0)));
     }
     let n = un as i64;
     (if neg { n.wrapping_neg() } else { n }, None)
 }
 fn parse_uint10(s: &str) -> (u64, Option<NumError>) {
-    const FN: &str = "parse_uint";
     if s.is_empty() {
-        return (0, Some(syntax(FN, s)));
+        return (0, Some(syntax(s)));
     }
     let cutoff = u64::MAX / 10 + 1;
     let mut n: u64 = 0;
@@ -387,18 +374,18 @@ fn parse_uint10(s: &str) -> (u64, Option<NumError>) {
         } else if lower(c).is_ascii_lowercase() {
             lower(c) - b'a' + 10
         } else {
-            return (0, Some(syntax(FN, s)));
+            return (0, Some(syntax(s)));
         };
         if d >= 10 {
-            return (0, Some(syntax(FN, s)));
+            return (0, Some(syntax(s)));
         }
         if n >= cutoff {
-            return (u64::MAX, Some(range(FN, s)));
+            return (u64::MAX, Some(range(s)));
         }
         n *= 10;
         let n1 = n.wrapping_add(u64::from(d));
         if n1 < n {
-            return (u64::MAX, Some(range(FN, s)));
+            return (u64::MAX, Some(range(s)));
         }
         n = n1;
     }
@@ -699,7 +686,7 @@ pub fn format_float(x: f64, verb: char, prec: i32) -> String {
 mod tests {
     use super::*;
     #[test]
-    fn parses_like_go() {
+    fn parses_numbers() {
         assert_eq!(parse_float("1.5"), Ok(1.5));
         assert_eq!(parse_float("0x1p-2"), Ok(0.25));
         assert_eq!(parse_float("1_000"), Ok(1000.0));
@@ -707,20 +694,20 @@ mod tests {
         assert!(parse_float("nan").unwrap().is_nan());
         assert_eq!(
             parse_float("1e400").unwrap_err().to_string(),
-            "parse_float: parsing \"1e400\": value out of range"
+            "\"1e400\" is out of range"
         );
         assert_eq!(
             parse_float("abc").unwrap_err().to_string(),
-            "parse_float: parsing \"abc\": invalid syntax"
+            "\"abc\" is not a valid number"
         );
         assert_eq!(parse_int("-9223372036854775808"), Ok(i64::MIN));
         assert_eq!(
             parse_int("9223372036854775808").unwrap_err().to_string(),
-            "parse_int: parsing \"9223372036854775808\": value out of range"
+            "\"9223372036854775808\" is out of range"
         );
         assert_eq!(
             parse_int("+").unwrap_err().to_string(),
-            "parse_int: parsing \"+\": invalid syntax"
+            "\"+\" is not a valid number"
         );
     }
 }

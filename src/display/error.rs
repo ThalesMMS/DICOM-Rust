@@ -8,7 +8,7 @@ pub enum DisplayError {
     },
     InvalidLutDescriptor(String),
     InvalidLutData(String),
-    LegacyLut {
+    NonstandardLut {
         data: bool,
         detail: String,
     },
@@ -18,17 +18,17 @@ impl DisplayError {
         DisplayError::Frame { field, fault }
     }
 }
-const INVALID_DESCRIPTOR: &str = "dicom/display: invalid LUT descriptor";
-const INVALID_DATA: &str = "dicom/display: LUT data does not match descriptor";
-const LEGACY: &str = "dicom/display: legacy LUT encoding (read with LUTOptions.Legacy)";
+const INVALID_DESCRIPTOR: &str = "display: invalid LUT descriptor";
+const INVALID_DATA: &str = "display: LUT data does not match descriptor";
+const NONSTANDARD: &str = "display: nonstandard LUT encoding (read with LutOptions::lenient)";
 impl fmt::Display for FrameFault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            FrameFault::Invalid => "dicom/display: invalid frame metadata",
-            FrameFault::UnsupportedBitsAllocated => "dicom/display: unsupported BitsAllocated",
-            FrameFault::PixelDataTooShort => "dicom/display: pixel data too short for frame",
-            FrameFault::DestinationTooShort => "dicom/display: modality destination too short",
-            FrameFault::SizeOverflow => "dicom/display: frame size overflow",
+            FrameFault::Invalid => "display: invalid frame metadata",
+            FrameFault::UnsupportedBitsAllocated => "display: unsupported BitsAllocated",
+            FrameFault::PixelDataTooShort => "display: pixel data too short for frame",
+            FrameFault::DestinationTooShort => "display: modality destination too short",
+            FrameFault::SizeOverflow => "display: frame size overflow",
         })
     }
 }
@@ -40,13 +40,13 @@ impl fmt::Display for DisplayError {
                 write!(f, "{INVALID_DESCRIPTOR}: {detail}")
             }
             DisplayError::InvalidLutData(detail) => write!(f, "{INVALID_DATA}: {detail}"),
-            DisplayError::LegacyLut { data, detail } => {
+            DisplayError::NonstandardLut { data, detail } => {
                 let base = if *data {
                     INVALID_DATA
                 } else {
                     INVALID_DESCRIPTOR
                 };
-                write!(f, "{base}: {LEGACY}: {detail}")
+                write!(f, "{base}: {NONSTANDARD}: {detail}")
             }
         }
     }

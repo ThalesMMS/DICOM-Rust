@@ -112,8 +112,8 @@ fn dist2(p: [f64; 3], q: [f64; 3]) -> f64 {
 impl FeretNode {
     fn farthest2(&self, p: [f64; 3]) -> f64 {
         let mut s = 0.0f64;
-        for k in 0..3 {
-            let d = fmath::max((p[k] - self.lo[k]).abs(), (p[k] - self.hi[k]).abs());
+        for (k, coord) in p.into_iter().enumerate() {
+            let d = fmath::max((coord - self.lo[k]).abs(), (coord - self.hi[k]).abs());
             s += d * d;
         }
         s

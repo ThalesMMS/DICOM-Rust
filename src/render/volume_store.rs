@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 pub const VOLUME_SNAPSHOT_CONTRACT_VERSION: u32 = 1;
 pub const VOLUME_SNAPSHOT_CONTRACT_VERSION_V2: u32 = 2;
-pub const VOLUME_SNAPSHOT_HEADER_SIZE_V1: u32 = 360;
 const ERR_INVALID: &str = "render: invalid volume snapshot";
 const ERR_CLOSED: &str = "render: volume store closed";
 const ERR_NOT_FOUND: &str = "render: volume generation not found";
@@ -115,7 +114,6 @@ impl VolumeMemoryKind {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct VolumeDescriptor {
     pub contract_version: u32,
-    pub header_size: u32,
     pub volume_generation: u64,
     pub parent_generation: u64,
     pub derivation: VolumeDerivation,
@@ -194,7 +192,7 @@ fn checked_add(a: u64, b: u64) -> Option<u64> {
 fn write_exact(dst: &mut dyn Write, payload: &[u8]) -> Result<(), RenderError> {
     match dst.write(payload) {
         Err(e) => Err(RenderError::new(ErrorKind::Other, e.to_string())),
-        Ok(n) if n != payload.len() => Err(RenderError::new(ErrorKind::Other, "short write")),
+        Ok(n) if n != payload.len() => Err(RenderError::new(ErrorKind::Other, "incomplete write")),
         Ok(_) => Ok(()),
     }
 }
@@ -1248,7 +1246,7 @@ impl VolumeSnapshot {
                         && (!value.is_finite() || !value32.is_finite())
                     {
                         return Err(invalid(format!(
-                            "modality sample out of finite float32 range at {x},{y},{z}"
+                            "modality sample outside the range of finite 32-bit floats at {x},{y},{z}"
                         )));
                     }
                     let at = x as usize * 4;
@@ -1390,7 +1388,7 @@ impl VolumeSnapshot {
         stored16: bool,
     ) -> Result<(), RenderError> {
         let Some(dst) = dst else {
-            return Err(invalid("nil brick writer"));
+            return Err(invalid("missing brick writer"));
         };
         let (d, payload) = self.record()?;
         for axis in 0..3 {
@@ -1450,7 +1448,7 @@ impl VolumeSnapshot {
                         && (!value.is_finite() || value32.is_infinite())
                     {
                         return Err(invalid(format!(
-                            "modality sample out of finite float32 range at {x},{y},{z}"
+                            "modality sample outside the range of finite 32-bit floats at {x},{y},{z}"
                         )));
                     }
                     row[4 * i..4 * i + 4].copy_from_slice(&value32.to_bits().to_le_bytes());
@@ -1563,7 +1561,7 @@ pub fn validate_modality_f32_conversion(d: &VolumeDescriptor) -> Result<(), Rend
         let value = stored * d.rescale_slope + d.rescale_intercept;
         if !value.is_finite() || !(value as f32).is_finite() {
             return Err(invalid(
-                "stored-value rescale exceeds finite float32 modality range",
+                "stored-value rescale exceeds the range of finite 32-bit floats",
             ));
         }
     }
@@ -1581,12 +1579,6 @@ fn validate_volume_descriptor(
         && d.contract_version != VOLUME_SNAPSHOT_CONTRACT_VERSION_V2
     {
         return Err(invalid(format!("contract version {}", d.contract_version)));
-    }
-    if d.header_size < VOLUME_SNAPSHOT_HEADER_SIZE_V1 {
-        return Err(invalid(format!(
-            "header size {} below V1 minimum {VOLUME_SNAPSHOT_HEADER_SIZE_V1}",
-            d.header_size
-        )));
     }
     if !generation_pending && d.volume_generation == 0 {
         return Err(invalid("zero volume generation"));

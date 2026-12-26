@@ -41,9 +41,16 @@ use std::collections::{HashMap, HashSet};
 pub fn read(obj: &Object) -> Result<Document, Error> {
     read_with_options(obj, ReadOptions::default()).map(|(doc, _)| doc)
 }
+pub fn read_with_progress(
+    obj: &Object,
+    progress: &dyn Fn(usize, usize) -> bool,
+) -> Result<Document, Error> {
+    let doc = read_document_header(obj)?;
+    read_document_pixels(obj, doc, ReadOptions::default(), false, progress).map(|(doc, _)| doc)
+}
 pub fn read_with_options(obj: &Object, opts: ReadOptions) -> Result<(Document, ReadReport), Error> {
     let doc = read_document_header(obj)?;
-    read_document_pixels(obj, doc, opts, false)
+    read_document_pixels(obj, doc, opts, false, &|_, _| true)
 }
 #[doc(hidden)]
 pub fn read_with_options_report(
@@ -51,7 +58,7 @@ pub fn read_with_options_report(
     opts: ReadOptions,
 ) -> (Result<Document, Error>, ReadReport) {
     match read_document_header(obj) {
-        Ok(doc) => read_document_pixels_report(obj, doc, opts, false),
+        Ok(doc) => read_document_pixels_report(obj, doc, opts, false, &|_, _| true),
         Err(e) => (Err(e), ReadReport::default()),
     }
 }
@@ -60,8 +67,9 @@ pub(crate) fn read_document_pixels(
     doc: Document,
     opts: ReadOptions,
     continuous_binary: bool,
+    progress: &dyn Fn(usize, usize) -> bool,
 ) -> Result<(Document, ReadReport), Error> {
-    let (doc, report) = read_document_pixels_report(obj, doc, opts, continuous_binary);
+    let (doc, report) = read_document_pixels_report(obj, doc, opts, continuous_binary, progress);
     doc.map(|d| (d, report))
 }
 fn read_document_pixels_report(
@@ -69,6 +77,7 @@ fn read_document_pixels_report(
     mut doc: Document,
     opts: ReadOptions,
     continuous_binary: bool,
+    progress: &dyn Fn(usize, usize) -> bool,
 ) -> (Result<Document, Error>, ReadReport) {
     if let Err(e) = validate_native_pixel_data(obj) {
         return (Err(e), ReadReport::default());
@@ -77,7 +86,9 @@ fn read_document_pixels_report(
         Ok(g) => g,
         Err(e) => return (Err(e), ReadReport::default()),
     };
-    let (frames, report) = read_frames_layout(obj, &doc, continuous_binary);
+    let Some((frames, report)) = read_frames_layout(obj, &doc, continuous_binary, progress) else {
+        return (Err(Error::other("canceled")), ReadReport::default());
+    };
     doc.frames = frames;
     if report.truncated() && !opts.allow_truncated_pixel_data {
         let e = Error::wrap(
@@ -94,7 +105,8 @@ fn read_document_pixels_report(
         );
         return (Err(e), report);
     }
-    let checked = SourceReferenceIndex::new(&doc.referenced_images)
+    let checked = recover_derivations(obj, &mut doc)
+        .and_then(|()| SourceReferenceIndex::new(&doc.referenced_images))
         .and_then(|index| index.resolve_frames(&doc.frames).map(|_| ()));
     match checked {
         Ok(()) => (Ok(doc), report),
@@ -156,7 +168,64 @@ pub fn read_header(obj: &Object) -> Result<Document, Error> {
         }
         doc.frames.push(frame);
     }
+    recover_derivations(obj, &mut doc)?;
     Ok(doc)
+}
+fn recover_derivations(obj: &Object, doc: &mut Document) -> Result<(), Error> {
+    let known: HashMap<_, _> = doc
+        .referenced_images
+        .iter()
+        .map(|r| (&r.sop_instance_uid, &r.sop_class_uid))
+        .collect();
+    let mut extra =
+        std::collections::BTreeMap::<String, (String, std::collections::BTreeSet<i64>)>::new();
+    for (i, frame) in doc.frames.iter().enumerate() {
+        let Some(source) = obj
+            .functional_group_item(i as i64, TAG_DERIVATION_IMAGE_SEQUENCE)
+            .0
+            .and_then(|d| d.sequence_item_at(TAG_SOURCE_IMAGE_SEQUENCE, 0))
+        else {
+            continue;
+        };
+        if frame.referenced_sop_instance_uid.is_empty() {
+            return Err(Error::wrap(
+                Kind::MissingReference,
+                "missing derivation SOP instance",
+            ));
+        }
+        let class = dio::clean_uid(&source, dio::TAG_REF_SOP_CLASS_UID);
+        if let Some(existing) = known.get(&frame.referenced_sop_instance_uid) {
+            if !class.is_empty() && **existing != class {
+                return Err(invalid("conflicting derivation SOP class"));
+            }
+            continue;
+        }
+        if class.is_empty() || frame.referenced_frame_number < 0 {
+            return Err(Error::wrap(
+                Kind::MissingReference,
+                "incomplete derivation identity",
+            ));
+        }
+        let (candidate, frames) = extra
+            .entry(frame.referenced_sop_instance_uid.clone())
+            .or_insert_with(|| (class.clone(), Default::default()));
+        if *candidate != class {
+            return Err(invalid("conflicting derivation SOP class"));
+        }
+        frames.insert(frame.referenced_frame_number);
+    }
+    for (sop, (class, mut selectors)) in extra {
+        if selectors.remove(&0) && !selectors.is_empty() {
+            return Err(invalid("ambiguous frame selectors"));
+        }
+        doc.referenced_images.push(ReferencedImage {
+            sop_class_uid: class,
+            sop_instance_uid: sop,
+            series_instance_uid: String::new(),
+            frames: selectors.into_iter().collect(),
+        });
+    }
+    Ok(())
 }
 pub(crate) fn read_document_header(obj: &Object) -> Result<Document, Error> {
     let sop_class_uid = dio::clean_uid(obj, dio::TAG_SOP_CLASS_UID);
@@ -241,12 +310,12 @@ fn validate_read_dimensions(obj: &Object, doc: &Document) -> Result<(), Error> {
 }
 fn value_type_name(v: &Value) -> &'static str {
     match v {
-        Value::Nil => "<nil>",
-        Value::Raw(_) => "core.RawValue",
-        Value::Strings(_) => "core.StringValue",
-        Value::Sequence(_) => "core.SequenceValue",
-        Value::Fragments { .. } => "core.FragmentSequence",
-        Value::BulkData(_) => "core.BulkDataValue",
+        Value::Nil => "no value",
+        Value::Raw(_) => "raw bytes",
+        Value::Strings(_) => "text",
+        Value::Sequence(_) => "sequence",
+        Value::Fragments { .. } => "fragments",
+        Value::BulkData(_) => "bulk data",
     }
 }
 fn validate_native_pixel_data(obj: &Object) -> Result<(), Error> {
@@ -467,7 +536,8 @@ fn read_frames_layout(
     obj: &Object,
     doc: &Document,
     continuous_binary: bool,
-) -> (Vec<Frame>, ReadReport) {
+    progress: &dyn Fn(usize, usize) -> bool,
+) -> Option<(Vec<Frame>, ReadReport)> {
     let items = dio::sequence(obj, TAG_PER_FRAME_FUNCTIONAL_GROUPS);
     let items: Vec<Option<Object>> = if items.is_empty() {
         let count = dio::int(obj, dio::TAG_NUMBER_OF_FRAMES).max(0);
@@ -478,9 +548,9 @@ fn read_frames_layout(
     let data = native_pixels(obj);
     let report = pixel_data_coverage(doc, items.len() as i64, &data);
     let frames = if doc.sop_class_uid == LABEL_MAP_SEGMENTATION_STORAGE {
-        read_label_map_frames(&data, obj, doc, &items)
+        read_label_map_frames(&data, obj, doc, &items, progress)
     } else if doc.segmentation_type == SEGMENTATION_TYPE_FRACTIONAL {
-        read_fractional_frames(&data, obj, doc, &items)
+        read_fractional_frames(&data, obj, doc, &items, progress)
     } else {
         let bits = doc.rows * doc.columns;
         let stride = if continuous_binary {
@@ -488,9 +558,9 @@ fn read_frames_layout(
         } else {
             binary_frame_bit_stride(bits, items.len() as i64, &data)
         };
-        read_binary_frames(&data, obj, doc, &items, stride)
+        read_binary_frames(&data, obj, doc, &items, stride, progress)
     };
-    (frames, report)
+    (frames.len() == items.len() && progress(frames.len(), items.len())).then_some((frames, report))
 }
 fn pixel_data_coverage(doc: &Document, frame_count: i64, data: &[u8]) -> ReadReport {
     let data_bytes = data.len() as i64;
@@ -534,10 +604,14 @@ fn read_binary_frames(
     doc: &Document,
     items: &[Option<Object>],
     frame_bit_stride: i64,
+    progress: &dyn Fn(usize, usize) -> bool,
 ) -> Vec<Frame> {
     let spatial = spatial_dimension_value_index(obj);
     let mut frames = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
+        if !progress(i, items.len()) {
+            break;
+        }
         let mut frame = read_frame_item(obj, item.as_ref(), i as i64, spatial, &doc.geometry);
         if frame.segment_number == 0 && doc.segments.len() == 1 {
             frame.segment_number = doc.segments[0].number;
@@ -608,14 +682,14 @@ pub(crate) fn read_packed_binary_mask(
 }
 fn binary_frame_bit_stride(bits_per_frame: i64, frame_count: i64, data: &[u8]) -> i64 {
     let bytes_per_frame = (bits_per_frame + 7) / 8;
-    let legacy_bytes = bytes_per_frame * frame_count;
+    let byte_aligned_bytes = bytes_per_frame * frame_count;
     let continuous_bytes = (bits_per_frame * frame_count + 7) / 8;
     let padded = continuous_bytes % 2 != 0
         && data.len() as i64 == continuous_bytes + 1
         && data.last() == Some(&0);
     if bits_per_frame % 8 != 0
-        && data.len() as i64 == legacy_bytes
-        && legacy_bytes != continuous_bytes
+        && data.len() as i64 == byte_aligned_bytes
+        && byte_aligned_bytes != continuous_bytes
         && !padded
     {
         return bytes_per_frame * 8;
@@ -627,6 +701,7 @@ fn read_label_map_frames(
     obj: &Object,
     doc: &Document,
     items: &[Option<Object>],
+    progress: &dyn Fn(usize, usize) -> bool,
 ) -> Vec<Frame> {
     let bytes_per_value = if doc.label_map_bits_allocated == 8 {
         1
@@ -638,6 +713,9 @@ fn read_label_map_frames(
     let spatial = spatial_dimension_value_index(obj);
     let mut frames = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
+        if !progress(i, items.len()) {
+            break;
+        }
         let mut frame = read_frame_item(obj, item.as_ref(), i as i64, spatial, &doc.geometry);
         let start = i * values_per_frame;
         if start < value_count {
@@ -661,11 +739,15 @@ fn read_fractional_frames(
     obj: &Object,
     doc: &Document,
     items: &[Option<Object>],
+    progress: &dyn Fn(usize, usize) -> bool,
 ) -> Vec<Frame> {
     let samples_per_frame = (doc.rows * doc.columns) as usize;
     let spatial = spatial_dimension_value_index(obj);
     let mut frames = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
+        if !progress(i, items.len()) {
+            break;
+        }
         let mut frame = read_frame_item(obj, item.as_ref(), i as i64, spatial, &doc.geometry);
         if frame.segment_number == 0 && doc.segments.len() == 1 {
             frame.segment_number = doc.segments[0].number;

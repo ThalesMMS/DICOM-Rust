@@ -22,7 +22,7 @@ pub use overlay::{
     build_overlay_series, segment_colour,
 };
 pub use stream::{Emit, SeriesWriteResult, SliceSource, StreamOptions, write_series};
-pub const ERR_INVALID: &str = "dicom/imagebuild: invalid image";
+pub const ERR_INVALID: &str = "imagebuild: invalid image";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
     pub message: String,
@@ -99,7 +99,7 @@ pub struct Rescale {
 impl Rescale {
     fn plus_v(&self) -> String {
         format!(
-            "{{Slope:{} Intercept:{}}}",
+            "{{slope: {} intercept: {}}}",
             float_v(self.slope),
             float_v(self.intercept)
         )

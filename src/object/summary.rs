@@ -103,11 +103,11 @@ fn truncate_summary_value(value: &[u8], max: i64) -> Vec<u8> {
             b"...".to_vec()
         };
     }
-    let runes = crate::textfmt::runes(value);
-    if runes.len() as i64 <= max {
+    let chars = crate::textfmt::decode_chars(value);
+    if chars.len() as i64 <= max {
         return value.to_vec();
     }
-    let mut out: String = runes[..max as usize].iter().collect();
+    let mut out: String = chars[..max as usize].iter().collect();
     out.push_str("...");
     out.into_bytes()
 }

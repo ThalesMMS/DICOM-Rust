@@ -161,10 +161,6 @@ fn ellipse_contains(bbox: Option<(f64, f64, f64, f64)>, x: i64, y: i64) -> bool 
     let dy = (y as f64 - cy) / ry;
     dx * dx + dy * dy <= 1.0
 }
-#[allow(dead_code)]
-pub(crate) fn roi_point_in_polygon(x: i64, y: i64, pts: &[ImagePoint]) -> bool {
-    point_in_polygon_even_odd(x as f64, y as f64, &image_points_to_point_2d(pts))
-}
 pub(crate) fn point_in_polygon_even_odd(px: f64, py: f64, pts: &[Point2D]) -> bool {
     if pts.len() < 3 {
         return false;

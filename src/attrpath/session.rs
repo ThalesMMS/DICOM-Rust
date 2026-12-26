@@ -221,10 +221,7 @@ fn session_error(err: Error) -> Error {
         | Kind::Syntax
         | Kind::Value => Error {
             kind: err.kind,
-            text: format!(
-                "dicom/attrpath: bounded operation failed: {}",
-                err.kind.text()
-            ),
+            text: format!("attrpath: bounded operation failed: {}", err.kind.text()),
         },
         _ => invalid(),
     }

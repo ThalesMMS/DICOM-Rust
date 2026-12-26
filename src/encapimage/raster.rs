@@ -628,7 +628,7 @@ pub fn encode_bmp24(w: &mut dyn Write, img: &Rgba8Image) -> Result<(), Error> {
 fn write_bmp_bytes(w: &mut dyn Write, bytes: &[u8]) -> Result<(), Error> {
     match w.write(bytes) {
         Ok(n) if n == bytes.len() => Ok(()),
-        Ok(_) => Err(Error::other("short write")),
+        Ok(_) => Err(Error::other("incomplete write")),
         Err(err) => Err(Error::other(err)),
     }
 }

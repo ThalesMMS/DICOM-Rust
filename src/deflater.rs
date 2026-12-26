@@ -201,7 +201,10 @@ impl HuffmanEncoder {
         h
     }
     fn bit_counts(&mut self, n: usize, max_bits: i32) -> Vec<i32> {
-        assert!(max_bits < MAX_BITS_LIMIT as i32, "flate: maxBits too large");
+        assert!(
+            max_bits < MAX_BITS_LIMIT as i32,
+            "the code length limit is too large"
+        );
         let list = &mut self.freqcache;
         let n32 = n as i32;
         list[n] = MAX_NODE;
@@ -644,8 +647,8 @@ impl HuffmanBitWriter {
                 extra_bits += i64::from(self.literal_freq[lc])
                     * i64::from(LENGTH_EXTRA_BITS[lc - LENGTH_CODES_START]);
             }
-            for oc in 4..num_offsets {
-                extra_bits += i64::from(self.offset_freq[oc]) * i64::from(OFFSET_EXTRA_BITS[oc]);
+            for (oc, &bits) in OFFSET_EXTRA_BITS[..num_offsets].iter().enumerate().skip(4) {
+                extra_bits += i64::from(self.offset_freq[oc]) * i64::from(bits);
             }
         }
         let mut enc = Enc::Fixed;
@@ -1018,9 +1021,7 @@ impl Writer {
                 d.mode = Mode::Deflate;
             }
             _ => {
-                return Err(format!(
-                    "flate: invalid compression level {level}: want value in range [-2, 9]"
-                ));
+                return Err(format!("compression level {level} is outside -2 to 9"));
             }
         }
         Ok(d)
@@ -1181,7 +1182,10 @@ impl Writer {
         self.max_insert_index = self.window_end - (MIN_MATCH_LENGTH - 1);
         let skip_never = self.cl.fast_skip_hashing == SKIP_NEVER;
         loop {
-            assert!(self.index <= self.window_end, "index > windowEnd");
+            assert!(
+                self.index <= self.window_end,
+                "the index is past the end of the window"
+            );
             let lookahead = self.window_end - self.index;
             if lookahead < MIN_MATCH_LENGTH + MAX_MATCH_LENGTH {
                 if !self.sync {
@@ -1306,7 +1310,7 @@ impl Writer {
     }
     pub fn write(&mut self, mut b: &[u8]) -> Result<usize, String> {
         if self.closed {
-            return Err("flate: closed writer".to_string());
+            return Err("the deflate stream is closed".to_string());
         }
         let n = b.len();
         while !b.is_empty() {
@@ -1318,7 +1322,7 @@ impl Writer {
     }
     pub fn flush(&mut self) -> Result<(), String> {
         if self.closed {
-            return Err("flate: closed writer".to_string());
+            return Err("the deflate stream is closed".to_string());
         }
         self.sync = true;
         self.step();

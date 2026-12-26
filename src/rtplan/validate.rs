@@ -813,7 +813,7 @@ pub(crate) fn validate_family_devices(
                         format!("a jaw has {} pairs, want 1", device.pairs),
                     );
                 }
-                if !device.leaf_boundaries.is_nil() {
+                if !device.leaf_boundaries.is_missing() {
                     r.warn(
                         join(&device_path, tagLeafPositionBoundaries),
                         "jaws have no leaf position boundaries",

@@ -375,7 +375,7 @@ impl<'a> Progressive<'a, '_> {
                         let category = match category {
                             Ok(c) if c <= 15 => c,
                             Ok(_) => {
-                                return Err("invalid progressive DC category: <nil>".into());
+                                return Err("invalid progressive DC category".into());
                             }
                             Err(e) => return Err(format!("invalid progressive DC category: {e}")),
                         };

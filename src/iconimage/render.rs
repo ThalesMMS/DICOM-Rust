@@ -82,7 +82,7 @@ pub(super) fn auto_window(frame: &Frame) -> Option<WindowLevel> {
         }
         StoredSampleReader::new(bits, stored, high, signed, frame.big_endian).ok()?
     } else {
-        StoredSampleReader::legacy(bits, stored, high, signed, frame.big_endian)
+        StoredSampleReader::lenient(bits, stored, high, signed, frame.big_endian)
     };
     let (mut lo, mut hi, mut total) = (i64::MAX, i64::MIN, 0i64);
     for i in 0..rows * columns {

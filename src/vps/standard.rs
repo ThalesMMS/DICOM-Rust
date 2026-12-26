@@ -141,11 +141,7 @@ pub(super) fn write_standard(state: &State) -> Result<File, Error> {
     }
     finish(state, elements)
 }
-pub(super) fn read_standard(
-    obj: &Object,
-    sop_class_uid: &str,
-    options: ReadOptions,
-) -> Result<State, Error> {
+pub(super) fn read_standard(obj: &Object, sop_class_uid: &str) -> Result<State, Error> {
     if obj.has(TAG_REFERENCED_SPATIAL_REGISTRATION_SEQUENCE) {
         return Err(Error::unsupported(
             "Referenced Spatial Registration Sequence",
@@ -169,7 +165,7 @@ pub(super) fn read_standard(
         TAG_GLOBAL_CROPPING_SPECIFICATION_INDEX,
         "Global Crop",
     )?;
-    state.cropping_specifications = read_cropping_specifications(obj, options)?;
+    state.cropping_specifications = read_cropping_specifications(obj)?;
     if is_mpr_sop_class(sop_class_uid) {
         state.mpr_geometry = Some(read_mpr_geometry(obj)?);
     } else {
@@ -177,7 +173,7 @@ pub(super) fn read_standard(
         state.rendering_method = clean_cs(obj, TAG_RENDERING_METHOD);
         state.volume_render_geometry = Some(geometry?);
     }
-    state.display = Some(read_display(obj, sop_class_uid, options)?);
+    state.display = Some(read_display(obj, sop_class_uid)?);
     state.shading = read_shading(obj)?;
     validate_standard_state_with_frame_requirement(&state, false)?;
     state.camera = camera_from_volume_geometry(state.volume_render_geometry.as_ref());
@@ -956,10 +952,7 @@ fn read_crop_selection(
         _ => Err(Error::invalid(format!("{label} must be YES or NO"))),
     }
 }
-fn read_cropping_specifications(
-    obj: &Object,
-    options: ReadOptions,
-) -> Result<Vec<CroppingSpecification>, Error> {
+fn read_cropping_specifications(obj: &Object) -> Result<Vec<CroppingSpecification>, Error> {
     let items = d::sequence(obj, TAG_VOLUME_CROPPING_SEQUENCE);
     let mut out = Vec::with_capacity(items.len());
     for item in &items {
@@ -980,11 +973,7 @@ fn read_cropping_specifications(
         if v.len() != 6 {
             return Err(Error::invalid("BOUNDING_BOX crop must contain six values"));
         }
-        let bounding_box = if options.legacy_interleaved_bounding_box {
-            [v[0], v[1], v[2], v[3], v[4], v[5]]
-        } else {
-            [v[0], v[3], v[1], v[4], v[2], v[5]]
-        };
+        let bounding_box = [v[0], v[3], v[1], v[4], v[2], v[5]];
         out.push(CroppingSpecification {
             number: d::int(item, TAG_CROPPING_SPECIFICATION_NUMBER),
             method,
@@ -1057,7 +1046,7 @@ fn read_volume_geometry(obj: &Object) -> Result<VolumeRenderGeometry, Error> {
     g.field_of_view.copy_from_slice(&values);
     Ok(g)
 }
-fn read_display(obj: &Object, sop_class_uid: &str, options: ReadOptions) -> Result<Display, Error> {
+fn read_display(obj: &Object, sop_class_uid: &str) -> Result<Display, Error> {
     let mut display = Display {
         pixel_presentation: clean_cs(obj, TAG_PIXEL_PRESENTATION),
         ..Default::default()
@@ -1114,7 +1103,7 @@ fn read_display(obj: &Object, sop_class_uid: &str, options: ReadOptions) -> Resu
         }
         if component.alpha_transfer_function == ALPHA_TRANSFER_TABLE {
             component.alpha_palette =
-                read_classification_alpha(item, component.palette_descriptor, options)?;
+                read_classification_alpha(item, component.palette_descriptor)?;
         }
         display.classification.push(component);
     }
@@ -1173,20 +1162,10 @@ fn read_classification_palette(obj: &Object, tag: Tag, name: &str) -> Result<Vec
         ))),
     }
 }
-fn read_classification_alpha(
-    obj: &Object,
-    rgb: [u16; 3],
-    options: ReadOptions,
-) -> Result<Vec<u16>, Error> {
+fn read_classification_alpha(obj: &Object, rgb: [u16; 3]) -> Result<Vec<u16>, Error> {
     let descriptor = ints(obj, TAG_ALPHA_PALETTE_DESCRIPTOR);
-    if options.legacy_missing_alpha_descriptor && !obj.has(TAG_ALPHA_PALETTE_DESCRIPTOR) {
-        return read_classification_palette(obj, TAG_ALPHA_PALETTE_DATA, "alpha");
-    }
     if descriptor.len() != 3 || descriptor[0] != rgb[0] as i64 || descriptor[1] != rgb[1] as i64 {
         return Err(Error::invalid("alpha palette descriptor differs from RGB"));
-    }
-    if descriptor[2] == 16 && options.legacy_sixteen_bit_alpha {
-        return read_classification_palette(obj, TAG_ALPHA_PALETTE_DATA, "alpha");
     }
     if descriptor[2] != 8 {
         return Err(Error::invalid(

@@ -76,11 +76,11 @@ fn words(values: &[u16]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 #[test]
-fn high_bit_zero_decodes_like_its_high_bit_eleven_twin() {
+fn high_bit_zero_decodes_like_high_bit_eleven() {
     let pixels = words(&[0x0000, 0x0123, 0x0fff, 0xf800, 0x5a5a, 0x0800]);
-    let twin = image(false, (2, 3), (16, 12, 11), pixels.clone());
+    let plain = image(false, (2, 3), (16, 12, 11), pixels.clone());
     let zero = image(false, (2, 3), (16, 12, 0), pixels);
-    let (want, _) = decoded(&twin, EXPLICIT_LE, &DecodeRecovery::default()).unwrap();
+    let (want, _) = decoded(&plain, EXPLICIT_LE, &DecodeRecovery::default()).unwrap();
     assert_eq!(want, [0x000, 0x123, 0xfff, 0x800, 0xa5a, 0x800]);
     let strict = decoded(&zero, EXPLICIT_LE, &DecodeRecovery::default()).unwrap_err();
     assert!(strict.contains("HighBit"), "{strict}");

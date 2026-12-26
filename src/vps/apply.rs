@@ -28,7 +28,7 @@ pub struct AppliedState {
 }
 pub fn apply(state: Option<&State>) -> Result<AppliedState, Error> {
     let Some(state) = state else {
-        return Err(Error::invalid("state is nil"));
+        return Err(Error::invalid("state is missing"));
     };
     if has_standard_state(state) {
         validate_standard_state(state)?;

@@ -17,7 +17,7 @@ fn volume() -> Arc<Volume> {
     let (cols, rows, depth) = SIZE;
     let window = WindowLevel::new(40.0, 400.0);
     let mut stack = Stack::new(Vec::new());
-    stack.uid = "1.2.826.0.1.3680043.10.1561.21".into();
+    stack.uid = "1.2.826.0.1.3680043.10.1010.21".into();
     stack.default_window = window.clone();
     stack.pixel_spacing = vec![0.8, 0.8];
     stack.slice_thickness = 1.5;
@@ -31,7 +31,7 @@ fn volume() -> Arc<Volume> {
         }
         let position = Vec3::new(-10.0, -12.0, 5.0 + z as f64 * 1.5);
         stack.frames.push(Some(Arc::new(Frame {
-            sop_instance_uid: format!("1.2.826.0.1.3680043.10.1561.21.{}", z + 1),
+            sop_instance_uid: format!("1.2.826.0.1.3680043.10.1010.21.{}", z + 1),
             metadata: Metadata {
                 rows: rows as u16,
                 columns: cols as u16,

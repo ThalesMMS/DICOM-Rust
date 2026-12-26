@@ -246,9 +246,9 @@ impl Transform {
         }
     }
     fn is_srgb_like(&self) -> bool {
-        for r in 0..3 {
-            for c in 0..3 {
-                if (self.matrix[r][c] - SRGB_COLORANTS[r][c]).abs() > 1e-3 {
+        for (row, colorants) in self.matrix.iter().zip(SRGB_COLORANTS) {
+            for (&value, colorant) in row.iter().zip(colorants) {
+                if (value - colorant).abs() > 1e-3 {
                     return false;
                 }
             }

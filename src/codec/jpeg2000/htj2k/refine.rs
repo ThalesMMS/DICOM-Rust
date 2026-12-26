@@ -172,7 +172,7 @@ pub(crate) fn refine(
             };
             let halves = (2 * m + 1) << q;
             if halves >= limit {
-                return Err(Error::malformed("refined value past what an int32 holds"));
+                return Err(Error::malformed("refined value outside the 32-bit range"));
             }
             values[k] = if negative {
                 -(halves as i32)

@@ -145,8 +145,8 @@ pub fn write_comparison_pngs(
     }
     let mut paths = Vec::with_capacity(3);
     for (suffix, source) in [
-        ("test", PngSource::Nrgba(test)),
-        ("baseline", PngSource::Nrgba(baseline)),
+        ("test", PngSource::StraightRgba(test)),
+        ("baseline", PngSource::StraightRgba(baseline)),
         ("diff", PngSource::Gray(&diff)),
     ] {
         let encoded = encode_png(source, w, h).map_err(|e| Error::other(e.to_string()))?;

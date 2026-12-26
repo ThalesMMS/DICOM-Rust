@@ -269,7 +269,7 @@ impl SoftcopyState {
 }
 pub fn read_softcopy(obj: Option<&Object>) -> Result<SoftcopyState, Error> {
     let Some(obj) = obj else {
-        return Err(invalid("dataset is nil"));
+        return Err(invalid("dataset is missing"));
     };
     let sop_class_uid = dio::clean_uid(obj, dio::TAG_SOP_CLASS_UID);
     let Some(class) = SoftcopyClass::of(&sop_class_uid) else {

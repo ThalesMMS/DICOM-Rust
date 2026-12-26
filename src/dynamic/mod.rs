@@ -21,13 +21,13 @@ const MILLISECOND: Duration = 1_000_000;
 pub struct Instant(pub i128);
 impl Default for Instant {
     fn default() -> Self {
-        Instant(GO_ZERO_TIME)
+        Instant(ZERO_TIME)
     }
 }
-const GO_ZERO_TIME: i128 = -62_135_596_800 * 1_000_000_000;
+const ZERO_TIME: i128 = -62_135_596_800 * 1_000_000_000;
 impl Instant {
     pub fn is_zero(self) -> bool {
-        self.0 == GO_ZERO_TIME
+        self.0 == ZERO_TIME
     }
     #[allow(clippy::should_implement_trait)]
     pub fn sub(self, u: Instant) -> Duration {

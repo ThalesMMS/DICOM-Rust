@@ -176,7 +176,7 @@ pub fn validate_relationships(
     let Some(document) = document else {
         return (
             ValidationReport::default(),
-            Some(SrError::invalid_document(": document is nil")),
+            Some(SrError::invalid_document(": document is missing")),
         );
     };
     let Some(iod) = lookup_relationship_iod(&document.sop_class_uid) else {

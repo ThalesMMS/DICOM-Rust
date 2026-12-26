@@ -1,5 +1,5 @@
 use super::frames::{DecompressLimits, FrameReader, limit_error, sample_format_error};
-use super::plan9::PLAN9;
+use super::palette::ICON_PALETTE;
 use super::{Error, ErrorKind, Image, TAG_ICON_IMAGE_SEQUENCE, representative_frame_index};
 use crate::display::{
     self, ColorFrame, GrayImage, LutOptions, PixelFormat, StoredSampleReader, VoiByteMapper,
@@ -142,7 +142,7 @@ pub fn generate(file: &File, options: &GenerateOptions) -> Result<Element, Error
     let (pixels, colors) = if gray {
         (scaled, false)
     } else {
-        (to_plan9(&scaled), true)
+        (to_icon_palette(&scaled), true)
     };
     Ok(generated_sequence(
         pixels,
@@ -236,7 +236,7 @@ fn preflight(obj: &Object, m: &Metadata, limits: &DecompressLimits) -> Result<()
     sample_reader(m, obj.value_big_endian())?;
     if m.number_of_frames > limits.max_frames {
         return Err(limit_error(
-            "MaxFrames",
+            "max_frames",
             m.number_of_frames,
             limits.max_frames,
         ));
@@ -248,7 +248,7 @@ fn preflight(obj: &Object, m: &Metadata, limits: &DecompressLimits) -> Result<()
         } else {
             i64::MAX
         };
-        return Err(limit_error("MaxPixels", actual, limits.max_pixels));
+        return Err(limit_error("max_pixels", actual, limits.max_pixels));
     }
     let bytes = total_size(m);
     if bytes <= 0 {
@@ -256,7 +256,7 @@ fn preflight(obj: &Object, m: &Metadata, limits: &DecompressLimits) -> Result<()
     }
     if bytes > limits.max_native_bytes {
         return Err(limit_error(
-            "MaxNativeBytes",
+            "max_native_bytes",
             bytes,
             limits.max_native_bytes,
         ));
@@ -276,7 +276,7 @@ fn preflight_input(obj: &Object, m: &Metadata, opts: &GenerateOptions) -> Result
         } => {
             if fragments.len() as i64 > opts.max_fragments {
                 return Err(limit_error(
-                    "MaxFragments",
+                    "max_fragments",
                     fragments.len() as i64,
                     opts.max_fragments,
                 ));
@@ -285,7 +285,7 @@ fn preflight_input(obj: &Object, m: &Metadata, opts: &GenerateOptions) -> Result
             for f in fragments {
                 if f.len() as i64 > opts.limits.max_input_bytes - input {
                     return Err(limit_error(
-                        "MaxInputBytes",
+                        "max_input_bytes",
                         i64::MAX,
                         opts.limits.max_input_bytes,
                     ));
@@ -297,7 +297,7 @@ fn preflight_input(obj: &Object, m: &Metadata, opts: &GenerateOptions) -> Result
     };
     if input > opts.limits.max_input_bytes {
         return Err(limit_error(
-            "MaxInputBytes",
+            "max_input_bytes",
             input,
             opts.limits.max_input_bytes,
         ));
@@ -608,7 +608,7 @@ fn fit_icon(img: &Image, width: usize, height: usize, aspect: f64, gray: bool) -
     }
     out
 }
-fn to_plan9(rgba: &[u8]) -> Vec<u8> {
+fn to_icon_palette(rgba: &[u8]) -> Vec<u8> {
     let sq = |x: i32, y: i32| {
         let d = (x - y) as u32;
         d.wrapping_mul(d) >> 2
@@ -624,7 +624,7 @@ fn to_plan9(rgba: &[u8]) -> Vec<u8> {
                 i32::from(p[3]) * 0x101,
             );
             let mut best = (0usize, u32::MAX);
-            for (index, c) in PLAN9.iter().enumerate() {
+            for (index, c) in ICON_PALETTE.iter().enumerate() {
                 let sum = sq(er, i32::from(c[0]) * 0x101)
                     .wrapping_add(sq(eg, i32::from(c[1]) * 0x101))
                     .wrapping_add(sq(eb, i32::from(c[2]) * 0x101))
@@ -695,7 +695,7 @@ fn generated_sequence(
             elements.push(us(Tag::new(0x0028, 0x1101 + ch), &[256, 0, 8]));
         }
         for ch in 0..3usize {
-            let entries: Vec<u16> = PLAN9.iter().map(|c| u16::from(c[ch])).collect();
+            let entries: Vec<u16> = ICON_PALETTE.iter().map(|c| u16::from(c[ch])).collect();
             let mut data = display::encode_lut_data(&entries, 8);
             if big_endian {
                 for pair in data.as_chunks_mut::<2>().0 {

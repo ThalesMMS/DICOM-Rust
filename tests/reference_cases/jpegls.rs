@@ -44,17 +44,12 @@ fn codec(near: bool) -> Codec {
     }
 }
 fn frames_json(frames: DecodedFrames) -> serde_json::Value {
-    let diagnostics = if frames.diagnostics.is_empty() {
-        serde_json::Value::Null
-    } else {
-        json!(frames.diagnostics)
-    };
     json!({
         "data": ints(frames.data.first().map(Vec::as_slice).unwrap_or(&[])),
         "rows": frames.rows,
         "columns": frames.columns,
         "photometric": frames.photometric_interpretation,
-        "diagnostics": diagnostics,
+        "diagnostics": frames.diagnostics,
     })
 }
 pub fn decode(
@@ -233,7 +228,7 @@ pub fn inspect(data: Vec<i64>, max_bytes: i64, hp: bool) -> Result<serde_json::V
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Decode" => {
+        "decode" => {
             let out = decode(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -251,7 +246,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "DecodeRegion" => {
+        "decode_region" => {
             let out = decode_region(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -272,7 +267,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Encode" => {
+        "encode" => {
             let out = encode(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -291,11 +286,11 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "EncoderCapabilities" => {
+        "encoder_capabilities" => {
             let out = encoder_capabilities(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Inspect" => {
+        "inspect" => {
             let out = inspect(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

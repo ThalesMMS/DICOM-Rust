@@ -174,12 +174,9 @@ impl Watershed<'_> {
         Ok(())
     }
     fn meyer(&mut self, ctx: Option<&dyn Cancellation>, markers: &[u16]) -> Result<(), Error> {
-        self.status = vec![false; self.labels.len()];
-        for i in 0..self.status.len() {
-            if self.is_blocked(i) || markers[i] != 0 {
-                self.status[i] = true;
-            }
-        }
+        self.status = (0..self.labels.len())
+            .map(|i| self.is_blocked(i) || markers[i] != 0)
+            .collect();
         for (i, &l) in markers.iter().enumerate() {
             if l == 0 {
                 continue;

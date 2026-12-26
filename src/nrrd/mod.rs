@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::needless_range_loop)]
 pub mod read;
-pub mod slicer;
+pub mod segments;
 pub mod write;
 use crate::dicomdir::pathrules;
 use crate::metaimage::{lossy_text, to_lower};
@@ -10,9 +10,9 @@ use crate::nifti::label_table::{fields, trim_space};
 use crate::numtext;
 use crate::object::error::quote_bytes;
 pub use read::{Image, ReadOptions, read, read_file};
-pub use slicer::{
-    CodedEntry, SegDocumentError, SegmentDef, SlicerSegment, SlicerSegmentMask, new_slicer_segment,
-    pack_slicer_segmentation, write_slicer_segmentation,
+pub use segments::{
+    CodedEntry, LabelmapSegment, LabelmapSegmentMask, SegDocumentError, SegmentDef,
+    new_labelmap_segment, pack_segmentation, write_segmentation,
 };
 use std::collections::BTreeMap;
 use std::fmt;

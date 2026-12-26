@@ -142,7 +142,7 @@ pub struct Observer {
 pub fn default_observer() -> Observer {
     Observer {
         device_uid: DEFAULT_OBSERVER_DEVICE_UID.into(),
-        device_name: "dcm-rust".into(),
+        device_name: "dicom-rust".into(),
         ..Default::default()
     }
 }
@@ -175,7 +175,6 @@ pub struct MeasurementReport {
     pub image_library_read_projection: bool,
     pub groups: Vec<MeasurementGroup>,
     pub coded_evaluations: Vec<(CodedEntry, CodedEntry)>,
-    pub legacy: bool,
     pub common: DerivedCommon,
 }
 fn ds(elements: Vec<crate::object::Element>) -> DataSet {
@@ -186,7 +185,7 @@ fn invalid_report(suffix: &str) -> SrError {
 }
 pub fn write_measurement_report(report: Option<&MeasurementReport>) -> Result<File, SrError> {
     let Some(report) = report else {
-        return Err(invalid_report(": report is nil"));
+        return Err(invalid_report(": report is missing"));
     };
     let sop_class_uid = if report.sop_class_uid.is_empty() {
         COMPREHENSIVE_3D_SR_STORAGE
@@ -671,7 +670,6 @@ pub fn read_measurement_report(obj: Option<&Object>) -> Result<MeasurementReport
             let group = read_measurement_group(&mut dec, child)
                 .map_err(|e| e.prefixed(&format!("measurement group {index}: ")))?;
             report.groups.push(group);
-            report.legacy = true;
         }
     }
     if let Some(o) = observer {

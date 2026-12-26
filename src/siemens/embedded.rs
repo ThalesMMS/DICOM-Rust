@@ -18,11 +18,11 @@ pub enum EmbeddedKind {
 impl EmbeddedKind {
     pub fn text(self) -> &'static str {
         match self {
-            EmbeddedKind::NoDataset => "dicom/siemens: no embedded CSA dataset",
-            EmbeddedKind::Invalid => "dicom/siemens: invalid embedded CSA dataset",
-            EmbeddedKind::Limit => "dicom/siemens: embedded CSA dataset exceeds limits",
-            EmbeddedKind::Ambiguous => "dicom/siemens: ambiguous embedded CSA dataset",
-            EmbeddedKind::Canceled => "context canceled",
+            EmbeddedKind::NoDataset => "siemens: no embedded CSA dataset",
+            EmbeddedKind::Invalid => "siemens: invalid embedded CSA dataset",
+            EmbeddedKind::Limit => "siemens: embedded CSA dataset exceeds limits",
+            EmbeddedKind::Ambiguous => "siemens: ambiguous embedded CSA dataset",
+            EmbeddedKind::Canceled => "canceled",
         }
     }
 }
@@ -71,7 +71,7 @@ impl fmt::Display for EmbeddedError {
         if self.is_located() {
             return write!(
                 f,
-                "dicom/siemens: embedded dataset element {} value {}: {}",
+                "siemens: embedded dataset element {} value {}: {}",
                 self.element_index, self.value_index, self.stage
             );
         }
@@ -305,7 +305,7 @@ fn decode(
             return Err(at(
                 "invalid base64",
                 EmbeddedKind::Invalid,
-                Some(format!("illegal base64 data at input byte {offset}")),
+                Some(format!("malformed base64 at byte {offset}")),
             ));
         }
     };

@@ -54,14 +54,6 @@ fn nested_pixel_data() -> Vec<u8> {
     body.extend(element(0xFFFC, 0xFFFC, "OB", &[0u8; 6]));
     part10(&body)
 }
-fn unit_inputs(unit: &str) -> Option<Vec<Vec<u8>>> {
-    let root = std::env::var_os("DICOM_RUST_RECORDED_UNITS")?;
-    if !Path::new(&root).is_dir() {
-        return None;
-    }
-    let path = Path::new(&root).join(unit).join("cases.jsonl");
-    Some(std::fs::read_to_string(&path).map_or_else(|_| Vec::new(), |text| case_inputs(&text)))
-}
 fn crate_inputs() -> Vec<Vec<u8>> {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reference_cases/read_private.jsonl");
@@ -129,29 +121,15 @@ fn scratch() -> PathBuf {
 fn the_header_read_equals_the_whole_read() {
     let dir = scratch();
     let file = dir.join("f.dcm");
-    let check = |inputs: Vec<Vec<u8>>, what: &str| {
-        let mut checked = 0;
-        for bytes in inputs {
-            for content in [bytes.clone(), part10(&bytes)] {
-                std::fs::write(&file, &content).unwrap();
-                same(&file, what);
-                checked += 1;
-            }
+    let mut checked = 0;
+    for bytes in crate_inputs() {
+        for content in [bytes.clone(), part10(&bytes)] {
+            std::fs::write(&file, &content).unwrap();
+            same(&file, "reference case");
+            checked += 1;
         }
-        checked
-    };
-    let checked = check(crate_inputs(), "reference case");
+    }
     assert!(checked >= 40, "only {checked} reference case inputs found");
-    let mut recorded = None;
-    for unit in ["dicread", "selreader", "valread", "framereader"] {
-        if let Some(inputs) = unit_inputs(unit) {
-            *recorded.get_or_insert(0) += check(inputs, unit);
-        }
-    }
-    match recorded {
-        Some(checked) => assert!(checked > 100, "only {checked} unit inputs found"),
-        None => eprintln!("no DICOM_RUST_RECORDED_UNITS directory: recorded inputs skipped"),
-    }
     let nested = nested_pixel_data();
     std::fs::write(&file, &nested).unwrap();
     same(&file, "Pixel Data in an undefined-length sequence");

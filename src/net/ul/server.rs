@@ -11,7 +11,7 @@ use super::observability::{OperationalState, RawPduDispatcher, validate_observab
 use super::pdu::*;
 use crate::net::telemetry::{AssociationRole, Dispatcher};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 mod accept_retry;
@@ -75,6 +75,8 @@ struct Entry {
 }
 struct Shared {
     counters: Counters,
+    waiting: AtomicUsize,
+    rejecting: AtomicUsize,
     slots: (Mutex<usize>, Condvar),
     max: usize,
     connections: Mutex<HashMap<u64, Entry>>,
@@ -90,10 +92,12 @@ struct Shared {
     #[cfg(test)]
     failing_spawns: std::sync::atomic::AtomicUsize,
 }
+#[derive(Clone)]
 pub struct AssociationServer {
     listener: Arc<Listener>,
     options: AssociationServerOptions,
     shared: Arc<Shared>,
+    first_byte: Option<Nanos>,
 }
 impl AssociationServer {
     pub fn new(
@@ -101,7 +105,7 @@ impl AssociationServer {
         mut options: AssociationServerOptions,
     ) -> Result<AssociationServer> {
         if options.handler.is_none() {
-            return Err(Error::other("dicom ul: nil association handler"));
+            return Err(Error::other("dicom ul: missing association handler"));
         }
         if options.max_concurrent_associations < 0 {
             return Err(Error::other(
@@ -148,8 +152,11 @@ impl AssociationServer {
         Ok(AssociationServer {
             listener,
             options,
+            first_byte: None,
             shared: Arc::new(Shared {
                 counters: Counters::default(),
+                waiting: AtomicUsize::new(0),
+                rejecting: AtomicUsize::new(0),
                 slots: (Mutex::new(0), Condvar::new()),
                 max,
                 connections: Mutex::new(HashMap::new()),
@@ -254,13 +261,92 @@ impl AssociationServer {
         *used = used.saturating_sub(1);
         cond.notify_all();
     }
+    pub fn with_first_byte_wait(mut self, timeout: Nanos) -> Self {
+        self.first_byte = Some(if timeout.0 > 0 {
+            timeout
+        } else {
+            Nanos::from_secs(30)
+        });
+        self
+    }
+    pub fn waiting_for_first_byte(&self) -> usize {
+        self.shared.waiting.load(Ordering::Acquire)
+    }
+    fn wait_for_first_byte(&self, ctx: &Ctx, conn: Arc<Conn>, timeout: Nanos) {
+        if self.shared.waiting.fetch_add(1, Ordering::AcqRel) >= 64 {
+            self.shared.waiting.fetch_sub(1, Ordering::AcqRel);
+            conn.close();
+            return;
+        }
+        *self
+            .shared
+            .running
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) += 1;
+        let owner = self.clone();
+        let connection = conn.clone();
+        let serve = ctx.clone();
+        let wait = ctx
+            .with_cancel(&self.shared.stop_negotiating)
+            .with_optional_timeout(timeout);
+        if let Err(error) = self.spawn_worker(move || {
+            let mut first = [0];
+            let ready = matches!(connection.raw_read(&mut first, &wait), Ok(1));
+            owner.shared.waiting.fetch_sub(1, Ordering::AcqRel);
+            if ready && wait.err().is_none() && !owner.shared.stopped.load(Ordering::Acquire) {
+                connection.set_prefetched(first.to_vec());
+                if owner.try_acquire_slot() {
+                    owner.start_connection(&serve, connection);
+                } else {
+                    if owner.shared.rejecting.fetch_add(1, Ordering::AcqRel) < 2 {
+                        let request = serve
+                            .with_cancel(&owner.shared.stop_negotiating)
+                            .with_optional_timeout(owner.options.accept.negotiation_timeout);
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            Self::reject_saturated(
+                                &owner.shared,
+                                &owner.options.accept,
+                                &request,
+                                &connection,
+                            );
+                        }));
+                        if result.is_err() {
+                            owner
+                                .shared
+                                .counters
+                                .negotiation_panics
+                                .fetch_add(1, Ordering::SeqCst);
+                        }
+                    }
+                    owner.shared.rejecting.fetch_sub(1, Ordering::AcqRel);
+                    connection.close();
+                }
+            } else {
+                let expired = wait.err() == Some(Kind::DeadlineExceeded) && serve.err().is_none();
+                connection.close();
+                if expired {
+                    owner.report_accept_error(&Error::other(format!(
+                        "DICOM first byte timed out from {}",
+                        connection.peer_addr()
+                    )));
+                }
+            }
+            Self::end_worker(&owner.shared);
+        }) {
+            self.shared.waiting.fetch_sub(1, Ordering::AcqRel);
+            Self::end_worker(&self.shared);
+            conn.close();
+            self.report_accept_error(&Error::other(format!("DICOM wait worker: {error}")));
+        }
+    }
     fn accept_loop(&self, ctx: &Ctx) -> Result<()> {
         let mut backoff = AcceptBackoff::default();
         loop {
             let backpressure = self.options.saturation_policy == SaturationPolicy::Backpressure;
             if backpressure {
                 self.acquire_slot(ctx)?;
-            } else {
+            } else if self.first_byte.is_none() {
                 let (lock, cond) = &self.shared.running;
                 let mut n = lock.lock().unwrap_or_else(PoisonError::into_inner);
                 while *n >= self.shared.max.saturating_add(2) {
@@ -293,7 +379,9 @@ impl AssociationServer {
                     continue;
                 }
             };
-            if backpressure || self.try_acquire_slot() {
+            if !backpressure && let Some(timeout) = self.first_byte {
+                self.wait_for_first_byte(ctx, conn, timeout);
+            } else if backpressure || self.try_acquire_slot() {
                 self.start_connection(ctx, conn);
             } else {
                 self.start_rejection(ctx, conn);

@@ -37,10 +37,36 @@
         "src/charset/codec.rs",
         "src/charset/japanese.rs",
         "src/charset/lookup.rs",
-        "src/hl7/charset.rs"
+        "src/hl7/charset.rs",
+        "src/nifti/bzip2.rs",
+        "src/render/movie.rs",
+        "src/fixed_font.rs",
+        "src/iconimage/palette.rs",
+        "src/iconimage/generate.rs",
+        "src/dcmtime.rs",
+        "src/display/gsdf.rs",
+        "src/siemens/ascconv.rs",
+        "src/optimize/nelder_mead.rs",
+        "src/dsig/trust.rs",
+        "src/hl7/xml.rs",
+        "src/dicomxml/mod.rs",
+        "src/object/bulk.rs",
+        "src/clinicalresult/fhir.rs",
+        "src/jpip/policy.rs",
+        "src/jpip/server.rs",
+        "src/net/audit/mod.rs",
+        "src/net/dicomweb/http.rs",
+        "src/net/dicomweb/types.rs",
+        "src/net/dicomweb/server/http.rs",
+        "src/net/dicomweb/server/media.rs",
+        "src/net/dicomweb/server/stow.rs",
+        "src/net/netconf/ldapconfig/ber.rs",
+        "src/net/netconf/ldapconfig/dn.rs",
+        "src/net/ul/tls_conn.rs",
+        "src/net/ul/tls_profile.rs"
       ],
       "upstream": {
-        "project": "The Go Programming Language (standard library 1.26; golang.org/x/text v0.21.0; golang.org/x/crypto cryptobyte)",
+        "project": "The Go Programming Language (standard library 1.26; golang.org/x/text v0.21.0; golang.org/x/crypto cryptobyte; golang.org/x/image font/basicfont)",
         "url": "https://go.dev/",
         "revision": "go1.26.4; x/text v0.21.0"
       },
@@ -49,7 +75,7 @@
       "license_files": ["third_party/licenses/BSD-3-Clause.Go-Authors.txt"],
       "notice": "required",
       "status": "ok",
-      "text": "These files translate algorithms of the Go standard library and of golang.org/x/text and golang.org/x/crypto into Rust so that results are byte-identical: the DEFLATE encoder and decoder with zlib and gzip framing, the PNG reader and writer, the baseline/progressive JPEG decoder and baseline encoder, decimal and floating-point parsing and formatting (including the table of powers of ten), quoting of strings, mathematical functions, the seeded pseudo-random source and its tables, path cleaning, JSON and XML tokenizers and printers, URL and media-type parsing, RFC 3339 times, sorting, certificate DER checks and the multi-byte character-set decoders. Modified: translated to Rust, error values adapted."
+      "text": "These files translate algorithms of the Go standard library and of golang.org/x/text, golang.org/x/crypto and golang.org/x/image into Rust, so that the output is reproducible byte for byte: the DEFLATE encoder and decoder with zlib and gzip framing, the bzip2 decoder, the PNG reader and writer, the GIF and LZW writers, the 256-colour palette of icon images with its nearest-colour search, the baseline/progressive JPEG decoder and baseline encoder, decimal and floating-point parsing and formatting (including the table of powers of ten), quoting of strings, mathematical functions, the seeded pseudo-random source and its tables, path cleaning, JSON and XML tokenizers and printers, URL and media-type parsing, calendar arithmetic, RFC 3339 and ASN.1 times, sorting, certificate DER checks and chain verification, the key-pair checks, status and alert texts of TLS and HTTP, chunked bodies, range and entity-tag requests, content sniffing, multipart boundaries, case folding, the Face7x13 glyph rows (from the public domain X11 misc-fixed font) and the multi-byte character-set decoders. In some of the files only the functions for these tasks are translated. Modified: translated to Rust, error values adapted."
     },
     {
       "id": "fdlibm",
@@ -160,9 +186,9 @@
     },
     {
       "id": "itk-ported-filters",
-      "title": "Insight Toolkit (N4 bias correction, histogram matching, grayscale reconstruction, morphological watershed)",
+      "title": "Insight Toolkit (N4 bias correction, histogram matching, anisotropic diffusion, grayscale reconstruction, morphological watershed, 3D thinning, STAPLE, region growing, Crofton estimates)",
       "kind": "translated-code",
-      "paths": ["src/imagefilter/n4.rs", "src/imagefilter/histogram_matching.rs", "src/roi/grayscale_reconstruction.rs", "src/roi/watershed.rs"],
+      "paths": ["src/imagefilter/n4.rs", "src/imagefilter/histogram_matching.rs", "src/imagefilter/edge_preserving.rs", "src/roi/grayscale_reconstruction.rs", "src/roi/watershed.rs", "src/roi/skeleton.rs", "src/roi/consensus.rs", "src/roi/region_growing.rs", "src/roi/shape_crofton.rs"],
       "upstream": {
         "project": "ITK (Insight Toolkit)",
         "url": "https://github.com/InsightSoftwareConsortium/ITK",
@@ -173,13 +199,13 @@
       "license_files": ["third_party/licenses/Apache-2.0.txt", "third_party/licenses/ITK-NOTICE.txt"],
       "notice": "required",
       "status": "ok",
-      "text": "Modified translations of itkN4BiasFieldCorrectionImageFilter, itkBSplineScatteredDataPointSetToImageFilter, itkBSplineControlPointImageFilter, itkHistogramMatchingImageFilter and Histogram::Quantile, itkReconstructionImageFilter, the regional-extrema, h-extrema and fill-hole filters and itkMorphologicalWatershedFromMarkersImageFilter. Changes: rewritten over dense float volumes with explicit neighbour offsets, budgets, cancellation, block-averaged estimation and the input checks listed in each file. Apache-2.0 section 4 requires the licence, ITK's NOTICE and a statement of changes in each modified file."
+      "text": "Modified translations of itkN4BiasFieldCorrectionImageFilter, itkBSplineScatteredDataPointSetToImageFilter, itkBSplineControlPointImageFilter, itkHistogramMatchingImageFilter and Histogram::Quantile, itkReconstructionImageFilter, the regional-extrema, h-extrema and fill-hole filters, itkMorphologicalWatershedFromMarkersImageFilter, itkGradientNDAnisotropicDiffusionFunction, itkCurvatureNDAnisotropicDiffusionFunction, itkBinaryThinningImageFilter3D, itkLabelVotingImageFilter, itkMultiLabelSTAPLEImageFilter, itkSTAPLEImageFilter, itkConfidenceConnectedImageFilter, itkIsolatedConnectedImageFilter and the Crofton perimeter of itkShapeLabelMapFilter. Changes: rewritten over dense float volumes, voxel masks, runs and flat label slices with explicit neighbour offsets, budgets, cancellation, block-averaged estimation and the input checks and differences listed in each file. Apache-2.0 section 4 requires the licence, ITK's NOTICE and a statement of changes in each modified file."
     },
     {
       "id": "itk-vtk-skimage-behaviour",
       "title": "ITK, VTK and scikit-image (behaviour followed, test values reused; no code copied)",
       "kind": "attribution",
-      "paths": ["src/registration/", "src/optimize/", "src/dsa/", "src/spatialreg/", "src/roi/line_profile.rs", "src/roi/livewire.rs", "src/roi/autothreshold/"],
+      "paths": ["src/registration/", "src/optimize/", "src/dsa/", "src/spatialreg/", "src/roi/line_profile.rs", "src/roi/livewire.rs", "src/roi/autothreshold/", "src/roi/shape_stats.rs", "src/roi/resample_labels.rs", "src/roi/voi.rs", "src/imagefilter/vesselness.rs", "src/render/qualification/tolerance_compare.rs"],
       "upstream": {
         "project": "ITK 35b196e1 / 519a94d954; VTK 9.6.2; scikit-image 0.26.0",
         "url": "https://github.com/InsightSoftwareConsortium/ITK ; https://github.com/Kitware/VTK ; https://github.com/scikit-image/scikit-image",
@@ -190,7 +216,7 @@
       "license_files": [],
       "notice": "courtesy",
       "status": "ok",
-      "text": "Registration metrics, optimizers, transform file formats, displacement-field inversion, Bresenham lines, livewire paths and automatic thresholds follow the documented behaviour and conventions of these projects and reuse the expected values of some of their tests. The code is written from the definitions and formats; no source was copied, so no licence notice is required."
+      "text": "Registration metrics, optimizers, transform file formats, displacement-field inversion, Bresenham lines, livewire paths, automatic thresholds, label shape statistics, label resampling, volumes of interest, vesselness measures and the tolerant frame comparison follow the documented behaviour and conventions of these projects and reuse the expected values of some of their tests. The code is written from the definitions and formats; no source was copied, so no licence notice is required."
     },
     {
       "id": "go-dicom-j2k-decoder",
@@ -208,6 +234,57 @@
       "notice": "required",
       "status": "ok",
       "text": "The codestream parser, packet decoder, tag trees, MQ decoder, tier-1 decoder and inverse wavelet transforms are a modified translation of this decoder. Added later from ISO/IEC 15444-1 and 15444-15: every progression order and POC, precincts, code-block styles, PPM/PPT, subsampling, reduction, quality layers, regions, RGN, HT code-blocks and resource limits."
+    },
+    {
+      "id": "suyashkumar-dicom",
+      "title": "suyashkumar/dicom (person names, dates and times)",
+      "kind": "translated-code",
+      "paths": ["src/personname.rs", "src/dcmtime.rs", "src/dcmtime/"],
+      "upstream": {
+        "project": "suyashkumar/dicom, pkg/personname and pkg/dcmtime",
+        "url": "https://github.com/suyashkumar/dicom",
+        "revision": "-"
+      },
+      "copyright": ["Copyright (c) 2020 Suyash Kumar"],
+      "license": "MIT",
+      "license_files": ["third_party/licenses/MIT.suyashkumar-dicom.txt"],
+      "notice": "required",
+      "status": "ok",
+      "text": "The component groups and segments of person names with their trailing null levels, the date, time and datetime values with their precision levels, and the error texts are a modified translation. Added here: range checks, local times, display formats and the builder."
+    },
+    {
+      "id": "go-ldap",
+      "title": "go-ldap (distinguished names)",
+      "kind": "translated-code",
+      "paths": ["src/net/netconf/ldapconfig/dn.rs"],
+      "upstream": {
+        "project": "go-ldap/ldap v3 dn.go; its string decoding is based on cert-manager pkg/util/pki/internal/dn.go",
+        "url": "https://github.com/go-ldap/ldap ; https://github.com/cert-manager/cert-manager",
+        "revision": "go-ldap v3.4.10; cert-manager ed280d28cd02b262c5db46054d88e70ab518299c"
+      },
+      "copyright": ["Copyright (c) 2011-2015 Michael Mitton (mmitton@gmail.com)", "Portions copyright (c) 2015-2024 go-ldap Authors", "Copyright 2020 The cert-manager Authors."],
+      "license": "MIT AND Apache-2.0",
+      "license_files": ["third_party/licenses/MIT.go-ldap.txt", "third_party/licenses/Apache-2.0.txt"],
+      "notice": "required",
+      "status": "ok",
+      "text": "Parsing, printing, folding and comparison of distinguished names (RFC 4514) are a modified translation: they work on bytes and report no error detail."
+    },
+    {
+      "id": "go-asn1-ber",
+      "title": "go-asn1-ber (BER packets)",
+      "kind": "translated-code",
+      "paths": ["src/net/netconf/ldapconfig/ber.rs"],
+      "upstream": {
+        "project": "go-asn1-ber/asn1-ber",
+        "url": "https://github.com/go-asn1-ber/asn1-ber",
+        "revision": "v1.5.7"
+      },
+      "copyright": ["Copyright (c) 2011-2015 Michael Mitton (mmitton@gmail.com)", "Portions copyright (c) 2015-2016 go-asn1-ber Authors"],
+      "license": "MIT",
+      "license_files": ["third_party/licenses/MIT.go-asn1-ber.txt"],
+      "notice": "required",
+      "status": "ok",
+      "text": "Reading and writing of BER packets with the value checks of integers, reals, strings and times are a modified translation. The limits on size, depth and nodes and the checks of LDAP response envelopes are written for this package."
     },
     {
       "id": "htj2k-vlc-codebook",
@@ -259,7 +336,7 @@
       "license_files": ["third_party/licenses/Slicer-License-1.0.txt"],
       "notice": "required",
       "status": "ok",
-      "text": "The colour and opacity points and the lighting coefficients of three presets, as SLICER_CT_CHEST_CONTRAST_ENHANCED, SLICER_CT_CORONARY_ARTERIES_3 and SLICER_CT_MUSCLE (SlicerVrPreset) in src/render/vr_transfer.rs; VrTransferFunction::new_ct_muscle uses the CT-Muscle colours. This is a modified version of the Software: in each preset the points below the last fully transparent opacity point are dropped and the positions are rewritten over 0..1 of the remaining Hounsfield range (window_hu); colours, opacities and coefficients are unchanged. Part B of the licence requires its terms, prefaced by the sentence above, in every source and executable form and in user documentation, and states that the Software was designed for research purposes only, has not been reviewed or approved by the FDA or any other agency, and that clinical applications are neither recommended nor advised."
+      "text": "The colour and opacity points and the lighting coefficients of three presets, as VR_CT_CHEST_CONTRAST_ENHANCED, VR_CT_CORONARY_ARTERIES_3 and VR_CT_MUSCLE (ClinicalVrPreset) in src/render/vr_transfer.rs; VrTransferFunction::new_ct_muscle uses the CT-Muscle colours. This is a modified version of the Software: in each preset the points below the last fully transparent opacity point are dropped and the positions are rewritten over 0..1 of the remaining Hounsfield range (window_hu); colours, opacities and coefficients are unchanged. Part B of the licence requires its terms, prefaced by the sentence above, in every source and executable form and in user documentation, and states that the Software was designed for research purposes only, has not been reviewed or approved by the FDA or any other agency, and that clinical applications are neither recommended nor advised."
     },
     {
       "id": "x11-misc-fixed",
@@ -430,7 +507,7 @@
       "kind": "test-vector",
       "paths": ["tests/reference_cases/", "tests/data/pki/"],
       "upstream": {
-        "project": "Made for this package: reference cases (synthetic data sets, frames, codestreams, keys and texts, with the results a reference implementation of the same behaviour gave) and a throw-away test PKI generated with openssl (O=Example Test)",
+        "project": "Made for this package: reference cases (synthetic data sets, frames, codestreams, keys and texts, with their expected results) and a throw-away test PKI generated with openssl (O=Example Test)",
         "url": "-",
         "revision": "-"
       },

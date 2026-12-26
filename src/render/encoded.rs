@@ -254,7 +254,7 @@ fn interpolation_coordinates(value: f64, size: i64) -> (i64, i64, f64) {
     let first = crate::fmath::f64_to_i64(value.floor());
     (first, first + 1, value - first as f64)
 }
-fn nrgba_at(img: &RenderImage, x: usize, y: usize) -> [u8; 4] {
+fn straight_rgba_at(img: &RenderImage, x: usize, y: usize) -> [u8; 4] {
     match img {
         RenderImage::Gray { width, pixels, .. } => {
             let v = pixels[y * width + x];
@@ -273,12 +273,12 @@ fn nrgba_at(img: &RenderImage, x: usize, y: usize) -> [u8; 4] {
             let c = |v: u8| (((u32::from(v) * 0x101) * 0xffff / a16) >> 8) as u8;
             [c(r), c(g), c(b), a]
         }
-        RenderImage::Nil => [0, 0, 0, 0],
+        RenderImage::Empty => [0, 0, 0, 0],
     }
 }
 enum Output {
     Source(RenderImage),
-    Nrgba {
+    StraightRgba {
         width: usize,
         height: usize,
         pixels: Vec<u8>,
@@ -319,10 +319,10 @@ fn render_viewport(
             }
             sx = clamp(sx, region.x, region.x + region.width - 1.0);
             let (x0, x1, fx) = interpolation_coordinates(sx, sw as i64);
-            let tl = nrgba_at(&source, x0 as usize, y0 as usize);
-            let tr = nrgba_at(&source, x1 as usize, y0 as usize);
-            let bl = nrgba_at(&source, x0 as usize, y1 as usize);
-            let br = nrgba_at(&source, x1 as usize, y1 as usize);
+            let tl = straight_rgba_at(&source, x0 as usize, y0 as usize);
+            let tr = straight_rgba_at(&source, x1 as usize, y0 as usize);
+            let bl = straight_rgba_at(&source, x0 as usize, y1 as usize);
+            let br = straight_rgba_at(&source, x1 as usize, y1 as usize);
             for c in 0..4 {
                 let (a, b, cc, d) = (
                     f64::from(tl[c]),
@@ -337,7 +337,7 @@ fn render_viewport(
             }
         }
     }
-    Ok(Output::Nrgba {
+    Ok(Output::StraightRgba {
         width: w,
         height: h,
         pixels,
@@ -430,28 +430,29 @@ impl StandardEncodedRenderer {
         self.validate_dimensions(width, height)?;
         let output = render_viewport(ctx, img, region, width, height)?;
         let data = if media_type == MEDIA_TYPE_PNG {
-            let encoded =
-                match &output {
-                    Output::Source(RenderImage::Gray {
-                        width,
-                        height,
-                        pixels,
-                    }) => encode_png(PngSource::Gray(pixels), *width, *height)
-                        .map_err(|e| e.to_string()),
-                    Output::Source(RenderImage::Rgba {
-                        width,
-                        height,
-                        pixels,
-                    }) => encode_png(PngSource::Rgba(pixels), *width, *height)
-                        .map_err(|e| e.to_string()),
-                    Output::Source(RenderImage::Nil) => Err("png: nil image".to_string()),
-                    Output::Nrgba {
-                        width,
-                        height,
-                        pixels,
-                    } => encode_png(PngSource::Nrgba(pixels), *width, *height)
-                        .map_err(|e| e.to_string()),
-                };
+            let encoded = match &output {
+                Output::Source(RenderImage::Gray {
+                    width,
+                    height,
+                    pixels,
+                }) => {
+                    encode_png(PngSource::Gray(pixels), *width, *height).map_err(|e| e.to_string())
+                }
+                Output::Source(RenderImage::Rgba {
+                    width,
+                    height,
+                    pixels,
+                }) => {
+                    encode_png(PngSource::Rgba(pixels), *width, *height).map_err(|e| e.to_string())
+                }
+                Output::Source(RenderImage::Empty) => Err("no image to write as PNG".to_string()),
+                Output::StraightRgba {
+                    width,
+                    height,
+                    pixels,
+                } => encode_png(PngSource::StraightRgba(pixels), *width, *height)
+                    .map_err(|e| e.to_string()),
+            };
             encoded.map_err(|e| EncodedError {
                 kind: EncodedErrorKind::Other,
                 render: None,
@@ -482,7 +483,7 @@ impl StandardEncodedRenderer {
                         .collect::<Vec<u8>>();
                     source = stdjpeg::Source::Rgb(&rgb);
                 }
-                Output::Nrgba {
+                Output::StraightRgba {
                     width,
                     height,
                     pixels,
@@ -503,11 +504,11 @@ impl StandardEncodedRenderer {
                         .collect::<Vec<u8>>();
                     source = stdjpeg::Source::Rgb(&rgb);
                 }
-                Output::Source(RenderImage::Nil) => {
+                Output::Source(RenderImage::Empty) => {
                     return Err(EncodedError {
                         kind: EncodedErrorKind::Other,
                         render: None,
-                        message: "jpeg: nil image".into(),
+                        message: "no image to write as JPEG".into(),
                     });
                 }
             }

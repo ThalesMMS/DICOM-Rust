@@ -102,9 +102,9 @@ impl fmt::Display for ServerError {
             ServerError::ResourceLimit => f.write_str("dicomweb: resource limit exceeded"),
             ServerError::Backend => f.write_str("dicomweb: backend failure"),
             ServerError::ReadLeaseDenied => f.write_str("dicomweb: forbidden: read lease denied"),
-            ServerError::Canceled => f.write_str("context canceled"),
-            ServerError::DeadlineExceeded => f.write_str("context deadline exceeded"),
-            ServerError::MaxBytes(_) => f.write_str("http: request body too large"),
+            ServerError::Canceled => f.write_str("canceled"),
+            ServerError::DeadlineExceeded => f.write_str("deadline exceeded"),
+            ServerError::MaxBytes(_) => f.write_str("the request body is too large"),
             ServerError::Status { .. } => f.write_str("DICOMweb request failed"),
             ServerError::Other(text) => f.write_str(text),
         }
@@ -743,7 +743,7 @@ impl Server {
                 Some(h) => handler = h,
                 None => {
                     return Err(ServerError::InvalidServerOptions(
-                        "middleware returned nil handler".into(),
+                        "middleware returned no handler".into(),
                     ));
                 }
             }

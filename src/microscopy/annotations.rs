@@ -81,7 +81,7 @@ pub fn read_annotations(file: &File) -> Result<Vec<AnnotationGroup>, Error> {
     let sop_class = derivedio::clean_uid(root, TAG_SOP_CLASS_UID);
     if sop_class != MICROSCOPY_BULK_SIMPLE_ANNOTATIONS_STORAGE {
         return err(format!(
-            "dicom/microscopy: unsupported annotation SOP Class {}",
+            "microscopy: unsupported annotation SOP Class {}",
             quote(&sop_class)
         ));
     }
@@ -91,7 +91,7 @@ pub fn read_annotations(file: &File) -> Result<Vec<AnnotationGroup>, Error> {
     ));
     if coordinate_type != "2D" && coordinate_type != "3D" {
         return err(format!(
-            "dicom/microscopy: invalid annotation coordinate type {}",
+            "microscopy: invalid annotation coordinate type {}",
             quote(&coordinate_type)
         ));
     }
@@ -101,7 +101,7 @@ pub fn read_annotations(file: &File) -> Result<Vec<AnnotationGroup>, Error> {
     ));
     if coordinate_type == "2D" && pixel_origin != "FRAME" && pixel_origin != "VOLUME" {
         return err(format!(
-            "dicom/microscopy: invalid pixel origin interpretation {}",
+            "microscopy: invalid pixel origin interpretation {}",
             quote(&pixel_origin)
         ));
     }
@@ -109,7 +109,7 @@ pub fn read_annotations(file: &File) -> Result<Vec<AnnotationGroup>, Error> {
     let mut out = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
         let group = read_annotation_group(item, &coordinate_type, &pixel_origin)
-            .map_err(|e| e.prefixed(format!("dicom/microscopy: annotation group {}", index + 1)))?;
+            .map_err(|e| e.prefixed(format!("microscopy: annotation group {}", index + 1)))?;
         out.push(group);
     }
     Ok(out)
@@ -290,7 +290,7 @@ impl AnnotationGroup {
             return Ok(self.primitives.clone());
         }
         if self.pixel_origin != "VOLUME" {
-            return err("dicom/microscopy: FRAME-relative annotations require a frame transform");
+            return err("microscopy: FRAME-relative annotations require a frame transform");
         }
         let z = self.common_z_coordinates.first().copied().unwrap_or(0.0);
         let nearest = |v: f64| f64_to_i64((v + 0.5).floor());

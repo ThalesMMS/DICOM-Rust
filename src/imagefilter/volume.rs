@@ -165,7 +165,7 @@ pub fn volume_from_modality_f32(
     spacing_mm: [f64; 3],
 ) -> Result<Volume, FilterError> {
     let Some(src) = src else {
-        return Err(FilterError::invalid("nil source"));
+        return Err(FilterError::invalid("missing source"));
     };
     let Some(n) = voxel_count(dims) else {
         return Err(FilterError::invalid(format!("dimensions {}", dims_v(dims))));

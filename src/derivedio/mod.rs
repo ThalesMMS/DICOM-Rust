@@ -175,7 +175,9 @@ pub fn ints(obj: Option<&Object>, tag: Tag) -> Option<Vec<i64>> {
 }
 pub fn lookup_ints(obj: Option<&Object>, tag: Tag) -> Result<Vec<i64>, Error> {
     match obj {
-        None => Err(Error::msg(format!("dicom derived: nil object for {tag}"))),
+        None => Err(Error::msg(format!(
+            "dicom derived: missing object for {tag}"
+        ))),
         Some(o) => o.get_ints(tag),
     }
 }
@@ -184,7 +186,9 @@ pub fn floats(obj: Option<&Object>, tag: Tag) -> Option<Vec<f64>> {
 }
 pub fn lookup_floats(obj: Option<&Object>, tag: Tag) -> Result<Vec<f64>, Error> {
     match obj {
-        None => Err(Error::msg(format!("dicom derived: nil object for {tag}"))),
+        None => Err(Error::msg(format!(
+            "dicom derived: missing object for {tag}"
+        ))),
         Some(o) => o.get_floats(tag),
     }
 }

@@ -14,7 +14,7 @@ pub use signal::{
     UniformGrid, baseline, bolus_arrival, ct_concentration, dsc_concentration, gamma_variate,
     resample, trapezoid,
 };
-pub const ERR_PERFUSION: &str = "dicom/perfusion: cannot compute";
+pub const ERR_PERFUSION: &str = "perfusion: cannot compute";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
     message: String,

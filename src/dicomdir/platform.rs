@@ -226,13 +226,13 @@ mod imp {
         if relative.is_empty() {
             return Ok(File::from(current));
         }
-        let parts: Vec<&str> = relative.split('/').collect();
-        for (index, part) in parts.iter().enumerate() {
+        let mut parts = relative.split('/').peekable();
+        while let Some(part) = parts.next() {
             let mut flags = base;
-            if index < parts.len() - 1 || directory {
+            if parts.peek().is_some() || directory {
                 flags |= OFlags::DIRECTORY;
             }
-            current = rustix::fs::openat(&current, *part, flags, Mode::empty())?;
+            current = rustix::fs::openat(&current, part, flags, Mode::empty())?;
         }
         Ok(File::from(current))
     }

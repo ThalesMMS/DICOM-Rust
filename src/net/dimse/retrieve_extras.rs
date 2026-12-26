@@ -27,9 +27,9 @@ pub fn c_get_identifier_error_comment(err: Option<&Error>) -> String {
     if let Some(reason) = comment.strip_prefix(&prefix) {
         comment = format!("C-GET Identifier: {reason}");
     }
-    let runes: Vec<char> = comment.chars().collect();
-    if runes.len() > MAX_ERROR_COMMENT_LENGTH {
-        comment = runes[..MAX_ERROR_COMMENT_LENGTH].iter().collect();
+    let chars: Vec<char> = comment.chars().collect();
+    if chars.len() > MAX_ERROR_COMMENT_LENGTH {
+        comment = chars[..MAX_ERROR_COMMENT_LENGTH].iter().collect();
     }
     comment
 }

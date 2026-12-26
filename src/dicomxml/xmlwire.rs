@@ -303,7 +303,7 @@ impl Decoder {
                 }
             }
             _ => {
-                let msg = format!("unexpected end element </{}>", t.local);
+                let msg = format!("</{}> without a start tag", t.local);
                 return self.set_err(&msg);
             }
         }
@@ -346,7 +346,7 @@ impl Decoder {
             b'/' => {
                 let Some(name) = self.nsname() else {
                     if self.err.is_none() {
-                        return self.set_err("expected element name after </");
+                        return self.set_err("</ without an element name");
                     }
                     return self.fail();
                 };
@@ -355,7 +355,7 @@ impl Decoder {
                     return self.fail();
                 };
                 if b != b'>' {
-                    let msg = format!("invalid characters between </{} and >", name.local);
+                    let msg = format!("more text in the end tag </{}>", name.local);
                     return self.set_err(&msg);
                 }
                 Ok(Tok::End(name))
@@ -371,7 +371,7 @@ impl Decoder {
     fn proc_inst_token(&mut self) -> Result<Tok, XmlError> {
         let Some(target) = self.name() else {
             if self.err.is_none() {
-                return self.set_err("expected target name after <?");
+                return self.set_err("<? without a target name");
             }
             return self.fail();
         };
@@ -398,7 +398,7 @@ impl Decoder {
             let ver = proc_inst("version", &content);
             if !ver.is_empty() && ver != "1.0" {
                 let e = XmlError::Msg(format!(
-                    "xml: unsupported version {}; only version 1.0 is supported",
+                    "XML version {} is not supported, only 1.0",
                     crate::textfmt::quote(&ver)
                 ));
                 self.err = Some(e.clone());
@@ -436,7 +436,7 @@ impl Decoder {
                     }
                     Err(err) => {
                         let e = XmlError::Msg(format!(
-                            "xml: opening charset {}: {err}",
+                            "XML encoding {}: {err}",
                             crate::textfmt::quote(&enc)
                         ));
                         self.err = Some(e.clone());
@@ -457,7 +457,7 @@ impl Decoder {
                     return self.fail();
                 };
                 if b != b'-' {
-                    return self.set_err("invalid sequence <!- not part of <!--");
+                    return self.set_err("<!- does not start a comment");
                 }
                 self.buf.clear();
                 let (mut b0, mut b1) = (0u8, 0u8);
@@ -468,7 +468,7 @@ impl Decoder {
                     self.buf.push(b);
                     if b0 == b'-' && b1 == b'-' {
                         if b != b'>' {
-                            return self.set_err("invalid sequence \"--\" not allowed in comments");
+                            return self.set_err("a comment holds \"--\"");
                         }
                         break;
                     }
@@ -484,7 +484,7 @@ impl Decoder {
                         return self.fail();
                     };
                     if b != *want {
-                        return self.set_err("invalid <![ sequence");
+                        return self.set_err("<![ does not start a CDATA section");
                     }
                 }
                 return match self.text(-1, true) {
@@ -549,7 +549,7 @@ impl Decoder {
     fn start_token(&mut self) -> Result<Tok, XmlError> {
         let Some(name) = self.nsname() else {
             if self.err.is_none() {
-                return self.set_err("expected element name after <");
+                return self.set_err("< without an element name");
             }
             return self.fail();
         };
@@ -566,7 +566,7 @@ impl Decoder {
                     return self.fail();
                 };
                 if b != b'>' {
-                    return self.set_err("expected /> in element");
+                    return self.set_err("/ without > in an element");
                 }
                 break;
             }
@@ -576,7 +576,7 @@ impl Decoder {
             self.ungetc(b);
             let Some(an) = self.nsname() else {
                 if self.err.is_none() {
-                    return self.set_err("expected attribute name in element");
+                    return self.set_err("an attribute name is missing");
                 }
                 return self.fail();
             };
@@ -585,14 +585,14 @@ impl Decoder {
                 return self.fail();
             };
             if b != b'=' {
-                return self.set_err("attribute name without = in element");
+                return self.set_err("an attribute has no value");
             }
             self.space();
             let Some(q) = self.mustgetc() else {
                 return self.fail();
             };
             if q != b'"' && q != b'\'' {
-                return self.set_err("unquoted or missing attribute value in element");
+                return self.set_err("an attribute value is not quoted");
             }
             let Some(data) = self.text(i32::from(q), false) else {
                 return self.fail();
@@ -672,7 +672,7 @@ impl Decoder {
             let Some(b) = self.getc() else {
                 if cdata {
                     if self.err == Some(XmlError::Eof) {
-                        self.err = Some(self.syntax_error("unexpected EOF in CDATA section"));
+                        self.err = Some(self.syntax_error("unexpected EOF in a CDATA section"));
                     }
                     return None;
                 }
@@ -683,12 +683,12 @@ impl Decoder {
                     trunc = 2;
                     break;
                 }
-                self.err = Some(self.syntax_error("unescaped ]]> not in CDATA section"));
+                self.err = Some(self.syntax_error("]]> outside a CDATA section"));
                 return None;
             }
             if b == b'<' && !cdata {
                 if quote >= 0 {
-                    self.err = Some(self.syntax_error("unescaped < inside quoted string"));
+                    self.err = Some(self.syntax_error("< inside an attribute value"));
                     return None;
                 }
                 self.ungetc(b'<');
@@ -768,7 +768,7 @@ impl Decoder {
                 if !ent.ends_with(';') {
                     ent.push_str(" (no semicolon)");
                 }
-                self.err = Some(self.syntax_error(&format!("invalid character entity {ent}")));
+                self.err = Some(self.syntax_error(&format!("malformed entity {ent}")));
                 return None;
             }
             if b == b'\r' {
@@ -789,14 +789,14 @@ impl Decoder {
         while let Some(rest) = data.get(i..)
             && !rest.is_empty()
         {
-            let (r, size) = crate::textfmt::decode_rune(rest);
+            let (r, size) = crate::textfmt::decode_char(rest);
             let Some(r) = r else {
                 self.err = Some(self.syntax_error("invalid UTF-8"));
                 return None;
             };
             i = i.saturating_add(size);
             if !is_in_character_range(r as u32) {
-                let msg = format!("illegal character code {}", u_plus(r as u32));
+                let msg = format!("character {} is not allowed", u_plus(r as u32));
                 self.err = Some(self.syntax_error(&msg));
                 return None;
             }
@@ -822,7 +822,7 @@ impl BufWriter<'_> {
             let n = sink.write(p).map_err(|e| e.to_string())?;
             self.remaining = self.remaining.saturating_sub(n as i64);
             if n != p.len() {
-                return Err("short write".to_string());
+                return Err("incomplete write".to_string());
             }
             return Ok(());
         }
@@ -975,7 +975,7 @@ impl<'w> Printer<'w> {
         while let Some(rest) = s.get(i..)
             && !rest.is_empty()
         {
-            let (r, width) = crate::textfmt::decode_rune(rest);
+            let (r, width) = crate::textfmt::decode_char(rest);
             let width = width.max(1);
             i = i.saturating_add(width);
             let r = match r {

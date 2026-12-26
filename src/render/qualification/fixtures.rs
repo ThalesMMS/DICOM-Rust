@@ -3,9 +3,8 @@ use crate::pixel::Metadata;
 use crate::render::frame::Frame;
 use crate::render::volume::{Stack, Volume, build_volume};
 use crate::render::volume_store::{
-    VOLUME_SNAPSHOT_CONTRACT_VERSION, VOLUME_SNAPSHOT_HEADER_SIZE_V1, VolumeDerivation,
-    VolumeDescriptor, VolumeLease, VolumeSampleDomain, VolumeScalarFormat, VolumeStore,
-    validate_descriptor,
+    VOLUME_SNAPSHOT_CONTRACT_VERSION, VolumeDerivation, VolumeDescriptor, VolumeLease,
+    VolumeSampleDomain, VolumeScalarFormat, VolumeStore, validate_descriptor,
 };
 use crate::render::{GeometryAffine, Rescale, WindowLevel};
 use crate::textfmt::quote;
@@ -101,7 +100,6 @@ fn stored_i16_descriptor(
     let [sx, sy, sz] = spacing;
     VolumeDescriptor {
         contract_version: VOLUME_SNAPSHOT_CONTRACT_VERSION,
-        header_size: VOLUME_SNAPSHOT_HEADER_SIZE_V1,
         volume_generation: generation,
         parent_generation: 0,
         derivation: VolumeDerivation::NORMALIZED,
@@ -211,7 +209,7 @@ impl MaterializedVolume {
             || descriptor.components != 1
         {
             return Err(Error::other(
-                "qualification: generated render stack requires stored mono int16",
+                "qualification: generated render stack requires signed 16-bit monochrome samples",
             ));
         }
         if descriptor.dimensions[0] > u32::from(u16::MAX)

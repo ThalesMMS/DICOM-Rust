@@ -17,7 +17,7 @@ pub const PROFILE_REDUCED_PRECISION: &str = "jpeg-extended-reduced-precision";
 pub struct ExtendedEncoderOptions {
     pub quality: i64,
     pub allow_color_compatibility: bool,
-    pub allow_legacy_reduced_precision: bool,
+    pub allow_reduced_precision: bool,
     pub max_working_bytes: i64,
     pub max_encoded_frame_bytes: i64,
 }
@@ -30,7 +30,7 @@ impl ExtendedEncoder {
     pub fn new(quality: i64) -> Result<ExtendedEncoder, Error> {
         ExtendedEncoder::with_options(ExtendedEncoderOptions {
             quality,
-            allow_legacy_reduced_precision: true,
+            allow_reduced_precision: true,
             ..Default::default()
         })
     }
@@ -70,7 +70,7 @@ impl ExtendedEncoder {
             caps.photometric_interpretations.extend(["RGB", "YBR_FULL"]);
             caps.compatibility_profiles.push(PROFILE_COLOR);
         }
-        if self.options.allow_legacy_reduced_precision {
+        if self.options.allow_reduced_precision {
             caps.compatibility_profiles.push(PROFILE_REDUCED_PRECISION);
         }
         caps
@@ -111,7 +111,7 @@ impl ExtendedEncoder {
                 return Err(unsupported("PlanarConfiguration"));
             }
             if precision == 12 && m.bits_stored != 12 {
-                if !self.options.allow_legacy_reduced_precision {
+                if !self.options.allow_reduced_precision {
                     return Err(unsupported("BitsStored"));
                 }
                 return Ok((PROFILE_REDUCED_PRECISION, precision));
@@ -444,8 +444,8 @@ pub(super) fn optimal_huffman_table(frequencies: &[usize; 256]) -> HuffmanSpec {
         }
     }
     let mut spec = HuffmanSpec::default();
-    for i in 1..=16 {
-        spec.counts[i] = bits[i] as u8;
+    for (count, &size) in spec.counts[1..].iter_mut().zip(&bits[1..]) {
+        *count = size as u8;
     }
     for size in 1..bits.len() {
         for (symbol, &cs) in codesize.iter().enumerate().take(RESERVED) {

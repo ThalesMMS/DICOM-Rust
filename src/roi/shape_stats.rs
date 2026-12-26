@@ -149,7 +149,7 @@ impl Segmentation3D {
 }
 fn label_shape_grid(v: Option<&LabelVolume>, planar: bool) -> Result<ShapeGrid, Error> {
     let Some(v) = v else {
-        return Err(Error::wrap(ERR_INVALID_SHAPE_INPUT, "nil label volume"));
+        return Err(Error::wrap(ERR_INVALID_SHAPE_INPUT, "missing label volume"));
     };
     let grid = &v.grid;
     if let Err(err) = grid.validate() {
@@ -232,7 +232,7 @@ pub fn label_shape_statistics(
 ) -> Result<Vec<ShapeStatistics>, Error> {
     let g = label_shape_grid(v, opts.planar)?;
     let Some(v) = v else {
-        return Err(Error::wrap(ERR_INVALID_SHAPE_INPUT, "nil label volume"));
+        return Err(Error::wrap(ERR_INVALID_SHAPE_INPUT, "missing label volume"));
     };
     let by_label = label_runs(ctx, v)?;
     let mut out = Vec::with_capacity(by_label.len());

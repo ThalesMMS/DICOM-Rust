@@ -36,7 +36,7 @@ pub const ERR_DUPLICATE_DATASET_TAG: &str = "dicomjson: duplicate dataset tag";
 pub const ERR_PIXEL_DATA_ENCODING_MISMATCH: &str =
     "dicom: Pixel Data encoding does not match the transfer syntax";
 #[doc(hidden)]
-pub const GO_NAN: f64 = f64::from_bits(0x7FF8_0000_0000_0001);
+pub const CANONICAL_NAN: f64 = f64::from_bits(0x7FF8_0000_0000_0001);
 pub const DEFAULT_MAX_SEQUENCE_DEPTH: i64 = 64;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Limits {
@@ -167,12 +167,12 @@ impl Budget {
 }
 pub(crate) fn kind_name(v: &Value) -> &'static str {
     match v {
-        Value::Nil => "<nil>",
-        Value::Raw(_) => "core.RawValue",
-        Value::Strings(_) => "core.StringValue",
-        Value::Sequence(_) => "core.SequenceValue",
-        Value::Fragments { .. } => "core.FragmentSequence",
-        Value::BulkData(_) => "core.BulkDataValue",
+        Value::Nil => "no value",
+        Value::Raw(_) => "raw bytes",
+        Value::Strings(_) => "text",
+        Value::Sequence(_) => "sequence",
+        Value::Fragments { .. } => "fragments",
+        Value::BulkData(_) => "bulk data",
     }
 }
 pub(crate) fn hex_tag(tag: Tag) -> String {
@@ -221,7 +221,7 @@ fn marshal_elements(
 ) -> Result<JVal, String> {
     if opts.max_materialized_value_bytes < 0 {
         return Err(format!(
-            "{ERR_INVALID_LIMITS}: MaxMaterializedValueBytes must not be negative"
+            "{ERR_INVALID_LIMITS}: max_materialized_value_bytes must not be negative"
         ));
     }
     let Some(obj) = obj else {
@@ -408,13 +408,13 @@ fn materialize_raw_value(elem: &Element, big: bool) -> Result<Vec<u8>, String> {
         } => {
             if elem.tag() != Tag::PIXEL_DATA {
                 return Err(format!(
-                    "dicomjson: marshal {}: FragmentSequence is only valid for Pixel Data",
+                    "dicomjson: marshal {}: fragments are only valid for Pixel Data",
                     elem.tag()
                 ));
             }
             if elem.vr() != Vr::OB && elem.vr() != Vr::OW {
                 return Err(format!(
-                    "dicomjson: marshal {}: FragmentSequence requires OB or OW VR",
+                    "dicomjson: marshal {}: fragments require OB or OW VR",
                     elem.tag()
                 ));
             }
@@ -519,7 +519,7 @@ fn marshal_element(
         entry.vr = "SQ".to_string();
         let Some(items) = obj.get_sequence(tag) else {
             return Err(format!(
-                "dicomjson: marshal {tag} VR SQ: expected SequenceValue, got {}",
+                "dicomjson: marshal {tag} VR SQ: expected a sequence, got {}",
                 kind_name(&elem.value)
             ));
         };
@@ -1042,8 +1042,7 @@ fn empty_value_for_vr(vr: Vr) -> Value {
     }
 }
 fn decode_value_array<'a>(raw: &'a [u8], path: &str, vr: Vr) -> Result<Vec<&'a [u8]>, String> {
-    jsonwire::as_raw_array(raw)
-        .map_err(|e| value_type_error(path, vr, raw, &format!("expected JSON array: {e}")))
+    jsonwire::as_raw_array(raw).map_err(|e| value_type_error(path, vr, raw, &e.to_string()))
 }
 fn decode_required_string_value(raw: &[u8], path: &str, vr: Vr) -> Result<String, String> {
     if value_type(raw) != "string" {
@@ -1127,13 +1126,10 @@ fn unmarshal_person_names(raw: &[u8], path: &str, vr: Vr) -> Result<Vec<String>,
                 "expected person name object",
             ));
         }
-        let pn = jsonwire::as_string_struct(
-            item,
-            "PersonNameComponents",
-            "PersonNameComponents",
-            &["Alphabetic", "Ideographic", "Phonetic"],
-        )
-        .map_err(|e| value_type_error(&item_path, vr, item, &format!("decode person name: {e}")))?;
+        let pn = jsonwire::as_string_fields(item, &["Alphabetic", "Ideographic", "Phonetic"])
+            .map_err(|e| {
+                value_type_error(&item_path, vr, item, &format!("decode person name: {e}"))
+            })?;
         if pn.iter().any(|g| g.contains('\\')) {
             return Err(path_error(
                 &item_path,
@@ -1204,7 +1200,7 @@ fn unmarshal_attribute_tags(raw: &[u8], path: &str, vr: Vr, big: bool) -> Result
 fn float_token(raw: &[u8], path: &str, vr: Vr, bits32: bool) -> Result<f64, String> {
     let token = decode_required_number_or_string(raw, path, vr)?;
     match token.to_lowercase().as_str() {
-        "nan" => return Ok(GO_NAN),
+        "nan" => return Ok(CANONICAL_NAN),
         "inf" | "+inf" | "infinity" | "+infinity" => return Ok(f64::INFINITY),
         "-inf" | "-infinity" => return Ok(f64::NEG_INFINITY),
         _ => {}
@@ -1309,10 +1305,7 @@ pub(crate) fn read_encapsulated(
             offset_table,
             fragments,
         }) => Ok((offset_table, fragments)),
-        Some(other) => Err((
-            format!("got {}, want core.FragmentSequence", kind_name(&other)),
-            false,
-        )),
+        Some(other) => Err((format!("got {}, want fragments", kind_name(&other)), false)),
         None => Err(("expected exactly one Pixel Data element".to_string(), false)),
     }
 }
@@ -1480,7 +1473,7 @@ fn value_string(v: &jsonwire::JAny) -> String {
             )
         }
         JAny::Null => String::new(),
-        other => trim_unicode_space(&jsonwire::sprint_text(other)).to_string(),
+        other => trim_unicode_space(&jsonwire::default_text(other)).to_string(),
     }
 }
 #[cfg(test)]
@@ -1501,7 +1494,7 @@ mod tests {
         let err = unmarshal(b"{\"00100020\":}", &UnmarshalOptions::default()).unwrap_err();
         assert_eq!(
             err.message(),
-            "dicomjson: decode dataset JSON: invalid character '}' looking for beginning of value"
+            "dicomjson: decode dataset JSON: unexpected character '}' where a value must start"
         );
     }
 }

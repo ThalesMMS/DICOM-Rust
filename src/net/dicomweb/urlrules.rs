@@ -57,7 +57,7 @@ fn lossy(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 const RAW_BYTE_BASE: u32 = 0x10FF00;
-fn from_go_bytes(mut bytes: &[u8]) -> String {
+fn from_escaped_bytes(mut bytes: &[u8]) -> String {
     let raw = |b: u8| char::from_u32(RAW_BYTE_BASE + u32::from(b)).unwrap_or('\u{FFFD}');
     let mut out = String::with_capacity(bytes.len());
     while !bytes.is_empty() {
@@ -87,7 +87,7 @@ fn from_go_bytes(mut bytes: &[u8]) -> String {
     }
     out
 }
-fn to_go_bytes(s: &str) -> Vec<u8> {
+fn to_escaped_bytes(s: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len());
     for c in s.chars() {
         let code = u32::from(c);
@@ -115,16 +115,22 @@ fn unescape(s: &str, mode: Mode) -> Result<String, String> {
                 {
                     let rest = &b[i..];
                     let rest = &rest[..rest.len().min(3)];
-                    return Err(format!("invalid URL escape {}", quote(&lossy(rest))));
+                    return Err(format!("malformed percent escape {}", quote(&lossy(rest))));
                 }
                 let triple = &b[i..i + 3];
                 if mode == Mode::Host && unhex(b[i + 1]) < 8 && triple != b"%25" {
-                    return Err(format!("invalid URL escape {}", quote(&lossy(triple))));
+                    return Err(format!(
+                        "malformed percent escape {}",
+                        quote(&lossy(triple))
+                    ));
                 }
                 if mode == Mode::Zone {
                     let v = (unhex(b[i + 1]) << 4) | unhex(b[i + 2]);
                     if triple != b"%25" && v != b' ' && should_escape(v, Mode::Host) {
-                        return Err(format!("invalid URL escape {}", quote(&lossy(triple))));
+                        return Err(format!(
+                            "malformed percent escape {}",
+                            quote(&lossy(triple))
+                        ));
                     }
                 }
                 i += 3;
@@ -136,7 +142,7 @@ fn unescape(s: &str, mode: Mode) -> Result<String, String> {
             c => {
                 if matches!(mode, Mode::Host | Mode::Zone) && c < 0x80 && should_escape(c, mode) {
                     return Err(format!(
-                        "invalid character {} in host name",
+                        "character {} is not allowed in a host name",
                         quote(&lossy(&b[i..=i]))
                     ));
                 }
@@ -160,12 +166,12 @@ fn unescape(s: &str, mode: Mode) -> Result<String, String> {
         }
         i += 1;
     }
-    Ok(from_go_bytes(&out))
+    Ok(from_escaped_bytes(&out))
 }
 fn escape(s: &str, mode: Mode) -> String {
     const UPPERHEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = Vec::with_capacity(s.len());
-    for c in to_go_bytes(s) {
+    for c in to_escaped_bytes(s) {
         if c == b' ' && mode == Mode::QueryComponent {
             out.push(b'+');
         } else if should_escape(c, mode) {
@@ -231,7 +237,7 @@ fn get_scheme(raw: &str) -> Result<(&str, &str), String> {
             }
             b':' => {
                 if i == 0 {
-                    return Err("missing protocol scheme".into());
+                    return Err("the URL scheme is missing".into());
                 }
                 return Ok((&raw[..i], &raw[i + 1..]));
             }
@@ -287,14 +293,14 @@ fn parse_addr(s: &str) -> Option<bool> {
 }
 fn parse_host(scheme: &str, host: &str) -> Result<String, String> {
     match host.rfind('[') {
-        Some(open) if open > 0 => return Err("invalid IP-literal".into()),
+        Some(open) if open > 0 => return Err("malformed bracketed IP address".into()),
         Some(_) => {
             let Some(close) = host.rfind(']') else {
-                return Err("missing ']' in host".into());
+                return Err("the host has no closing ']'".into());
             };
             let colon_port = &host[close + 1..];
             if !valid_optional_port(colon_port) {
-                return Err(format!("invalid port {} after host", quote(colon_port)));
+                return Err(format!("malformed port {}", quote(colon_port)));
             }
             let port = unescape(colon_port, Mode::Host)?;
             let hostname = &host[1..close];
@@ -308,10 +314,10 @@ fn parse_host(scheme: &str, host: &str) -> Result<String, String> {
             };
             return match parse_addr(&unescaped) {
                 None => Err(format!(
-                    "invalid host: ParseAddr({}): unable to parse IP",
+                    "the bracketed host {} is not an IP address",
                     quote(&unescaped)
                 )),
-                Some(true) => Err("invalid IP-literal".into()),
+                Some(true) => Err("malformed bracketed IP address".into()),
                 Some(false) => Ok(format!("[{unescaped}]{port}")),
             };
         }
@@ -322,7 +328,7 @@ fn parse_host(scheme: &str, host: &str) -> Result<String, String> {
         let i = host.rfind(':').unwrap_or(first);
         let colon_port = &host[i..];
         if !valid_optional_port(colon_port) {
-            return Err(format!("invalid port {} after host", quote(colon_port)));
+            return Err(format!("malformed port {}", quote(colon_port)));
         }
     }
     unescape(host, Mode::Host)
@@ -334,7 +340,7 @@ fn parse_authority(scheme: &str, authority: &str) -> Result<(Option<Userinfo>, S
     let host = parse_host(scheme, &authority[at + 1..])?;
     let userinfo = &authority[..at];
     if !valid_userinfo(userinfo) {
-        return Err("net/url: invalid userinfo".into());
+        return Err("malformed user information".into());
     }
     let user = match userinfo.split_once(':') {
         None => Userinfo {
@@ -373,10 +379,10 @@ fn valid_encoded(s: &str, mode: Mode) -> bool {
 }
 fn parse_inner(raw: &str, via_request: bool) -> Result<Url, String> {
     if raw.bytes().any(|b| b < b' ' || b == 0x7f) {
-        return Err("net/url: invalid control character in URL".into());
+        return Err("the URL holds a control character".into());
     }
     if raw.is_empty() && via_request {
-        return Err("empty url".into());
+        return Err("the URL is empty".into());
     }
     let mut url = Url::default();
     if raw == "*" {
@@ -399,11 +405,11 @@ fn parse_inner(raw: &str, via_request: bool) -> Result<Url, String> {
             return Ok(url);
         }
         if via_request {
-            return Err("invalid URI for request".into());
+            return Err("a request needs an absolute URL or path".into());
         }
         let segment = rest.split('/').next().unwrap_or("");
         if segment.contains(':') {
-            return Err("first path segment in URL cannot contain colon".into());
+            return Err("the first segment of a relative path holds a colon".into());
         }
     }
     if (!url.scheme.is_empty() || (!via_request && !rest.starts_with("///")))
@@ -429,16 +435,16 @@ pub fn parse(raw: &str) -> Result<Url, String> {
         Some((u, frag)) => (u, frag),
         None => (raw, ""),
     };
-    let mut url = parse_inner(u, false).map_err(|e| format!("parse {}: {e}", quote(u)))?;
+    let mut url = parse_inner(u, false).map_err(|e| format!("URL {}: {e}", quote(u)))?;
     if frag.is_empty() {
         return Ok(url);
     }
     url.set_fragment(frag)
-        .map_err(|e| format!("parse {}: {e}", quote(raw)))?;
+        .map_err(|e| format!("URL {}: {e}", quote(raw)))?;
     Ok(url)
 }
 pub fn parse_request_uri(raw: &str) -> Result<Url, String> {
-    parse_inner(raw, true).map_err(|e| format!("parse {}: {e}", quote(raw)))
+    parse_inner(raw, true).map_err(|e| format!("URL {}: {e}", quote(raw)))
 }
 fn resolve_path(base: &str, reference: &str) -> String {
     let full = if reference.is_empty() {
@@ -699,15 +705,12 @@ impl Values {
 pub fn parse_query(query: &str) -> (Values, Option<String>) {
     let mut values = Values::new();
     if query.matches('&').count() + 1 > 10_000 {
-        return (
-            values,
-            Some("number of URL query parameters exceeded limit".into()),
-        );
+        return (values, Some("too many query parameters".into()));
     }
     let mut err: Option<String> = None;
     for pair in query.split('&') {
         if pair.contains(';') {
-            err = Some("invalid semicolon separator in query".into());
+            err = Some("a semicolon does not separate query parameters".into());
             continue;
         }
         if pair.is_empty() {

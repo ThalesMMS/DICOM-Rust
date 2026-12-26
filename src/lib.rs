@@ -87,8 +87,6 @@ pub mod pet;
 pub mod pixel;
 #[cfg(feature = "net")]
 pub mod printmgmt;
-#[doc(hidden)]
-pub mod provenance;
 pub mod qrmatch;
 pub mod realworld;
 #[doc(hidden)]

@@ -7,8 +7,8 @@ pub const GSDF_MIN_JND: f64 = 1.0;
 pub const GSDF_MAX_JND: f64 = 1023.0;
 pub const DEFAULT_ILLUMINATION: f64 = 2000.0;
 pub const DEFAULT_REFLECTED_AMBIENT_LIGHT: f64 = 10.0;
-const INVALID_CURVE: &str = "dicom/display: invalid characteristic curve";
-const UNSUPPORTED_PRESENTATION_LUT: &str = "dicom/display: unsupported Presentation LUT";
+const INVALID_CURVE: &str = "display: invalid characteristic curve";
+const UNSUPPORTED_PRESENTATION_LUT: &str = "display: unsupported Presentation LUT";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CalibrationError {
     InvalidCurve(String),
@@ -126,7 +126,7 @@ impl CharacteristicCurve {
             if fields.len() != 2 {
                 return Err(invalid(format!("line {line}: want two fields")));
             }
-            let value = match parse_go_float(fields[1]) {
+            let value = match parse_float_text(fields[1]) {
                 Some(v) if v.is_finite() => v,
                 _ => {
                     return Err(invalid(format!(
@@ -280,13 +280,13 @@ fn polynomial_fit(xs: &[f64], ys: &[f64], order: usize, scale: f64) -> Vec<f64> 
         if matrix[col][col] == 0.0 {
             continue;
         }
-        for row in 0..n {
-            if row == col {
-                continue;
-            }
-            let factor = matrix[row][col] / matrix[col][col];
-            for j in col..=n {
-                matrix[row][j] -= factor * matrix[col][j];
+        let (above, rest) = matrix.split_at_mut(col);
+        let (pivot, below) = rest.split_at_mut(1);
+        let pivot = &pivot[0];
+        for row in above.iter_mut().chain(below) {
+            let factor = row[col] / pivot[col];
+            for (entry, &value) in row[col..].iter_mut().zip(&pivot[col..]) {
+                *entry -= factor * value;
             }
         }
     }
@@ -335,7 +335,7 @@ impl DisplayCalibration {
         let curve = self
             .curve
             .as_ref()
-            .ok_or_else(|| invalid("nil curve".into()))?;
+            .ok_or_else(|| invalid("missing curve".into()))?;
         curve.validate()?;
         Ok(curve)
     }
@@ -511,7 +511,7 @@ fn format_g4(x: f64) -> String {
     }
     out
 }
-fn parse_go_float(s: &str) -> Option<f64> {
+fn parse_float_text(s: &str) -> Option<f64> {
     let b = s.as_bytes();
     let r = read_float(b)?;
     if r.consumed != b.len() {
@@ -805,7 +805,7 @@ impl DisplayLut {
     pub fn apply_gray(&self, pixels: &mut [u8]) -> Result<(), CalibrationError> {
         if self.input_bits != 8 {
             return Err(invalid(format!(
-                "ApplyGray needs an 8-bit LUT, have {} bits",
+                "apply_gray needs an 8-bit LUT, have {} bits",
                 self.input_bits
             )));
         }
@@ -936,12 +936,12 @@ mod tests {
         assert_eq!(format_g4(123456.0), "1.235e+05");
         assert_eq!(format_g4(0.000_123_4), "0.0001234");
         assert_eq!(format_g4(f64::INFINITY), "+Inf");
-        assert_eq!(parse_go_float("0x1.8p3"), Some(12.0));
-        assert_eq!(parse_go_float(".5e2"), Some(50.0));
-        assert_eq!(parse_go_float("1_0"), Some(10.0));
-        assert_eq!(parse_go_float("1_"), None);
-        assert_eq!(parse_go_float("0x_1p-2"), Some(0.25));
-        assert_eq!(parse_go_float("inf"), None);
+        assert_eq!(parse_float_text("0x1.8p3"), Some(12.0));
+        assert_eq!(parse_float_text(".5e2"), Some(50.0));
+        assert_eq!(parse_float_text("1_0"), Some(10.0));
+        assert_eq!(parse_float_text("1_"), None);
+        assert_eq!(parse_float_text("0x_1p-2"), Some(0.25));
+        assert_eq!(parse_float_text("inf"), None);
     }
     #[test]
     fn linear_monitor_gsdf() {

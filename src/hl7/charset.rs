@@ -438,7 +438,7 @@ fn decode_big5(src: &[u8]) -> String {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Unsupported;
-pub(super) const RUNE_NOT_SUPPORTED: &str = "encoding: rune not supported by encoding.";
+pub(super) const CHAR_NOT_SUPPORTED: &str = "a character is not in the set";
 pub(super) struct Encoder {
     encoding: Encoding,
     jp_state: u8,
@@ -459,7 +459,7 @@ impl Encoder {
     }
     pub(super) fn encode(&mut self, text: &str, out: &mut Vec<u8>) -> Result<(), Unsupported> {
         for c in text.chars() {
-            self.encode_rune(c, out)?;
+            self.encode_char(c, out)?;
         }
         Ok(())
     }
@@ -469,7 +469,7 @@ impl Encoder {
             out.extend_from_slice(b"\x1b(B");
         }
     }
-    fn encode_rune(&mut self, c: char, out: &mut Vec<u8>) -> Result<(), Unsupported> {
+    fn encode_char(&mut self, c: char, out: &mut Vec<u8>) -> Result<(), Unsupported> {
         let r = u32::from(c);
         match self.encoding {
             Encoding::Charmap(decode, encode) => {

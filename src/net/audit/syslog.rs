@@ -159,7 +159,7 @@ pub(crate) fn syslog_record(
         hostname.to_string()
     };
     let app = if app_name.is_empty() {
-        "dcm-rust"
+        "dicom-rust"
     } else {
         app_name
     };
@@ -262,7 +262,7 @@ pub(crate) fn send_link(network: &str, link: &Link, record: &[u8], ctx: &Ctx) ->
     match link {
         Link::Datagram(socket, closed) => {
             if closed.load(Ordering::SeqCst) {
-                return Err(Error::transport("use of closed network connection"));
+                return Err(Error::transport("the connection is closed"));
             }
             let timeout = bounded
                 .deadline()
@@ -271,7 +271,7 @@ pub(crate) fn send_link(network: &str, link: &Link, record: &[u8], ctx: &Ctx) ->
                 .unwrap_or(Duration::from_millis(1));
             let _ = socket.set_write_timeout(Some(timeout));
             match socket.send(record) {
-                Ok(n) if n != record.len() => Err(Error::transport("short write")),
+                Ok(n) if n != record.len() => Err(Error::transport("incomplete write")),
                 Ok(_) => Ok(()),
                 Err(e) => Err(ctx_err(ctx).unwrap_or_else(|| Error::transport(e))),
             }
@@ -359,7 +359,7 @@ impl SyslogLogger {
         if size > max_bytes {
             return Err(Error::wrap(
                 ErrorKind::SyslogConfig,
-                format!("{size}-byte message exceeds MaxSpoolBytes"),
+                format!("{size}-byte message exceeds max_spool_bytes"),
             ));
         }
         {

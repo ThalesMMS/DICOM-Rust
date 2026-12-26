@@ -50,7 +50,7 @@ fn value(p: Vec3) -> f64 {
 fn volume() -> Arc<Volume> {
     let window = WindowLevel::new(200.0, 800.0);
     let mut stack = Stack::new(Vec::new());
-    stack.uid = "1.2.826.0.1.3680043.10.1561.79".into();
+    stack.uid = "1.2.826.0.1.3680043.10.1010.79".into();
     stack.default_window = window.clone();
     stack.pixel_spacing = vec![SPACING, SPACING];
     stack.slice_thickness = SPACING;
@@ -78,7 +78,7 @@ fn volume() -> Arc<Volume> {
             }
         }
         let frame = Frame {
-            sop_instance_uid: format!("1.2.826.0.1.3680043.10.1561.79.{}", z + 1),
+            sop_instance_uid: format!("1.2.826.0.1.3680043.10.1010.79.{}", z + 1),
             metadata: Metadata {
                 rows: ROWS as u16,
                 columns: COLUMNS as u16,

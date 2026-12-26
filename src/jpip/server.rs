@@ -979,11 +979,11 @@ fn serve_content(w: &mut dyn ResponseWriter, r: &Request, content: &[u8]) {
         Err(RangeError::NoOverlap) if size == 0 => Vec::new(),
         Err(RangeError::NoOverlap) => {
             w.header().set("Content-Range", &format!("bytes */{size}"));
-            serve_error(w, "invalid range: failed to overlap", 416);
+            serve_error(w, "the range is outside the content", 416);
             return;
         }
         Err(RangeError::Invalid) => {
-            serve_error(w, "invalid range", 416);
+            serve_error(w, "the range is not valid", 416);
             return;
         }
     };

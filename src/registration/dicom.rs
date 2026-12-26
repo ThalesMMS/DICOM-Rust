@@ -96,7 +96,7 @@ pub fn from_affine_registration(
     let Some(r) = r else {
         return Err(RegError::new(
             Sentinel::UnsupportedTransform,
-            "nil registration",
+            "missing registration",
         ));
     };
     if !r.registered_to_source.finite() {
@@ -112,7 +112,7 @@ fn linear_form(t: Option<&dyn Transform>) -> Result<(Matrix3, Vec3, &'static str
     let Some(t) = t else {
         return Err(RegError::new(
             Sentinel::UnsupportedTransform,
-            "nil transform",
+            "missing transform",
         ));
     };
     if let Some(c) = t.as_any().downcast_ref::<Composite>() {

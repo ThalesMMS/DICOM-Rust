@@ -362,7 +362,7 @@ fn closed() -> Error {
     Error::sentinel(Kind::InverseClosed)
 }
 fn batch_error(index: usize, result: InverseResult, err: Error) -> Error {
-    err.prefixed(format!("dicom/spatialreg: inverse batch point {index}"))
+    err.prefixed(format!("spatialreg: inverse batch point {index}"))
         .with_batch(index, result)
 }
 impl PreparedInverse {

@@ -183,7 +183,7 @@ fn value_repr(value: &Value) -> String {
         }
         Value::Strings(values) => format!("[{}]", values.join(" ")),
         Value::BulkData(uri) => format!("{{{uri}}}"),
-        _ => "<nil>".to_string(),
+        _ => "<no value>".to_string(),
     }
 }
 pub(super) fn object_lines(

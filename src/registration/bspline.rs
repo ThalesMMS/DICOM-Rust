@@ -86,7 +86,7 @@ impl BSpline {
     #[doc(hidden)]
     pub fn for_image(im: Option<&Image>, mesh_size: [i64; 3]) -> Result<BSpline, RegError> {
         let Some(im) = im else {
-            return Err(RegError::new(Sentinel::Image, "nil image"));
+            return Err(RegError::new(Sentinel::Image, "missing image"));
         };
         let start = -0.5 - DOMAIN_MARGIN;
         let origin = im.point(Vec3::new(start, start, start));
@@ -610,7 +610,7 @@ pub fn transform_displacement_field(
     let Some(t) = t else {
         return Err(RegError::new(
             Sentinel::UnsupportedTransform,
-            "nil transform",
+            "missing transform",
         ));
     };
     let geometry = Image::geometry(grid.size, grid.origin, grid.spacing, grid.direction)?;

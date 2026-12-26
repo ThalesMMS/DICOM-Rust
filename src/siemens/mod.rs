@@ -29,10 +29,10 @@ pub enum Kind {
 impl Kind {
     pub fn text(self) -> &'static str {
         match self {
-            Kind::InvalidCsa => "dicom/siemens: invalid CSA header",
-            Kind::CsaLimit => "dicom/siemens: CSA header exceeds limits",
-            Kind::NoCsaHeader => "dicom/siemens: no CSA header",
-            Kind::NoAscconv => "dicom/siemens: no ASCCONV protocol",
+            Kind::InvalidCsa => "siemens: invalid CSA header",
+            Kind::CsaLimit => "siemens: CSA header exceeds limits",
+            Kind::NoCsaHeader => "siemens: no CSA header",
+            Kind::NoAscconv => "siemens: no ASCCONV protocol",
             Kind::Other => "",
         }
     }

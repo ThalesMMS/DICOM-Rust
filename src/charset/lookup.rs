@@ -69,12 +69,12 @@ pub(super) fn gb18030_encode_four(r: char) -> Option<[u8; 4]> {
         c - 0x10000 + 189_000
     } else {
         let spans = &tables::GB18030_SPANS;
-        let index = spans.partition_point(|&(rune, _, _)| rune <= c);
-        let &(rune, start, length) = spans.get(index.checked_sub(1)?)?;
-        if c - rune >= length {
+        let index = spans.partition_point(|&(first, _, _)| first <= c);
+        let &(first, start, length) = spans.get(index.checked_sub(1)?)?;
+        if c - first >= length {
             return None;
         }
-        start + (c - rune)
+        start + (c - first)
     };
     let b3 = pointer % 10;
     let b2 = (pointer / 10) % 126;

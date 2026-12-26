@@ -52,7 +52,7 @@ impl Image {
 pub struct ImageTransformError(pub String);
 impl fmt::Display for ImageTransformError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "dicom/display: invalid image transform: {}", self.0)
+        write!(f, "display: invalid image transform: {}", self.0)
     }
 }
 impl std::error::Error for ImageTransformError {}

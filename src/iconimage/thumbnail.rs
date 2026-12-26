@@ -89,7 +89,7 @@ pub fn render_thumbnail_frame(file: &File, opts: &ThumbnailFrameOptions) -> Resu
             Ok(Some(p)) => p,
             Ok(None) => {
                 return Err(Error::other(
-                    "iconimage: PALETTE COLOR without palette LUTs: <nil>",
+                    "iconimage: PALETTE COLOR without palette LUTs",
                 ));
             }
             Err(e) => {
@@ -228,7 +228,7 @@ pub fn fit_thumbnail(img: &Image, size: i64) -> Option<Image> {
         pixels: out,
     };
     if !is_gray {
-        return Some(Image::Nrgba(rgba));
+        return Some(Image::StraightRgba(rgba));
     }
     Some(Image::Gray(GrayImage {
         width: target_w,

@@ -17,12 +17,12 @@ impl std::fmt::Display for ReadErr {
         match self {
             ReadErr::Eof => f.write_str("EOF"),
             ReadErr::UnexpectedEof => f.write_str("unexpected EOF"),
-            ReadErr::BufferFull => f.write_str("bufio: buffer full"),
+            ReadErr::BufferFull => f.write_str("the line is longer than the read buffer"),
             ReadErr::Decode(e) => write!(f, "{e}"),
             ReadErr::Web(e) => write!(f, "{e}"),
             ReadErr::Net { text, .. } | ReadErr::Other(text) => f.write_str(text),
-            ReadErr::Canceled => f.write_str("context canceled"),
-            ReadErr::Deadline => f.write_str("context deadline exceeded"),
+            ReadErr::Canceled => f.write_str("canceled"),
+            ReadErr::Deadline => f.write_str("deadline exceeded"),
         }
     }
 }
@@ -116,7 +116,7 @@ impl<'a> BufReader<'a> {
             }
         }
         self.err = Some(ReadErr::Other(
-            "multiple Read calls return no data or error".into(),
+            "repeated reads return no data and no error".into(),
         ));
     }
     fn buffered(&self) -> usize {

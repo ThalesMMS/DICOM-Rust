@@ -31,20 +31,20 @@ fn payload(data: &[u8]) -> String {
     let sum = Sha256::digest(data);
     format!("len={} sha256={}", data.len(), hex::encode(&sum[..8]))
 }
-const GO_UNASSIGNED: [(char, &str); 3] = [
+const UNASSIGNED: [(char, &str); 3] = [
     ('\u{0897}', "\\u0897"),
     ('\u{105C9}', "\\U000105c9"),
     ('\u{11F5A}', "\\U00011f5a"),
 ];
-fn reference_quote(s: &str) -> String {
+fn expected_quote(s: &str) -> String {
     let mut q = quote(s);
-    for (r, escaped) in GO_UNASSIGNED {
+    for (r, escaped) in UNASSIGNED {
         q = q.replace(r, escaped);
     }
     q
 }
 fn quote_list(values: &[String]) -> String {
-    let parts: Vec<String> = values.iter().map(|v| reference_quote(v)).collect();
+    let parts: Vec<String> = values.iter().map(|v| expected_quote(v)).collect();
     format!("[{}]", parts.join(" "))
 }
 fn dump(b: &mut String, elements: &[Element], indent: &str) {
@@ -63,7 +63,7 @@ fn dump(b: &mut String, elements: &[Element], indent: &str) {
             e.header.length
         ));
         match &e.value {
-            Value::Nil => b.push_str(" nil\n"),
+            Value::Nil => b.push_str(" none\n"),
             Value::Raw(raw) => b.push_str(&format!(" raw {}\n", payload(raw))),
             Value::Strings(values) => b.push_str(&format!(" strings {}\n", quote_list(values))),
             Value::Sequence(items) => {
@@ -80,7 +80,7 @@ fn dump(b: &mut String, elements: &[Element], indent: &str) {
 }
 fn read(data: Vec<i64>, syntax_uid: &str, part10: bool) -> Result<Object, String> {
     if data.len() > MAX_INPUT {
-        return Err("harness: input too large".to_string());
+        return Err("case: input too large".to_string());
     }
     let data: Vec<u8> = data.into_iter().map(|b| b as u8).collect();
     if part10 {
@@ -94,7 +94,7 @@ fn read(data: Vec<i64>, syntax_uid: &str, part10: bool) -> Result<Object, String
         };
     }
     let Some(syntax) = transfer::lookup(syntax_uid) else {
-        return Err("harness: unknown syntax".to_string());
+        return Err("case: unknown syntax".to_string());
     };
     let source = Box::new(MemFile::new(Rc::from(data.as_slice())));
     object::read_data_set_with_options(source, syntax, ReadFileOptions::default())
@@ -114,7 +114,7 @@ fn text_options(
         let codes: Vec<&str> = FALLBACKS[fallback as usize].split('\\').collect();
         match SpecificCharacterSet::parse(&codes) {
             Ok(cs) => text.fallback_character_set = cs,
-            Err(err) => return Err(format!("harness: {err}")),
+            Err(err) => return Err(format!("case: {err}")),
         }
     }
     if undeclared {
@@ -276,7 +276,7 @@ pub fn lookup_replacing(
     match lookup_strings_replacing(&obj, t) {
         Err(err) => b.push_str(&format!("strings error {err} replaced=false\n")),
         Ok((values, replaced)) => b.push_str(&format!(
-            "strings {} nil={} replaced={replaced}\n",
+            "strings {} none={} replaced={replaced}\n",
             quote_list(&values),
             values.is_empty()
         )),
@@ -291,7 +291,7 @@ pub fn lookup_replacing(
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "EncodeCharset" => {
+        "encode_charset" => {
             let out = encode_charset(
                 arg(args, 0)?,
                 arg(args, 1)?,
@@ -308,7 +308,7 @@ pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value,
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "LookupReplacing" => {
+        "lookup_replacing" => {
             let out = lookup_replacing(
                 arg(args, 0)?,
                 arg(args, 1)?,

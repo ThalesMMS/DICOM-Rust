@@ -311,7 +311,7 @@ pub fn send_c_get_with_progress(
         ));
     };
     let Some(store_handler) = store_handler else {
-        return Err(Error::new("dicom dimse: nil C-GET store handler"));
+        return Err(Error::new("dicom dimse: missing C-GET store handler"));
     };
     if !has_accepted_storage_scp_role(assoc) {
         return Err(Error::sentinel(Kind::CGetStorageRoleNotAccepted));
@@ -467,7 +467,7 @@ pub(crate) fn validate_c_get_sub_operations(ops: &[CGetSubOperation]) -> Result<
         }
         if op.load_data_set.is_none() && op.load_file.is_none() && op.load_store_source.is_none() {
             return Err(Error::new(format!(
-                "dicom dimse: C-GET sub-operation {i} missing LoadDataSet callback"
+                "dicom dimse: C-GET sub-operation {i} without a load_data_set callback"
             )));
         }
     }
@@ -530,7 +530,9 @@ fn run_c_get_sub_operation(
             return unable(e);
         }
         let Some(opened) = opened else {
-            return unable(Error::new("dicom dimse: C-GET sub-operation file is nil"));
+            return unable(Error::new(
+                "dicom dimse: C-GET sub-operation file is missing",
+            ));
         };
         if sop.is_empty() {
             sop = opened
@@ -558,7 +560,7 @@ fn run_c_get_sub_operation(
     } else {
         let Some(load) = op.load_data_set.as_ref() else {
             return unable(Error::new(
-                "dicom dimse: C-GET sub-operation dataset is nil",
+                "dicom dimse: C-GET sub-operation dataset is missing",
             ));
         };
         match load(load_ctx) {
@@ -575,7 +577,7 @@ fn run_c_get_sub_operation(
         (None, Some(d)) => d,
         (None, None) => {
             return unable(Error::new(
-                "dicom dimse: C-GET sub-operation dataset is nil",
+                "dicom dimse: C-GET sub-operation dataset is missing",
             ));
         }
     };

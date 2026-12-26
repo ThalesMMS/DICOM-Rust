@@ -87,7 +87,7 @@ impl VrTransfer2d {
                 || !unit_channel(entry.a)
             {
                 return Err(invalid(format!(
-                    "entry {index} {{R:{} G:{} B:{} A:{}}}",
+                    "entry {index} {{r: {} g: {} b: {} a: {}}}",
                     float_v(entry.r),
                     float_v(entry.g),
                     float_v(entry.b),
@@ -241,7 +241,7 @@ pub struct VrTransfer2dRegion {
 impl VrTransfer2dRegion {
     fn value_text(&self) -> String {
         format!(
-            "{{IntensityMin:{} IntensityMax:{} GradientMin:{} GradientMax:{} R:{} G:{} B:{} Opacity:{} Softness:{}}}",
+            "{{intensity_min: {} intensity_max: {} gradient_min: {} gradient_max: {} r: {} g: {} b: {} opacity: {} softness: {}}}",
             float_v(self.intensity_min),
             float_v(self.intensity_max),
             float_v(self.gradient_min),

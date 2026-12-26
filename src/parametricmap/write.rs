@@ -159,7 +159,7 @@ fn write_volume(doc: &Document, diffusion: Option<f64>) -> Result<File, Error> {
     } else {
         PARAMETRIC_MAP_STORAGE
     };
-    doc.validate()?;
+    doc.validate(mr)?;
     let (maximum, padding) = if mr {
         doc.frames
             .iter()
@@ -203,6 +203,14 @@ fn write_volume(doc: &Document, diffusion: Option<f64>) -> Result<File, Error> {
         &dio::derived_uid(&[&doc.sop_instance_uid, "dimension-organization"]),
     );
     let first = doc.frames[0].geometry;
+    let varying_grid = mr
+        && doc.frames.iter().any(|frame| {
+            let g = frame.geometry;
+            g.row_dir != first.row_dir
+                || g.col_dir != first.col_dir
+                || g.row_spacing != first.row_spacing
+                || g.col_spacing != first.col_spacing
+        });
     let mut elements = vec![
         dio::ui(dio::TAG_SOP_CLASS_UID, class),
         dio::ui(dio::TAG_SOP_INSTANCE_UID, &doc.sop_instance_uid),
@@ -240,25 +248,12 @@ fn write_volume(doc: &Document, diffusion: Option<f64>) -> Result<File, Error> {
         dio::seq(
             TAG_SHARED_FUNCTIONAL_GROUPS,
             vec![dio::data_set({
-                let mut groups = vec![
-                    dio::seq(
-                        TAG_PIXEL_MEASURES_SEQ,
-                        vec![dio::data_set(pixel_measures(doc))],
-                    ),
-                    dio::seq(
-                        TAG_PLANE_ORIENTATION_SEQ,
-                        vec![dio::data_set(vec![dio::ds(
-                            TAG_IMAGE_ORIENTATION_PATIENT,
-                            &[
-                                first.row_dir.x,
-                                first.row_dir.y,
-                                first.row_dir.z,
-                                first.col_dir.x,
-                                first.col_dir.y,
-                                first.col_dir.z,
-                            ],
-                        )])],
-                    ),
+                let mut groups = if varying_grid {
+                    Vec::new()
+                } else {
+                    grid_groups(doc, first)
+                };
+                groups.extend([
                     dio::seq(
                         Tag::new(0x0028, 0x9145),
                         vec![dio::data_set(vec![
@@ -291,7 +286,7 @@ fn write_volume(doc: &Document, diffusion: Option<f64>) -> Result<File, Error> {
                             ),
                         ])],
                     ),
-                ];
+                ]);
                 if !mr {
                     groups.push(dio::seq(
                         TAG_REAL_WORLD_VALUE_MAPPING_SEQ,
@@ -341,6 +336,9 @@ fn write_volume(doc: &Document, diffusion: Option<f64>) -> Result<File, Error> {
                 )])],
             ),
         ];
+        if varying_grid {
+            items.extend(grid_groups(doc, *g));
+        }
         if !frame.sources.is_empty() {
             let code = doc.derivation_code();
             let mut d = Derivation {
@@ -428,7 +426,7 @@ fn write_volume(doc: &Document, diffusion: Option<f64>) -> Result<File, Error> {
     dio::file(class, &doc.sop_instance_uid, Some(dataset)).map_err(Error::other)
 }
 impl Document {
-    fn validate(&self) -> Result<(), Error> {
+    fn validate(&self, per_frame_grid: bool) -> Result<(), Error> {
         for (name, uid) in [
             ("SOP Instance", &self.sop_instance_uid),
             ("Study Instance", &self.study_instance_uid),
@@ -504,10 +502,11 @@ impl Document {
                     format!("frame {n} has no valid patient geometry"),
                 ));
             }
-            if g.row_dir.sub(first.row_dir).length() > 1e-4
-                || g.col_dir.sub(first.col_dir).length() > 1e-4
-                || (g.row_spacing - first.row_spacing).abs() > 1e-6
-                || (g.col_spacing - first.col_spacing).abs() > 1e-6
+            if !per_frame_grid
+                && (g.row_dir.sub(first.row_dir).length() > 1e-4
+                    || g.col_dir.sub(first.col_dir).length() > 1e-4
+                    || (g.row_spacing - first.row_spacing).abs() > 1e-6
+                    || (g.col_spacing - first.col_spacing).abs() > 1e-6)
             {
                 return Err(Error::wrap(
                     Kind::UnsupportedDimensions,
@@ -585,7 +584,7 @@ impl Document {
         ])
     }
 }
-fn pixel_measures(doc: &Document) -> Vec<Element> {
+fn grid_groups(doc: &Document, g: SliceGeometry) -> Vec<Element> {
     let first = doc.frames[0].geometry;
     let mut thickness = 1.0;
     let mut spacing = 0.0;
@@ -598,13 +597,29 @@ fn pixel_measures(doc: &Document) -> Vec<Element> {
         }
     }
     let mut elements = vec![
-        dio::ds(TAG_PIXEL_SPACING, &[first.row_spacing, first.col_spacing]),
+        dio::ds(TAG_PIXEL_SPACING, &[g.row_spacing, g.col_spacing]),
         dio::ds(TAG_SLICE_THICKNESS, &[thickness]),
     ];
     if spacing > 0.0 {
         elements.push(dio::ds(TAG_SPACING_BETWEEN_SLICES, &[spacing]));
     }
-    elements
+    vec![
+        dio::seq(TAG_PIXEL_MEASURES_SEQ, vec![dio::data_set(elements)]),
+        dio::seq(
+            TAG_PLANE_ORIENTATION_SEQ,
+            vec![dio::data_set(vec![dio::ds(
+                TAG_IMAGE_ORIENTATION_PATIENT,
+                &[
+                    g.row_dir.x,
+                    g.row_dir.y,
+                    g.row_dir.z,
+                    g.col_dir.x,
+                    g.col_dir.y,
+                    g.col_dir.z,
+                ],
+            )])],
+        ),
+    ]
 }
 fn code_item(code: &Code) -> DataSet {
     dio::data_set(vec![

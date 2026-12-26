@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 mod frames;
 mod generate;
-mod plan9;
+mod palette;
 mod render;
 mod thumbnail;
 use crate::dictionary::reservations;
@@ -92,19 +92,19 @@ impl std::error::Error for Error {}
 pub enum Image {
     Gray(GrayImage),
     Rgba(RgbaImage),
-    Nrgba(RgbaImage),
+    StraightRgba(RgbaImage),
 }
 impl Image {
     pub fn size(&self) -> (usize, usize) {
         match self {
             Image::Gray(g) => (g.width, g.height),
-            Image::Rgba(c) | Image::Nrgba(c) => (c.width, c.height),
+            Image::Rgba(c) | Image::StraightRgba(c) => (c.width, c.height),
         }
     }
     pub fn pixels(&self) -> &[u8] {
         match self {
             Image::Gray(g) => &g.pixels,
-            Image::Rgba(c) | Image::Nrgba(c) => &c.pixels,
+            Image::Rgba(c) | Image::StraightRgba(c) => &c.pixels,
         }
     }
     pub(crate) fn rgba64(&self, x: usize, y: usize) -> (u32, u32, u32, u32) {
@@ -122,7 +122,7 @@ impl Image {
                     u32::from(p[3]) * 0x101,
                 )
             }
-            Image::Nrgba(c) => {
+            Image::StraightRgba(c) => {
                 let p = &c.pixels[(y * c.width + x) * 4..];
                 let a = u32::from(p[3]);
                 let ch = |v: u8| u32::from(v) * 0x101 * a / 0xFF;

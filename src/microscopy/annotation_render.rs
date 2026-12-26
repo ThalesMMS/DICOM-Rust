@@ -21,7 +21,7 @@ pub fn render_annotations(
     let bounds = Rect::new(0, 0, target.width as i64, target.height as i64);
     if bounds.is_empty() || viewport.is_empty() {
         return Err(Error::other(
-            "dicom/microscopy: annotation target and viewport are required",
+            "microscopy: annotation target and viewport are required",
         ));
     }
     let mut ink = options.color;
@@ -51,7 +51,7 @@ fn matrix_primitives(group: &AnnotationGroup, level: &Level) -> Result<Vec<Primi
     if group.coordinate_type == "2D" {
         if group.pixel_origin != "VOLUME" {
             return Err(Error::other(
-                "dicom/microscopy: FRAME-relative annotations require a frame transform",
+                "microscopy: FRAME-relative annotations require a frame transform",
             ));
         }
         return Ok(out);

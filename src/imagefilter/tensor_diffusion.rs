@@ -96,7 +96,7 @@ pub fn tensor_anisotropic_diffusion(
 ) -> Result<TensorDiffusionResult, FilterError> {
     let mut p = admit(ctx, src, opts)?;
     let Some(src) = src else {
-        return Err(bad("nil volume"));
+        return Err(bad("missing volume"));
     };
     for kind in 0..2 {
         for &axis in &p.active.clone() {
@@ -253,7 +253,7 @@ fn admit(
     ctx_err(ctx)?;
     let mut p = Plan::default();
     let Some(src) = src else {
-        return Err(bad("nil volume"));
+        return Err(bad("missing volume"));
     };
     let n = match voxel_count(src.dims) {
         Some(n) if n == src.data.len() as i64 => n,

@@ -3,7 +3,7 @@ use super::lookup::{
     gbk_decode, gbk_encode,
 };
 use super::{CharsetError, display_code, tables};
-use crate::textfmt::{quote, quote_rune};
+use crate::textfmt::{quote, quote_char};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Codec {
     Default,
@@ -137,8 +137,8 @@ impl Codec {
     }
     pub fn encode(&self, text: &str) -> Result<Vec<u8>, CharsetError> {
         let name = self.name();
-        let rune_error = |r: char| {
-            CharsetError::Unrepresentable(format!("encode {name} rune {}", quote_rune(r)))
+        let char_error = |r: char| {
+            CharsetError::Unrepresentable(format!("encode {name} character {}", quote_char(r)))
         };
         match self {
             Codec::Default => text
@@ -146,8 +146,8 @@ impl Codec {
                 .map(|r| {
                     if u32::from(r) > 0x7F {
                         Err(CharsetError::Unrepresentable(format!(
-                            "encode {name} rune {} outside the default repertoire",
-                            quote_rune(r)
+                            "encode {name} character {} outside the default repertoire",
+                            quote_char(r)
                         )))
                     } else {
                         Ok(r as u8)
@@ -156,18 +156,18 @@ impl Codec {
                 .collect(),
             Codec::Latin1 => text
                 .chars()
-                .map(|r| u8::try_from(u32::from(r)).map_err(|_| rune_error(r)))
+                .map(|r| u8::try_from(u32::from(r)).map_err(|_| char_error(r)))
                 .collect(),
             Codec::Utf8 => Ok(text.as_bytes().to_vec()),
             Codec::JisX0201 { .. } => self.encode_jis_x0201(text, true),
             Codec::Charmap { map, .. } => {
-                let x_text_error = || {
+                let missing = || {
                     CharsetError::Unrepresentable(format!(
-                        "encode {name}: encoding: rune not supported by encoding."
+                        "encode {name}: a character is not in the set"
                     ))
                 };
                 text.chars()
-                    .map(|r| charmap_encode(map, r).ok_or_else(x_text_error))
+                    .map(|r| charmap_encode(map, r).ok_or_else(missing))
                     .collect()
             }
             Codec::Gb { gb18030, .. } => {
@@ -183,7 +183,7 @@ impl Codec {
                         out.extend_from_slice(&four);
                     } else {
                         return Err(CharsetError::Unrepresentable(format!(
-                            "encode {name}: encoding: rune not supported by encoding."
+                            "encode {name}: a character is not in the set"
                         )));
                     }
                 }
@@ -198,7 +198,7 @@ impl Codec {
                     }
                     match charmap_encode(base, r) {
                         Some(b) if b >= 0xA0 => out.push(b),
-                        _ => return Err(rune_error(r)),
+                        _ => return Err(char_error(r)),
                     }
                 }
                 Ok(out)
@@ -245,9 +245,9 @@ impl Codec {
                     Some(b) => out.push(b),
                     None => {
                         return Err(CharsetError::Unrepresentable(format!(
-                            "encode {} rune {} at UTF-8 byte {offset}",
+                            "encode {} character {} at UTF-8 byte {offset}",
                             self.name(),
-                            quote_rune(value)
+                            quote_char(value)
                         )));
                     }
                 },

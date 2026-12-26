@@ -6,7 +6,7 @@ use crate::nifti::{self, ByteStream, NewVolumeOptions, ReadLimits, Terminal, Vol
 use crate::numtext;
 use crate::object::error::quote_bytes;
 use crate::render::{GeometryAffine, Vec3};
-use crate::textfmt::decode_rune;
+use crate::textfmt::decode_char;
 pub const WARNING_NON_ANATOMICAL_SPACE: &str = "non-anatomical-space-read-as-lps";
 pub const WARNING_MEASUREMENT_FRAME_IGNORED: &str = "measurement-frame-ignored";
 pub const WARNING_SPACE_UNITS: &str = "space-units-not-mm";
@@ -27,7 +27,7 @@ pub fn read(data: &[u8], options: &ReadOptions) -> Result<Image, Error> {
     if !header.data_file.is_empty() {
         return Err(wrap(
             Sentinel::Unsupported,
-            "detached data file; use ReadFile",
+            "detached data file; use read_file",
         ));
     }
     decode(header, &data[consumed..], None, options)
@@ -406,16 +406,16 @@ fn decode_text(data: &[u8], typ: &str, count: usize) -> Result<Vec<u8>, Error> {
     let mut at = 0usize;
     for n in 0..count {
         while at < data.len() {
-            let (rune, size) = decode_rune(&data[at..]);
-            if !rune.is_some_and(char::is_whitespace) {
+            let (ch, size) = decode_char(&data[at..]);
+            if !ch.is_some_and(char::is_whitespace) {
                 break;
             }
             at += size;
         }
         let start = at;
         while at < data.len() {
-            let (rune, size) = decode_rune(&data[at..]);
-            if rune.is_some_and(char::is_whitespace) {
+            let (ch, size) = decode_char(&data[at..]);
+            if ch.is_some_and(char::is_whitespace) {
                 break;
             }
             at += size.max(1);

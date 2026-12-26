@@ -337,13 +337,13 @@ fn validate_sha256(field: &str, value: &str) -> Result<()> {
         )));
     }
     if let Some(&byte) = value.as_bytes().iter().find(|b| !b.is_ascii_hexdigit()) {
-        let rune = char::from(byte);
+        let ch = char::from(byte);
         let mut text = format!("U+{:04X}", u32::from(byte));
-        if is_print_latin1(rune) {
-            text.push_str(&format!(" '{rune}'"));
+        if is_print_latin1(ch) {
+            text.push_str(&format!(" '{ch}'"));
         }
         return Err(Error::comparison(format!(
-            "{field} is not lowercase SHA-256: encoding/hex: invalid byte: {text}"
+            "{field} is not lowercase SHA-256: invalid byte: {text}"
         )));
     }
     Ok(())

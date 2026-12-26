@@ -256,7 +256,7 @@ impl Admission {
                     return Err(path_error(
                         ErrorKind::Unmaterialized,
                         &p,
-                        "nil metadata value",
+                        "missing metadata value",
                     ));
                 }
                 Value::Raw(raw) => raw.len() as i64,

@@ -112,7 +112,7 @@ fn poll(ctx: &dyn Cancellation) -> Result<(), Error> {
 }
 fn check(ctx: Option<&dyn Cancellation>) -> Result<&dyn Cancellation, Error> {
     let Some(c) = ctx else {
-        return Err(Error::wrap(ERR_PROBABILISTIC_INPUT, "nil context"));
+        return Err(Error::wrap(ERR_PROBABILISTIC_INPUT, "missing context"));
     };
     poll(c)?;
     Ok(c)
@@ -542,7 +542,7 @@ fn json_float(out: &mut String, f: f64) -> Result<(), Error> {
         } else {
             "-Inf"
         };
-        return Err(Error::msg(format!("json: unsupported value: {text}")));
+        return Err(Error::msg(format!("JSON cannot hold the value {text}")));
     }
     out.push_str(&jsonwire::format_float(f));
     Ok(())

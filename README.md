@@ -8,7 +8,7 @@ them.
 
 ```toml
 [dependencies]
-dicom-rust = { git = "https://github.com/ThalesMMS/DICOM-Rust.git", rev = "437e42de4d16c5628a522b30584f61352d0d9019" }
+dicom-rust = { git = "https://github.com/ThalesMMS/DICOM-Rust.git", tag = "v0.5.0" }
 ```
 
 ## Quick start
@@ -55,3 +55,5 @@ Copyright 2026 Thales Matheus Mendonça Santos.
 
 Apache License, Version 2.0 ([LICENSE](LICENSE)). [NOTICES](NOTICES) lists the
 material derived from other works.
+
+This material contains content from LOINC (http://loinc.org). LOINC is copyright © Regenstrief Institute, Inc. and the Logical Observation Identifiers Names and Codes (LOINC) Committee and is available at no cost under the license at http://loinc.org/license. LOINC® is a registered United States trademark of Regenstrief Institute, Inc.

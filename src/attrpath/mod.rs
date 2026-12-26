@@ -24,12 +24,12 @@ pub enum Kind {
 impl Kind {
     pub fn text(self) -> String {
         match self {
-            Kind::Syntax => "dicom/attrpath: invalid path".into(),
-            Kind::NotFound => "dicom/attrpath: attribute not found".into(),
-            Kind::NotSequence => "dicom/attrpath: attribute is not a sequence".into(),
-            Kind::Value => "dicom/attrpath: invalid value".into(),
-            Kind::UnknownVr => "dicom/attrpath: unknown VR".into(),
-            Kind::Limit => "dicom/attrpath: limit exceeded".into(),
+            Kind::Syntax => "attrpath: invalid path".into(),
+            Kind::NotFound => "attrpath: attribute not found".into(),
+            Kind::NotSequence => "attrpath: attribute is not a sequence".into(),
+            Kind::Value => "attrpath: invalid value".into(),
+            Kind::UnknownVr => "attrpath: unknown VR".into(),
+            Kind::Limit => "attrpath: limit exceeded".into(),
             Kind::Private(p) => p.to_string(),
         }
     }

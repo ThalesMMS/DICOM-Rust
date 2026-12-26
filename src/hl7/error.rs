@@ -20,7 +20,7 @@ impl Sentinel {
             Sentinel::StreamRead => "hl7: could not read ER7 input",
             Sentinel::BatchEnvelope => "hl7: malformed message: invalid batch envelope",
             Sentinel::BatchCount => "hl7: malformed message: invalid batch trailer count",
-            Sentinel::Canceled => "context canceled",
+            Sentinel::Canceled => "canceled",
         }
     }
 }

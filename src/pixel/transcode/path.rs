@@ -1,5 +1,5 @@
 use super::admission::source_frame_reader_options;
-use super::decompress::{check_admission, codec_registry_nil, transcode_decompress_limits};
+use super::decompress::{check_admission, codec_registry_missing, transcode_decompress_limits};
 use super::encode::{
     EncodeState, apply_lossy_metadata, encode_frame, encoded_metadata_elements, resolve,
 };
@@ -1086,7 +1086,7 @@ impl Stream<'_> {
             && self.source.uid != UID_ENCAPSULATED_UNCOMPRESSED
             && self.o.decoder.is_none()
         {
-            return Err(codec_registry_nil(&self.source.uid));
+            return Err(codec_registry_missing(&self.source.uid));
         }
         super::DecoderRegistry::refuse(self.o.decoder, &self.source.uid)
     }

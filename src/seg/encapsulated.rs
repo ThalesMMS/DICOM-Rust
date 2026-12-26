@@ -29,7 +29,7 @@ const TAG_EXTENDED_OFFSET_TABLE_LENGTHS: Tag = Tag::new(0x7FE0, 0x0002);
 const ERR_DECOMPRESS_LIMIT: &str = "dicom: decompression resource limit exceeded";
 const ERR_INVALID_DECOMPRESS_LIMITS: &str = "dicom: invalid decompression limits";
 const ERR_INCOMPATIBLE_PIXEL_DATA: &str = "dicom: pixel data is incompatible with transfer syntax";
-const ERR_CODEC_REGISTRY_NIL: &str = "dicom: pixel data codec registry is nil";
+const ERR_CODEC_REGISTRY_MISSING: &str = "dicom: pixel data codec registry is missing";
 const ERR_FRAME_COUNT: &str = "dicom: encapsulated frame count mismatch";
 #[derive(Debug, Clone, Default)]
 pub struct PixelDataReadOptions {
@@ -47,6 +47,14 @@ pub fn read_context(
     ctx: Option<&dyn Cancellation>,
     obj: &Object,
     opts: &PixelDataReadOptions,
+) -> Result<Document, Error> {
+    read_context_progress(ctx, obj, opts, &|_, _| true)
+}
+pub fn read_context_progress(
+    ctx: Option<&dyn Cancellation>,
+    obj: &Object,
+    opts: &PixelDataReadOptions,
+    progress: &dyn Fn(usize, usize) -> bool,
 ) -> Result<Document, Error> {
     context_error(ctx)?;
     let limits = seg_read_limits(opts.limits)?;
@@ -82,7 +90,11 @@ pub fn read_context(
             }
             let len = raw.len() as i64;
             if len > limits.max_input_bytes {
-                return Err(seg_read_limit("MaxInputBytes", len, limits.max_input_bytes));
+                return Err(seg_read_limit(
+                    "max_input_bytes",
+                    len,
+                    limits.max_input_bytes,
+                ));
             }
             let mut expected = pd::total_size(&metadata);
             if metadata.bits_allocated == 1 {
@@ -142,7 +154,7 @@ pub fn read_context(
             let Some(registry) = opts.registry else {
                 return Err(Error::wrap(
                     Kind::UnsupportedPixelData,
-                    ERR_CODEC_REGISTRY_NIL,
+                    ERR_CODEC_REGISTRY_MISSING,
                 ));
             };
             let out = decompress_data_set(
@@ -167,7 +179,7 @@ pub fn read_context(
         }
     }
     context_error(ctx)?;
-    let (doc, _) = read_document_pixels(source_obj, doc, ReadOptions::default(), true)?;
+    let (doc, _) = read_document_pixels(source_obj, doc, ReadOptions::default(), true, progress)?;
     context_error(ctx)?;
     validate_read_samples(ctx, &doc)?;
     Ok(doc)
@@ -210,7 +222,7 @@ fn strict_seg_metadata(
         }
     };
     if frames > l.max_frames {
-        return Err(seg_read_limit("MaxFrames", frames, l.max_frames));
+        return Err(seg_read_limit("max_frames", frames, l.max_frames));
     }
     if dio::sequence(obj, TAG_PER_FRAME_FUNCTIONAL_GROUPS).len() as i64 != frames {
         return Err(Error::wrap(
@@ -220,7 +232,7 @@ fn strict_seg_metadata(
     }
     let pixels = doc.rows * doc.columns;
     if pixels > l.max_pixels / frames {
-        return Err(seg_read_limit("MaxPixels", pixels * frames, l.max_pixels));
+        return Err(seg_read_limit("max_pixels", pixels * frames, l.max_pixels));
     }
     let mut bits = 1i64;
     if doc.segmentation_type == SEGMENTATION_TYPE_FRACTIONAL {
@@ -260,7 +272,11 @@ fn strict_seg_metadata(
         native = (pixels * frames + 7) / 8;
     }
     if native > l.max_native_bytes {
-        return Err(seg_read_limit("MaxNativeBytes", native, l.max_native_bytes));
+        return Err(seg_read_limit(
+            "max_native_bytes",
+            native,
+            l.max_native_bytes,
+        ));
     }
     pd::extract_metadata(obj).map_err(Error::other)
 }
@@ -270,7 +286,7 @@ fn table_attribute(obj: &Object, tag: Tag) -> Option<TableAttribute<'_>> {
         vr_ov: e.vr() == Vr::OV,
         value: match &e.value {
             Value::Raw(r) => TableValue::Raw(r),
-            _ => TableValue::Unsupported("core.Value"),
+            _ => TableValue::Unsupported("not raw bytes"),
         },
     })
 }
@@ -288,7 +304,7 @@ fn validate_seg_fragments(
     }
     let mut input = offset_table.len() as i64;
     if input > l.max_input_bytes {
-        return Err(seg_read_limit("MaxInputBytes", input, l.max_input_bytes));
+        return Err(seg_read_limit("max_input_bytes", input, l.max_input_bytes));
     }
     if !offset_table.is_empty() && offset_table.len() as i64 != 4 * frames {
         return Err(Error::wrap(
@@ -323,7 +339,7 @@ fn validate_seg_fragments(
         }
         if size as i64 > l.max_input_bytes - input {
             return Err(seg_read_limit(
-                "MaxInputBytes",
+                "max_input_bytes",
                 input + size as i64,
                 l.max_input_bytes,
             ));
@@ -361,7 +377,7 @@ fn validate_seg_fragments(
     }
     if ratio > l.max_expansion_ratio {
         return Err(seg_read_limit(
-            "MaxExpansionRatio",
+            "max_expansion_ratio",
             ratio,
             l.max_expansion_ratio,
         ));

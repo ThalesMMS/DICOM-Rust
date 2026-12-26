@@ -238,7 +238,7 @@ impl Fail {
             ("identity-or-source-invalid", false)
         } else if self.is_transcode(T::EncoderUnavailable) {
             ("encoder-unavailable", true)
-        } else if self.is_transcode(T::CodecRegistryNil)
+        } else if self.is_transcode(T::CodecRegistryMissing)
             || self.is_transcode(T::Pixel(
                 crate::pixel::pixeldata::PixelErrorKind::CodecNotFound,
             ))

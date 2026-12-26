@@ -202,12 +202,12 @@ fn layout_wrap(e: Error) -> Error {
 }
 fn type_label(v: &Value) -> &'static str {
     match v {
-        Value::Nil => "<nil>",
-        Value::Raw(_) => "core.RawValue",
-        Value::Sequence(_) => "core.SequenceValue",
-        Value::Strings(_) => "core.StringValue",
-        Value::Fragments { .. } => "core.FragmentSequence",
-        Value::BulkData(_) => "core.BulkDataValue",
+        Value::Nil => "no value",
+        Value::Raw(_) => "raw bytes",
+        Value::Sequence(_) => "sequence",
+        Value::Strings(_) => "text",
+        Value::Fragments { .. } => "fragments",
+        Value::BulkData(_) => "bulk data",
     }
 }
 fn stream_frame_format(uid: &str) -> Option<Format> {
@@ -231,7 +231,7 @@ fn table_attribute(obj: &Object, tag: Tag) -> Option<TableAttribute<'_>> {
         vr_ov: e.vr() == Vr::OV,
         value: match &e.value {
             Value::Raw(r) => TableValue::Raw(r),
-            _ => TableValue::Unsupported("core.Value"),
+            _ => TableValue::Unsupported("not raw bytes"),
         },
     })
 }
@@ -284,7 +284,7 @@ impl<'a> FrameReader<'a> {
                 )));
             }
             return Err(layout_wrap(limit_error(
-                "MaxFrames",
+                "max_frames",
                 metadata.number_of_frames,
                 options.max_frames,
             )));
@@ -422,7 +422,7 @@ impl<'a> FrameReader<'a> {
                     self.options.max_fragments,
                     self.options.max_frames,
                 )?;
-                encapsulated::reader_at(source, &items)
+                encapsulated::read_at_source(source, &items)
                     .map_err(|e| layout_wrap(encapsulated_error(&e)))?;
                 let mut input = basic.len() as i64;
                 let mut fragments = Vec::with_capacity(items.len());
@@ -974,10 +974,10 @@ fn check_frame_read_limits(
     native: i64,
 ) -> Result<(), Error> {
     if input < 0 {
-        return Err(limit_error("MaxInputBytes", i64::MAX, l.max_input_bytes));
+        return Err(limit_error("max_input_bytes", i64::MAX, l.max_input_bytes));
     }
     if input > l.max_input_bytes {
-        return Err(limit_error("MaxInputBytes", input, l.max_input_bytes));
+        return Err(limit_error("max_input_bytes", input, l.max_input_bytes));
     }
     if m.rows == 0
         || m.columns == 0
@@ -996,16 +996,20 @@ fn check_frame_read_limits(
     let Some(pixels) =
         checked_product(&[i64::from(m.rows), i64::from(m.columns), m.number_of_frames])
     else {
-        return Err(limit_error("MaxPixels", i64::MAX, l.max_pixels));
+        return Err(limit_error("max_pixels", i64::MAX, l.max_pixels));
     };
     if pixels > l.max_pixels {
-        return Err(limit_error("MaxPixels", pixels, l.max_pixels));
+        return Err(limit_error("max_pixels", pixels, l.max_pixels));
     }
     if native <= 0 {
-        return Err(limit_error("MaxNativeBytes", i64::MAX, l.max_native_bytes));
+        return Err(limit_error(
+            "max_native_bytes",
+            i64::MAX,
+            l.max_native_bytes,
+        ));
     }
     if native > l.max_native_bytes {
-        return Err(limit_error("MaxNativeBytes", native, l.max_native_bytes));
+        return Err(limit_error("max_native_bytes", native, l.max_native_bytes));
     }
     Ok(())
 }

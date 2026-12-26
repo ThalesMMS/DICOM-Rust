@@ -86,11 +86,11 @@ pub(crate) fn encode_recompressed(j: &JpegData, reconstruct: bool) -> Result<Vec
         ..Default::default()
     };
     if do_ycbcr {
-        for c in 0..3 {
+        for (c, &component) in cmap.iter().enumerate() {
             if is_gray && c != 1 {
                 continue;
             }
-            let comp = &j.components[cmap[c]];
+            let comp = &j.components[component];
             let Some(m) = sampling_mode(comp.h_samp, comp.v_samp) else {
                 return Err(not_reversible(format!(
                     "sampling factors {}x{}",

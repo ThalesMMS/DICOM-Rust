@@ -74,25 +74,25 @@ impl ServiceQueue {
     pub fn new(options: ServiceQueueOptions) -> Result<ServiceQueue> {
         if options.max_active_operations <= 0 {
             return Err(Error::new(
-                "dicom dimse: MaxActiveOperations must be positive",
+                "dicom dimse: max_active_operations must be positive",
             ));
         }
         if options.max_concurrent_associations < 0 {
             return Err(Error::new(
-                "dicom dimse: MaxConcurrentAssociations must not be negative",
+                "dicom dimse: max_concurrent_associations must not be negative",
             ));
         }
         if options.queue_depth < 0 {
-            return Err(Error::new("dicom dimse: QueueDepth must not be negative"));
+            return Err(Error::new("dicom dimse: queue_depth must not be negative"));
         }
         if options.enqueue_timeout.is_negative() {
             return Err(Error::new(
-                "dicom dimse: EnqueueTimeout must not be negative",
+                "dicom dimse: enqueue_timeout must not be negative",
             ));
         }
         if options.max_in_flight_bytes < 0 {
             return Err(Error::new(
-                "dicom dimse: MaxInFlightBytes must not be negative",
+                "dicom dimse: max_in_flight_bytes must not be negative",
             ));
         }
         let token = CancelToken::new();

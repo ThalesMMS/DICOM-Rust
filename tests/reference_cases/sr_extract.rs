@@ -75,7 +75,7 @@ pub fn extract(
 ) -> Result<String, String> {
     let data: Vec<u8> = data.into_iter().map(|b| b as u8).collect();
     let Some(syntax) = transfer::lookup("1.2.840.10008.1.2.1") else {
-        return Ok("harness: syntax".to_string());
+        return Ok("case: syntax".to_string());
     };
     let obj = match object::read_data_set_bytes(&data, syntax) {
         Ok(obj) => obj,
@@ -86,7 +86,7 @@ pub fn extract(
         for f in frames.split(',') {
             match f.parse::<i64>() {
                 Ok(n) => fs.push(n),
-                Err(_) => return Ok("harness: frames".to_string()),
+                Err(_) => return Ok("case: frames".to_string()),
             }
         }
     }
@@ -146,7 +146,7 @@ pub fn extract(
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Extract" => {
+        "extract" => {
             let out = extract(
                 arg(args, 0)?,
                 arg(args, 1)?,

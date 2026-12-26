@@ -17,29 +17,32 @@ Contents
    5. Unicode Character Database (letter, mark and normalization tables) [Unicode-3.0 AND BSD-3-Clause; notice required]
    6. DCMTK dicom.dic (standard data dictionary tables) [BSD-3-Clause; notice required]
    7. DCMTK private.dic and GDCM privatedicts.xml (selected private dictionary definitions) [BSD-3-Clause AND BSD-3-Clause AND dicom3tools BSD-style; notice required]
-   8. Insight Toolkit (N4 bias correction, histogram matching, grayscale reconstruction, morphological watershed) [Apache-2.0; notice required]
+   8. Insight Toolkit (N4 bias correction, histogram matching, anisotropic diffusion, grayscale reconstruction, morphological watershed, 3D thinning, STAPLE, region growing, Crofton estimates) [Apache-2.0; notice required]
    9. ITK, VTK and scikit-image (behaviour followed, test values reused; no code copied) [Apache-2.0; BSD-3-Clause; BSD-3-Clause; notice courtesy]
   10. go-dicom JPEG 2000 Part 1 decoder [MIT; notice required]
-  11. HTJ2K CxtVLC codebook (ISO/IEC 15444-15) [Apache-2.0 AND BSD-2-Clause; notice required]
-  12. Brotli static dictionary and word transforms (RFC 7932) [MIT; notice required]
-  13. 3D Slicer volume rendering presets CT-Chest-Contrast-Enhanced, CT-Coronary-Arteries-3 and CT-Muscle [LicenseRef-3D-Slicer-1.0; notice required]
-  14. X11 misc-fixed bitmap font [Public domain; notice courtesy]
-  15. DICOM Standard content (PS3.3, PS3.4, PS3.6, PS3.14, PS3.15, PS3.16) [NEMA copyright; implementation needs no licence; notice courtesy]
-  16. SNOMED CT concepts published in DICOM PS3.16 (SNOMED CT - DICOM subset) [SNOMED CT - DICOM agreement (use in DICOM-conformant applications without further licence or fee); notice required]
-  17. LOINC codes published in DICOM PS3.16 [LOINC Copyright Notice and License (no fee); notice required]
-  18. UCUM unit codes published in DICOM PS3.16 [UCUM License 1.1 (no fee); notice required]
-  19. UMLS concept identifiers published in DICOM PS3.16 [UMLS Metathesaurus License (as published in DICOM PS3.16); notice courtesy]
-  20. Other coding schemes referenced by DICOM PS3.16 [various, as published in DICOM PS3.16; notice courtesy]
-  21. Published test vectors [facts / public domain (FIPS); notice none]
-  22. Normative tables of image and compression standards [standards (facts needed for interoperability); notice none]
-  23. Synthetic test data of the integration tests [same as the package; notice none]
+  11. suyashkumar/dicom (person names, dates and times) [MIT; notice required]
+  12. go-ldap (distinguished names) [MIT AND Apache-2.0; notice required]
+  13. go-asn1-ber (BER packets) [MIT; notice required]
+  14. HTJ2K CxtVLC codebook (ISO/IEC 15444-15) [Apache-2.0 AND BSD-2-Clause; notice required]
+  15. Brotli static dictionary and word transforms (RFC 7932) [MIT; notice required]
+  16. 3D Slicer volume rendering presets CT-Chest-Contrast-Enhanced, CT-Coronary-Arteries-3 and CT-Muscle [LicenseRef-3D-Slicer-1.0; notice required]
+  17. X11 misc-fixed bitmap font [Public domain; notice courtesy]
+  18. DICOM Standard content (PS3.3, PS3.4, PS3.6, PS3.14, PS3.15, PS3.16) [NEMA copyright; implementation needs no licence; notice courtesy]
+  19. SNOMED CT concepts published in DICOM PS3.16 (SNOMED CT - DICOM subset) [SNOMED CT - DICOM agreement (use in DICOM-conformant applications without further licence or fee); notice required]
+  20. LOINC codes published in DICOM PS3.16 [LOINC Copyright Notice and License (no fee); notice required]
+  21. UCUM unit codes published in DICOM PS3.16 [UCUM License 1.1 (no fee); notice required]
+  22. UMLS concept identifiers published in DICOM PS3.16 [UMLS Metathesaurus License (as published in DICOM PS3.16); notice courtesy]
+  23. Other coding schemes referenced by DICOM PS3.16 [various, as published in DICOM PS3.16; notice courtesy]
+  24. Published test vectors [facts / public domain (FIPS); notice none]
+  25. Normative tables of image and compression standards [standards (facts needed for interoperability); notice none]
+  26. Synthetic test data of the integration tests [same as the package; notice none]
 
 ==============================================================================
 1. Go standard library and Go sub-repositories (translated algorithms)
 ==============================================================================
 
 Source: The Go Programming Language (standard library 1.26; golang.org/x/text
-v0.21.0; golang.org/x/crypto cryptobyte)
+v0.21.0; golang.org/x/crypto cryptobyte; golang.org/x/image font/basicfont)
 Location: https://go.dev/
 Revision: go1.26.4; x/text v0.21.0
 Licence: BSD-3-Clause
@@ -76,19 +79,52 @@ Files in this package:
   src/charset/japanese.rs
   src/charset/lookup.rs
   src/hl7/charset.rs
+  src/nifti/bzip2.rs
+  src/render/movie.rs
+  src/fixed_font.rs
+  src/iconimage/palette.rs
+  src/iconimage/generate.rs
+  src/dcmtime.rs
+  src/display/gsdf.rs
+  src/siemens/ascconv.rs
+  src/optimize/nelder_mead.rs
+  src/dsig/trust.rs
+  src/hl7/xml.rs
+  src/dicomxml/mod.rs
+  src/object/bulk.rs
+  src/clinicalresult/fhir.rs
+  src/jpip/policy.rs
+  src/jpip/server.rs
+  src/net/audit/mod.rs
+  src/net/dicomweb/http.rs
+  src/net/dicomweb/types.rs
+  src/net/dicomweb/server/http.rs
+  src/net/dicomweb/server/media.rs
+  src/net/dicomweb/server/stow.rs
+  src/net/netconf/ldapconfig/ber.rs
+  src/net/netconf/ldapconfig/dn.rs
+  src/net/ul/tls_conn.rs
+  src/net/ul/tls_profile.rs
 
 Copyright 2009 The Go Authors.
 
 These files translate algorithms of the Go standard library and of
-golang.org/x/text and golang.org/x/crypto into Rust so that results are
-byte-identical: the DEFLATE encoder and decoder with zlib and gzip framing,
-the PNG reader and writer, the baseline/progressive JPEG decoder and baseline
+golang.org/x/text, golang.org/x/crypto and golang.org/x/image into Rust, so
+that the output is reproducible byte for byte: the DEFLATE encoder and decoder
+with zlib and gzip framing, the bzip2 decoder, the PNG reader and writer, the
+GIF and LZW writers, the 256-colour palette of icon images with its
+nearest-colour search, the baseline/progressive JPEG decoder and baseline
 encoder, decimal and floating-point parsing and formatting (including the
 table of powers of ten), quoting of strings, mathematical functions, the
 seeded pseudo-random source and its tables, path cleaning, JSON and XML
-tokenizers and printers, URL and media-type parsing, RFC 3339 times, sorting,
-certificate DER checks and the multi-byte character-set decoders. Modified:
-translated to Rust, error values adapted.
+tokenizers and printers, URL and media-type parsing, calendar arithmetic, RFC
+3339 and ASN.1 times, sorting, certificate DER checks and chain verification,
+the key-pair checks, status and alert texts of TLS and HTTP, chunked bodies,
+range and entity-tag requests, content sniffing, multipart boundaries, case
+folding, the Face7x13 glyph rows (from the public domain X11 misc-fixed font)
+and the multi-byte character-set decoders. In some of the files only the
+functions for these tasks are translated. Modified: translated to Rust, error
+values adapted.
 
 Licence and notice texts: [BSD-3-Clause.Go-Authors.txt]
 
@@ -231,7 +267,7 @@ the GDCM authors, CREATIS or PixelMed Publishing is implied.
 Licence and notice texts: [BSD-3-Clause.DCMTK.txt], [BSD-3-Clause.GDCM.txt], [BSD.dicom3tools.txt]
 
 ==============================================================================
-8. Insight Toolkit (N4 bias correction, histogram matching, grayscale reconstruction, morphological watershed)
+8. Insight Toolkit (N4 bias correction, histogram matching, anisotropic diffusion, grayscale reconstruction, morphological watershed, 3D thinning, STAPLE, region growing, Crofton estimates)
 ==============================================================================
 
 Source: ITK (Insight Toolkit)
@@ -242,8 +278,13 @@ Notice: required
 Files in this package:
   src/imagefilter/n4.rs
   src/imagefilter/histogram_matching.rs
+  src/imagefilter/edge_preserving.rs
   src/roi/grayscale_reconstruction.rs
   src/roi/watershed.rs
+  src/roi/skeleton.rs
+  src/roi/consensus.rs
+  src/roi/region_growing.rs
+  src/roi/shape_crofton.rs
 
 Copyright 1999-2019 Insight Software Consortium
 Copyright 2020-present NumFOCUS
@@ -252,12 +293,18 @@ Modified translations of itkN4BiasFieldCorrectionImageFilter,
 itkBSplineScatteredDataPointSetToImageFilter,
 itkBSplineControlPointImageFilter, itkHistogramMatchingImageFilter and
 Histogram::Quantile, itkReconstructionImageFilter, the regional-extrema,
-h-extrema and fill-hole filters and
-itkMorphologicalWatershedFromMarkersImageFilter. Changes: rewritten over dense
-float volumes with explicit neighbour offsets, budgets, cancellation,
-block-averaged estimation and the input checks listed in each file. Apache-2.0
-section 4 requires the licence, ITK's NOTICE and a statement of changes in
-each modified file.
+h-extrema and fill-hole filters,
+itkMorphologicalWatershedFromMarkersImageFilter,
+itkGradientNDAnisotropicDiffusionFunction,
+itkCurvatureNDAnisotropicDiffusionFunction, itkBinaryThinningImageFilter3D,
+itkLabelVotingImageFilter, itkMultiLabelSTAPLEImageFilter,
+itkSTAPLEImageFilter, itkConfidenceConnectedImageFilter,
+itkIsolatedConnectedImageFilter and the Crofton perimeter of
+itkShapeLabelMapFilter. Changes: rewritten over dense float volumes, voxel
+masks, runs and flat label slices with explicit neighbour offsets, budgets,
+cancellation, block-averaged estimation and the input checks and differences
+listed in each file. Apache-2.0 section 4 requires the licence, ITK's NOTICE
+and a statement of changes in each modified file.
 
 Licence and notice texts: [Apache-2.0.txt], [ITK-NOTICE.txt]
 
@@ -279,16 +326,23 @@ Files in this package:
   src/roi/line_profile.rs
   src/roi/livewire.rs
   src/roi/autothreshold/
+  src/roi/shape_stats.rs
+  src/roi/resample_labels.rs
+  src/roi/voi.rs
+  src/imagefilter/vesselness.rs
+  src/render/qualification/tolerance_compare.rs
 
 Copyright NumFOCUS (ITK)
 Copyright (c) 1993-2015 Ken Martin, Will Schroeder, Bill Lorensen (VTK)
 Copyright the scikit-image team
 
 Registration metrics, optimizers, transform file formats, displacement-field
-inversion, Bresenham lines, livewire paths and automatic thresholds follow the
-documented behaviour and conventions of these projects and reuse the expected
-values of some of their tests. The code is written from the definitions and
-formats; no source was copied, so no licence notice is required.
+inversion, Bresenham lines, livewire paths, automatic thresholds, label shape
+statistics, label resampling, volumes of interest, vesselness measures and the
+tolerant frame comparison follow the documented behaviour and conventions of
+these projects and reuse the expected values of some of their tests. The code
+is written from the definitions and formats; no source was copied, so no
+licence notice is required.
 
 ==============================================================================
 10. go-dicom JPEG 2000 Part 1 decoder
@@ -313,7 +367,75 @@ layers, regions, RGN, HT code-blocks and resource limits.
 Licence and notice texts: [MIT.go-dicom-contributors.txt]
 
 ==============================================================================
-11. HTJ2K CxtVLC codebook (ISO/IEC 15444-15)
+11. suyashkumar/dicom (person names, dates and times)
+==============================================================================
+
+Source: suyashkumar/dicom, pkg/personname and pkg/dcmtime
+Location: https://github.com/suyashkumar/dicom
+Revision: -
+Licence: MIT
+Notice: required
+Files in this package:
+  src/personname.rs
+  src/dcmtime.rs
+  src/dcmtime/
+
+Copyright (c) 2020 Suyash Kumar
+
+The component groups and segments of person names with their trailing null
+levels, the date, time and datetime values with their precision levels, and
+the error texts are a modified translation. Added here: range checks, local
+times, display formats and the builder.
+
+Licence and notice texts: [MIT.suyashkumar-dicom.txt]
+
+==============================================================================
+12. go-ldap (distinguished names)
+==============================================================================
+
+Source: go-ldap/ldap v3 dn.go; its string decoding is based on cert-manager
+pkg/util/pki/internal/dn.go
+Location: https://github.com/go-ldap/ldap ;
+https://github.com/cert-manager/cert-manager
+Revision: go-ldap v3.4.10; cert-manager
+ed280d28cd02b262c5db46054d88e70ab518299c
+Licence: MIT AND Apache-2.0
+Notice: required
+Files in this package:
+  src/net/netconf/ldapconfig/dn.rs
+
+Copyright (c) 2011-2015 Michael Mitton (mmitton@gmail.com)
+Portions copyright (c) 2015-2024 go-ldap Authors
+Copyright 2020 The cert-manager Authors.
+
+Parsing, printing, folding and comparison of distinguished names (RFC 4514)
+are a modified translation: they work on bytes and report no error detail.
+
+Licence and notice texts: [MIT.go-ldap.txt], [Apache-2.0.txt]
+
+==============================================================================
+13. go-asn1-ber (BER packets)
+==============================================================================
+
+Source: go-asn1-ber/asn1-ber
+Location: https://github.com/go-asn1-ber/asn1-ber
+Revision: v1.5.7
+Licence: MIT
+Notice: required
+Files in this package:
+  src/net/netconf/ldapconfig/ber.rs
+
+Copyright (c) 2011-2015 Michael Mitton (mmitton@gmail.com)
+Portions copyright (c) 2015-2016 go-asn1-ber Authors
+
+Reading and writing of BER packets with the value checks of integers, reals,
+strings and times are a modified translation. The limits on size, depth and
+nodes and the checks of LDAP response envelopes are written for this package.
+
+Licence and notice texts: [MIT.go-asn1-ber.txt]
+
+==============================================================================
+14. HTJ2K CxtVLC codebook (ISO/IEC 15444-15)
 ==============================================================================
 
 Source: go-jpeg2000 internal/entropy/ht_luts.go, itself from OpenJPEG ht_dec.c
@@ -337,7 +459,7 @@ codeword data was used; the encoder and decoder are independent.
 Licence and notice texts: [Apache-2.0.txt], [Apache-2.0.go-jpeg2000-notice.txt], [BSD-2-Clause.OpenJPEG-HT.txt]
 
 ==============================================================================
-12. Brotli static dictionary and word transforms (RFC 7932)
+15. Brotli static dictionary and word transforms (RFC 7932)
 ==============================================================================
 
 Source: Brotli reference implementation c/common/dictionary.c; RFC 7932
@@ -359,7 +481,7 @@ word transforms. The decoder is written from RFC 7932.
 Licence and notice texts: [LICENSE.brotli]
 
 ==============================================================================
-13. 3D Slicer volume rendering presets CT-Chest-Contrast-Enhanced, CT-Coronary-Arteries-3 and CT-Muscle
+16. 3D Slicer volume rendering presets CT-Chest-Contrast-Enhanced, CT-Coronary-Arteries-3 and CT-Muscle
 ==============================================================================
 
 Source: 3D Slicer Modules/Loadable/VolumeRendering/Resources/presets.xml,
@@ -379,8 +501,8 @@ in [Slicer-License-1.0.txt] (Part B is the licence under which this data is
 used).
 
 The colour and opacity points and the lighting coefficients of three presets,
-as SLICER_CT_CHEST_CONTRAST_ENHANCED, SLICER_CT_CORONARY_ARTERIES_3 and
-SLICER_CT_MUSCLE (SlicerVrPreset) in src/render/vr_transfer.rs;
+as VR_CT_CHEST_CONTRAST_ENHANCED, VR_CT_CORONARY_ARTERIES_3 and VR_CT_MUSCLE
+(ClinicalVrPreset) in src/render/vr_transfer.rs;
 VrTransferFunction::new_ct_muscle uses the CT-Muscle colours. This is a
 modified version of the Software: in each preset the points below the last
 fully transparent opacity point are dropped and the positions are rewritten
@@ -394,7 +516,7 @@ agency, and that clinical applications are neither recommended nor advised.
 Licence and notice texts: [Slicer-License-1.0.txt]
 
 ==============================================================================
-14. X11 misc-fixed bitmap font
+17. X11 misc-fixed bitmap font
 ==============================================================================
 
 Source: X11 misc-fixed
@@ -408,7 +530,7 @@ Files in this package:
 Print annotations use the 7x13 glyphs from the X11 misc-fixed bitmap font.
 
 ==============================================================================
-15. DICOM Standard content (PS3.3, PS3.4, PS3.6, PS3.14, PS3.15, PS3.16)
+18. DICOM Standard content (PS3.3, PS3.4, PS3.6, PS3.14, PS3.15, PS3.16)
 ==============================================================================
 
 Source: DICOM Standard, NEMA (DocBook part03, part04, part06, part15, part16)
@@ -439,7 +561,7 @@ required to implement the Standard; attribution and the trademark statement
 are recommended.
 
 ==============================================================================
-16. SNOMED CT concepts published in DICOM PS3.16 (SNOMED CT - DICOM subset)
+19. SNOMED CT concepts published in DICOM PS3.16 (SNOMED CT - DICOM subset)
 ==============================================================================
 
 Source: SNOMED CT International Edition as incorporated in DICOM PS3.16 2026d
@@ -473,7 +595,7 @@ CT licensing. Veterinary concepts from the VetSCT extension are included in
 PS3.16 by permission of the Veterinary Terminology Services Laboratory.
 
 ==============================================================================
-17. LOINC codes published in DICOM PS3.16
+20. LOINC codes published in DICOM PS3.16
 ==============================================================================
 
 Source: LOINC (Logical Observation Identifiers Names and Codes) as referenced
@@ -502,7 +624,7 @@ with one of LOINC's display names.
 Licence and notice texts: [LOINC-notice.txt]
 
 ==============================================================================
-18. UCUM unit codes published in DICOM PS3.16
+21. UCUM unit codes published in DICOM PS3.16
 ==============================================================================
 
 Source: Unified Code for Units of Measure
@@ -522,7 +644,7 @@ copyright notice, a reference to the licence and to its warranty disclaimer.
 Licence and notice texts: [UCUM-notice.txt]
 
 ==============================================================================
-19. UMLS concept identifiers published in DICOM PS3.16
+22. UMLS concept identifiers published in DICOM PS3.16
 ==============================================================================
 
 Source: UMLS Metathesaurus concept unique identifiers (CUIs), National Library
@@ -546,7 +668,7 @@ UMLS is a registered trademark of the National Library of Medicine.
 Standard, not from a Metathesaurus release.
 
 ==============================================================================
-20. Other coding schemes referenced by DICOM PS3.16
+23. Other coding schemes referenced by DICOM PS3.16
 ==============================================================================
 
 Source: ISO/IEEE 11073-10101 (MDC, 1330 codes), IBSI (147), RadLex (83), FMA
@@ -570,7 +692,7 @@ Codes and Code Meanings of these schemes appear only as DICOM PS3.16 publishes
 them in its Context Groups and templates.
 
 ==============================================================================
-21. Published test vectors
+24. Published test vectors
 ==============================================================================
 
 Source: FIPS 180 (SHA-1), the RIPEMD-160 authors' test values, RFC 4231 test
@@ -587,7 +709,7 @@ Files in this package:
 Short known-answer values in unit tests; no notice is required.
 
 ==============================================================================
-22. Normative tables of image and compression standards
+25. Normative tables of image and compression standards
 ==============================================================================
 
 Source: ITU-T T.81 (JPEG), T.87 (JPEG-LS), ISO/IEC 15444-1/-2/-15 (JPEG 2000,
@@ -607,13 +729,12 @@ standards, written from the standards. 'Adobe RGB (1998)' is a trademark of
 Adobe; the profile written by icc::build is described as compatible with it.
 
 ==============================================================================
-23. Synthetic test data of the integration tests
+26. Synthetic test data of the integration tests
 ==============================================================================
 
 Source: Made for this package: reference cases (synthetic data sets, frames,
-codestreams, keys and texts, with the results a reference implementation of
-the same behaviour gave) and a throw-away test PKI generated with openssl
-(O=Example Test)
+codestreams, keys and texts, with their expected results) and a throw-away
+test PKI generated with openssl (O=Example Test)
 Location: -
 Revision: -
 Licence: same as the package
@@ -1092,6 +1213,86 @@ For details, see the [licenses.md file](Documentation/docs/licenses.md).
 MIT License
 
 Copyright (c) 2024 go-dicom contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------------
+[MIT.suyashkumar-dicom.txt]  (third_party/licenses/MIT.suyashkumar-dicom.txt)
+------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2020 Suyash Kumar
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------------
+[MIT.go-ldap.txt]  (third_party/licenses/MIT.go-ldap.txt)
+------------------------------------------------------------------------------
+
+The MIT License (MIT)
+
+Copyright (c) 2011-2015 Michael Mitton (mmitton@gmail.com)
+Portions copyright (c) 2015-2024 go-ldap Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------------
+[MIT.go-asn1-ber.txt]  (third_party/licenses/MIT.go-asn1-ber.txt)
+------------------------------------------------------------------------------
+
+The MIT License (MIT)
+
+Copyright (c) 2011-2015 Michael Mitton (mmitton@gmail.com)
+Portions copyright (c) 2015-2016 go-asn1-ber Authors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

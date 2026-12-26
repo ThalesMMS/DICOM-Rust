@@ -74,7 +74,7 @@ const DEFAULT_WINDOWED_SINC_OUTPUT_BYTES: i64 = 512 << 20;
 pub type Mapping = Rc<dyn Fn(Vec3) -> (Vec3, bool)>;
 pub fn transform_mapping(t: Option<&dyn Transform>) -> Result<Mapping, RegError> {
     let Some(t) = t else {
-        return Err(RegError::new(Sentinel::Resample, "nil transform"));
+        return Err(RegError::new(Sentinel::Resample, "missing transform"));
     };
     let clone = t.clone_box();
     Ok(Rc::new(move |p| {
@@ -84,7 +84,10 @@ pub fn transform_mapping(t: Option<&dyn Transform>) -> Result<Mapping, RegError>
 }
 pub fn field_mapping(f: Option<&DisplacementField>) -> Result<Mapping, RegError> {
     let Some(f) = f else {
-        return Err(RegError::new(Sentinel::Resample, "nil displacement field"));
+        return Err(RegError::new(
+            Sentinel::Resample,
+            "missing displacement field",
+        ));
     };
     let grid = f
         .grid()
@@ -193,7 +196,7 @@ fn resample_inner(
     let (Some(moving), Some(mapping)) = (moving, mapping) else {
         return Err(RegError::new(
             Sentinel::Resample,
-            "nil moving image or mapping",
+            "missing moving image or mapping",
         ));
     };
     check(ctx)?;
@@ -642,7 +645,7 @@ impl WindowedSinc<'_> {
         if !finite(value) || !finite(f64::from(value as f32)) {
             return Err(RegError::new(
                 Sentinel::Resample,
-                "windowed-sinc result is not finite float32",
+                "windowed-sinc result is not a finite 32-bit float",
             ));
         }
         Ok((value, first, last))
@@ -655,7 +658,7 @@ pub fn subtract(
     padding: f32,
 ) -> Result<Image, RegError> {
     let (Some(minuend), Some(subtrahend)) = (minuend, subtrahend) else {
-        return Err(RegError::new(Sentinel::Resample, "nil image"));
+        return Err(RegError::new(Sentinel::Resample, "missing image"));
     };
     if !minuend.grid().same_as(&subtrahend.grid(), 1e-4) {
         return Err(RegError::new(

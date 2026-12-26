@@ -19,9 +19,9 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-pub const ERR_FUSION_MAPPING: &str = "dicom/render: fused MPR mapping failed";
-pub const ERR_FUSION_NO_OVERLAP: &str = "dicom/render: fused MPR overlay has no sampled overlap";
-pub const ERR_MAPPER_OUTSIDE_DOMAIN: &str = "dicom/render: target point outside the mapper domain";
+pub const ERR_FUSION_MAPPING: &str = "render: fused MPR mapping failed";
+pub const ERR_FUSION_NO_OVERLAP: &str = "render: fused MPR overlay has no sampled overlap";
+pub const ERR_MAPPER_OUTSIDE_DOMAIN: &str = "render: target point outside the mapper domain";
 pub const ERR_MPR_PRESENTATION_UNSUPPORTED: &str = "render: MPR presentation unsupported";
 #[doc(hidden)]
 pub fn mapper_outside_domain() -> RenderError {
@@ -225,17 +225,17 @@ fn fusion_ramp_opacity(ramp: &[FusionOpacityPoint], x: f64) -> f64 {
 }
 fn validate_fusion_presentation(p: &FusionLayerPresentation) -> Result<(), RenderError> {
     if !p.alpha.is_finite() {
-        return Err(invalid_field("LayerAlpha"));
+        return Err(invalid_field("layer_alpha"));
     }
     if p.bands < 0 || p.bands > 256 {
-        return Err(invalid_field("LayerBands"));
+        return Err(invalid_field("layer_bands"));
     }
     for (i, point) in p.opacity_ramp.iter().enumerate() {
         if !point.position.is_finite()
             || !point.opacity.is_finite()
             || (i > 0 && point.position < p.opacity_ramp[i - 1].position)
         {
-            return Err(invalid_field("LayerOpacityRamp"));
+            return Err(invalid_field("layer_opacity_ramp"));
         }
     }
     Ok(())
@@ -285,23 +285,23 @@ impl FusedScalarLayers {
         mode: &FusionCompositeMode,
     ) -> Result<RenderImage, RenderError> {
         if self.planes.is_empty() || layers.len() != self.planes.len() {
-            return Err(invalid_field("FusedScalarLayers"));
+            return Err(invalid_field("fused_scalar_layers"));
         }
         let (width, height) = self.planes[0].dimensions();
         let n = width * height;
         for plane in &self.planes {
             if (plane.values.len() as i64) < n || (plane.valid.len() as i64) < n {
-                return Err(invalid_field("FusedScalarLayers"));
+                return Err(invalid_field("fused_scalar_layers"));
             }
             if plane.dimensions() != (width, height) {
-                return Err(invalid_field("FusedScalarPlaneDimensions"));
+                return Err(invalid_field("fused_scalar_plane_dimensions"));
             }
         }
         for layer in layers {
             validate_fusion_presentation(layer)?;
         }
         if mode.kind != FUSION_BLEND && self.planes.len() < 2 {
-            return Err(invalid_field("FusionComparisonLayers"));
+            return Err(invalid_field("fusion_comparison_layers"));
         }
         if let Some(e) = ctx_err(ctx) {
             return Err(e);
@@ -421,7 +421,7 @@ pub fn reslice_fused_mpr_layers(
     request: &FusedMprLayersRequest<'_>,
 ) -> (Option<FusedScalarLayers>, Option<FusionError>) {
     if request.overlays.is_empty() {
-        return (None, Some(invalid_field("OverlayVolume").into()));
+        return (None, Some(invalid_field("overlay_volume").into()));
     }
     let mut result = FusedScalarLayers::default();
     let mut overlap = false;
@@ -467,10 +467,10 @@ pub fn reslice_fused_mpr_scalar(
         return (None, Some(e.into()));
     }
     if request.base.is_none() {
-        return (None, Some(invalid_field("BaseVolume").into()));
+        return (None, Some(invalid_field("base_volume").into()));
     }
     if request.overlay.is_none() {
-        return (None, Some(invalid_field("OverlayVolume").into()));
+        return (None, Some(invalid_field("overlay_volume").into()));
     }
     match reslice_fused_layers(ctx, request, 18) {
         Err(e) => (None, Some(e)),
@@ -508,7 +508,7 @@ pub fn reslice_mapped_mpr_scalar(
         return (None, Some(e.into()));
     }
     if request.source.is_none() {
-        return (None, Some(invalid_field("SourceVolume").into()));
+        return (None, Some(invalid_field("source_volume").into()));
     }
     let fused = FusedMprRequest {
         base: None,
@@ -552,7 +552,7 @@ fn reslice_fused_layers(
         None => None,
     };
     let Some(overlay) = request.overlay else {
-        return Err(invalid_field("OverlayVolume").into());
+        return Err(invalid_field("overlay_volume").into());
     };
     let overlay_reader = overlay.acquire_reader()?;
     let mut base_plane = match request.base {
@@ -613,7 +613,7 @@ fn reslice_fused_layers(
                             other => {
                                 let cause = match other {
                                     Err(e) => e,
-                                    Ok(_) => invalid_field("TargetToSource"),
+                                    Ok(_) => invalid_field("target_to_source"),
                                 };
                                 if let Ok(mut slot) = mapping_err.lock()
                                     && slot.is_none()
@@ -683,6 +683,9 @@ impl Acc {
         }
     }
     fn add(&mut self, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
         match self.mode {
             SlabMode::MinIp => {
                 if self.count == 0 || value < self.acc {
@@ -712,22 +715,22 @@ fn fused_slab_sampling(
     request: &FusedMprRequest<'_>,
 ) -> Result<(Vec3, f64, f64, i64), RenderError> {
     let Some(mode) = SlabMode::from_code(request.slab.mode) else {
-        return Err(invalid_field("SlabMode"));
+        return Err(invalid_field("slab_mode"));
     };
     let thickness = request.slab.thickness_mm;
     let mut spacing = request.slab.sample_spacing_mm;
     if !thickness.is_finite() || thickness < 0.0 {
-        return Err(invalid_field("SlabThicknessMM"));
+        return Err(invalid_field("slab_thickness_mm"));
     }
     if !spacing.is_finite() || spacing < 0.0 {
-        return Err(invalid_field("SlabSampleSpacingMM"));
+        return Err(invalid_field("slab_sample_spacing_mm"));
     }
     let mut axis = request.slab.axis;
     if axis.length() == 0.0 {
         axis = request.target_plane.u.cross(request.target_plane.v);
     }
     if !axis.finite() || axis.length() == 0.0 {
-        return Err(invalid_field("SlabAxis"));
+        return Err(invalid_field("slab_axis"));
     }
     let axis = axis.normalize();
     if mode == SlabMode::None || thickness == 0.0 {
@@ -737,11 +740,11 @@ fn fused_slab_sampling(
         spacing = smallest_positive_volume_spacing(&[request.base, request.overlay]);
     }
     if spacing <= 0.0 {
-        return Err(invalid_field("SlabSampleSpacingMM"));
+        return Err(invalid_field("slab_sample_spacing_mm"));
     }
     let intervals_float = slab_intervals(thickness, spacing);
     if intervals_float.is_infinite() || intervals_float >= MAX_OBLIQUE_SLAB_SAMPLES as f64 {
-        return Err(limited_field("SlabSamples"));
+        return Err(limited_field("slab_samples"));
     }
     let intervals = crate::fmath::f64_to_i64(intervals_float).max(1);
     Ok((
@@ -775,14 +778,14 @@ impl ScalarPlane {
     ) -> Result<RenderImage, RenderError> {
         let n = self.width * self.height;
         if (self.values.len() as i64) < n || (self.valid.len() as i64) < n {
-            return Err(invalid_field("ScalarPlane"));
+            return Err(invalid_field("scalar_plane"));
         }
         let (bw, bh) = base.size();
-        if matches!(base, RenderImage::Nil) {
-            return Err(invalid_field("ScalarPlane"));
+        if matches!(base, RenderImage::Empty) {
+            return Err(invalid_field("scalar_plane"));
         }
         if bw as i64 != self.width || bh as i64 != self.height {
-            return Err(invalid_field("BaseImageDimensions"));
+            return Err(invalid_field("base_image_dimensions"));
         }
         validate_fusion_presentation(layer)?;
         if let Some(e) = ctx_err(ctx) {
@@ -805,7 +808,7 @@ impl ScalarPlane {
                             pixels[sample * 4 + 2],
                             pixels[sample * 4 + 3],
                         ),
-                        RenderImage::Nil => (0, 0, 0, 0),
+                        RenderImage::Empty => (0, 0, 0, 0),
                     };
                     let (mut r, mut g, mut b, mut layer_alpha) = (0, 0, 0, 0.0);
                     if self.valid[sample] != 0 {

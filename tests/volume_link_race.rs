@@ -14,7 +14,7 @@ fn stack(cols: usize, rows: usize, depth: usize, irregular: bool) -> Stack {
     let window = WindowLevel::new(40.0, 400.0);
     let orientation = vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
     let mut stack = Stack::new(Vec::new());
-    stack.uid = "1.2.826.0.1.3680043.10.1561.9".into();
+    stack.uid = "1.2.826.0.1.3680043.10.1010.9".into();
     stack.default_window = window.clone();
     stack.pixel_spacing = vec![0.8, 0.8];
     stack.slice_thickness = 1.5;
@@ -35,7 +35,7 @@ fn stack(cols: usize, rows: usize, depth: usize, irregular: bool) -> Stack {
             };
         let position = Vec3::new(-10.0, -12.0, 5.0).add(Vec3::new(0.0, 0.0, along));
         let frame = Frame {
-            sop_instance_uid: format!("1.2.826.0.1.3680043.10.1561.9.{}", z + 1),
+            sop_instance_uid: format!("1.2.826.0.1.3680043.10.1010.9.{}", z + 1),
             metadata: Metadata {
                 rows: rows as u16,
                 columns: cols as u16,
@@ -243,7 +243,7 @@ impl dicom_rust::render::parallel::Cancellation for OtherKindCancel {
     fn err(&self) -> Option<dicom_rust::render::RenderError> {
         self.0
             .load(std::sync::atomic::Ordering::SeqCst)
-            .then(|| dicom_rust::render::RenderError::other("context canceled"))
+            .then(|| dicom_rust::render::RenderError::other("canceled"))
     }
 }
 #[test]

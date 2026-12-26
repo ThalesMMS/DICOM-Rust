@@ -149,7 +149,7 @@ impl ColorResolver {
             let cause = Error::with_cause(
                 Kind::Other,
                 Some(Cause::MissingOpticalPathProfile),
-                "dicom/microscopy: optical path ICC absent",
+                "microscopy: optical path ICC absent",
             );
             return fail(d, COLOR_MISSING_PROFILE, cause);
         }
@@ -197,7 +197,7 @@ impl<S: TileSource> TileSource for ColorManagedTileSource<S> {
             return Err(result.diagnostic_error());
         }
         let Some(source) = &self.source else {
-            return Err(Error::other("microscopy tile source is nil"));
+            return Err(Error::other("microscopy tile source is missing"));
         };
         let Some(img) = source.fetch_tile(tile)? else {
             return Ok(None);
@@ -210,13 +210,13 @@ impl<S: TileSource> TileSource for ColorManagedTileSource<S> {
             return Err(Error::bare(Kind::ColorResourceLimit));
         }
         let owned = match img.format {
-            TileFormat::Rgba64 | TileFormat::Nrgba64 => {
+            TileFormat::Rgba64 | TileFormat::StraightRgba64 => {
                 let mut owned = img.to_rgba64();
                 transform.apply_rgba64(&mut owned.pix, owned.width * 8, owned.width, owned.height);
                 owned
             }
             _ => {
-                let mut owned = img.to_nrgba();
+                let mut owned = img.to_straight_rgba();
                 transform.apply_rgba8(&mut owned.pix, owned.width * 4, owned.width, owned.height);
                 owned
             }

@@ -560,7 +560,7 @@ pub enum PyramidImage {
         height: usize,
         pixels: Vec<u8>,
     },
-    Nrgba {
+    StraightRgba {
         width: usize,
         height: usize,
         pixels: Vec<u8>,
@@ -576,7 +576,7 @@ impl PyramidImage {
         match self {
             PyramidImage::Gray { width, height, .. }
             | PyramidImage::Rgba { width, height, .. }
-            | PyramidImage::Nrgba { width, height, .. }
+            | PyramidImage::StraightRgba { width, height, .. }
             | PyramidImage::Gray16 { width, height, .. } => (*width, *height),
         }
     }
@@ -602,7 +602,7 @@ pub fn halve_box(img: &PyramidImage) -> Option<PyramidImage> {
                         out[o + c] = ((sum + 2) / 4) as u8;
                     }
                 }
-                PyramidImage::Nrgba { pixels, .. } => {
+                PyramidImage::StraightRgba { pixels, .. } => {
                     let row0 = 2 * y * sw * 4;
                     let row1 = row0 + sw * 4;
                     let mut sum = [0u32; 4];

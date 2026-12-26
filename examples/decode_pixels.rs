@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         FrameImage::Rgba(c) => {
             println!("frame 0: {} x {} RGBA", c.width, c.height);
-            encode_png(PngSource::Nrgba(&c.pixels), c.width, c.height)?
+            encode_png(PngSource::StraightRgba(&c.pixels), c.width, c.height)?
         }
     };
     std::fs::write(&output, &png)?;

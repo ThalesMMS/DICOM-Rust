@@ -26,8 +26,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 type Ctx<'a> = Option<&'a dyn Cancellation>;
-pub const ERR_FUSED_VR_UNSUPPORTED_MODE: &str =
-    "dicom/render: fused volume rendering requires DVR mode";
+pub const ERR_FUSED_VR_UNSUPPORTED_MODE: &str = "render: fused volume rendering requires DVR mode";
 const VR_BLOCK_SIZE: i64 = 8;
 #[derive(Clone, Default)]
 pub struct VrFusionLayer<'a> {
@@ -152,7 +151,7 @@ impl<'a> FusionFrame<'a> {
         if let Ok(mut slot) = self.mapping_err.lock()
             && slot.is_none()
         {
-            *slot = Some(err.unwrap_or_else(|| invalid_field("PrimaryToSecondary")));
+            *slot = Some(err.unwrap_or_else(|| invalid_field("primary_to_secondary")));
             self.canceled.store(true, Ordering::SeqCst);
         }
     }
@@ -457,7 +456,7 @@ impl Cancellation for FusionCancel<'_> {
             return Some(e);
         }
         if self.canceled.load(Ordering::SeqCst) {
-            return Some(RenderError::new(ErrorKind::Canceled, "context canceled"));
+            return Some(RenderError::new(ErrorKind::Canceled, "canceled"));
         }
         None
     }
@@ -489,7 +488,7 @@ pub fn render_fused_vr_prepared(
             None,
             report,
             Some(VrFusionError::Vr(VrRenderError::Render(invalid_field(
-                "FusionVolume",
+                "fusion_volume",
             )))),
         );
     };
@@ -498,7 +497,7 @@ pub fn render_fused_vr_prepared(
             None,
             report,
             Some(VrFusionError::Vr(VrRenderError::Render(invalid_field(
-                "FusionOpacity",
+                "fusion_opacity",
             )))),
         );
     }

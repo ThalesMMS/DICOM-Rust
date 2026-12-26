@@ -395,7 +395,7 @@ fn catalog_condition(
     Arc::new(move |input: &TemplateConditionContext| {
         let components: Vec<&str> = input.rule_id.split('.').collect();
         let Some(position) = components.iter().rposition(|c| *c == own) else {
-            return Err(format!("dicom/sr: condition of {own} evaluated for another row").into());
+            return Err(format!("sr: condition of {own} evaluated for another row").into());
         };
         let mut prefix = components[..position].join(".");
         if !prefix.is_empty() {
@@ -479,7 +479,7 @@ pub fn standard_context_groups(ids: &[i64]) -> Result<Vec<ContextGroupDefinition
         }
         let Some(group) = codes::context_group_by_id(id) else {
             return Err(SrError::msg(format!(
-                "dicom/sr: no PS3.16 context group CID {id}"
+                "sr: no PS3.16 context group CID {id}"
             )));
         };
         if group.defined_by_reference {
@@ -505,7 +505,7 @@ pub fn standard_context_groups(ids: &[i64]) -> Result<Vec<ContextGroupDefinition
             let included = i64::from(included);
             let Some(key) = standard_context_group_key(included) else {
                 return Err(SrError::msg(format!(
-                    "dicom/sr: CID {id} includes unknown CID {included}"
+                    "sr: CID {id} includes unknown CID {included}"
                 )));
             };
             definition.includes.push(key);

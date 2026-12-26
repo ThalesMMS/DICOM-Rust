@@ -478,7 +478,7 @@ pub(crate) fn max_text_length(vr: Vr) -> usize {
         _ => 0,
     }
 }
-fn rune_count(b: &[u8]) -> usize {
+fn char_count(b: &[u8]) -> usize {
     let mut n = 0;
     let mut rest = b;
     while !rest.is_empty() {
@@ -502,11 +502,11 @@ fn text_length(vr: Vr, value: &[u8]) -> usize {
     if vr == Vr::PN {
         return value
             .split(|&b| b == b'=')
-            .map(rune_count)
+            .map(char_count)
             .max()
             .unwrap_or(0);
     }
-    rune_count(value)
+    char_count(value)
 }
 fn binary_width(vr: Vr) -> usize {
     match vr {

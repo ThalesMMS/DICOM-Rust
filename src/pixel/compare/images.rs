@@ -51,7 +51,7 @@ pub enum PresentedImage<'a> {
         height: i64,
         pix: &'a [u8],
     },
-    Nrgba {
+    StraightRgba {
         width: i64,
         height: i64,
         pix: &'a [u8],
@@ -61,7 +61,7 @@ pub enum PresentedImage<'a> {
         height: i64,
         pix: &'a [u8],
     },
-    Nrgba64 {
+    StraightRgba64 {
         width: i64,
         height: i64,
         pix: &'a [u8],
@@ -77,9 +77,9 @@ impl PresentedImage<'_> {
             PresentedImage::Gray { width, height, .. }
             | PresentedImage::Gray16 { width, height, .. }
             | PresentedImage::Rgba { width, height, .. }
-            | PresentedImage::Nrgba { width, height, .. }
+            | PresentedImage::StraightRgba { width, height, .. }
             | PresentedImage::Rgba64 { width, height, .. }
-            | PresentedImage::Nrgba64 { width, height, .. }
+            | PresentedImage::StraightRgba64 { width, height, .. }
             | PresentedImage::Other { width, height } => (width, height),
         }
     }
@@ -87,14 +87,14 @@ impl PresentedImage<'_> {
         match self {
             PresentedImage::Gray { .. }
             | PresentedImage::Rgba { .. }
-            | PresentedImage::Nrgba { .. } => depth == 8,
+            | PresentedImage::StraightRgba { .. } => depth == 8,
             PresentedImage::Gray16 { .. }
             | PresentedImage::Rgba64 { .. }
-            | PresentedImage::Nrgba64 { .. } => depth == 16,
+            | PresentedImage::StraightRgba64 { .. } => depth == 16,
             PresentedImage::Other { .. } => false,
         }
     }
-    fn nrgba64(&self, i: usize) -> [u32; 4] {
+    fn straight_rgba64(&self, i: usize) -> [u32; 4] {
         let at = |p: &[u8], k: usize| p.get(k).copied().map_or(0, u32::from);
         let be = |p: &[u8], k: usize| at(p, k) << 8 | at(p, k.saturating_add(1));
         let wide = |v: u32| v << 8 | v;
@@ -111,12 +111,12 @@ impl PresentedImage<'_> {
                 [y, y, y, 0xffff]
             }
             PresentedImage::Rgba { pix, .. } => quad(pix, i.saturating_mul(4)).map(wide),
-            PresentedImage::Nrgba { pix, .. } => {
+            PresentedImage::StraightRgba { pix, .. } => {
                 let [r, g, b, a] = quad(pix, i.saturating_mul(4)).map(wide);
                 [scale(r, a), scale(g, a), scale(b, a), a]
             }
             PresentedImage::Rgba64 { pix, .. } => be4(pix, i.saturating_mul(8)),
-            PresentedImage::Nrgba64 { pix, .. } => {
+            PresentedImage::StraightRgba64 { pix, .. } => {
                 return be4(pix, i.saturating_mul(8));
             }
             PresentedImage::Other { .. } => [0, 0, 0, 0],
@@ -178,7 +178,7 @@ pub(super) fn image_plane(
                 ctx_err(ctx)?;
             }
             let pixel = y.saturating_mul(w).saturating_add(x);
-            let [r, g, b, a] = im.nrgba64(pixel);
+            let [r, g, b, a] = im.straight_rgba64(pixel);
             let mut values = [r as f64 / 65535.0, g as f64 / 65535.0, b as f64 / 65535.0];
             let alpha = a as f64 / 65535.0;
             if p.alpha == "opaque" && a != 65535 {
@@ -267,12 +267,12 @@ pub fn compare_presented_rgba8(
     let raw = compare_rgba8_frames(reference, candidate, width as u32, height as u32, t)
         .map_err(|e| Error::Qualification(e.to_string()))?;
     ctx_err(ctx)?;
-    let a = PresentedImage::Nrgba {
+    let a = PresentedImage::StraightRgba {
         width,
         height,
         pix: reference,
     };
-    let b = PresentedImage::Nrgba {
+    let b = PresentedImage::StraightRgba {
         width,
         height,
         pix: candidate,

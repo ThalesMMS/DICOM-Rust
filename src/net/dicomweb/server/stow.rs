@@ -196,13 +196,13 @@ fn read_part_header(b: &mut PeekBuf<'_>) -> Result<Header, ServerError> {
                 Err((_, SliceErr::Err(e))) => return Err(e),
             }
             if line.len() > 10 << 20 {
-                return Err(ServerError::Other("message too large".into()));
+                return Err(ServerError::Other("the part headers are too large".into()));
             }
         }
         let blank = line == b"\r\n" || line == b"\n";
         block.extend_from_slice(&line);
         if block.len() > 10 << 20 {
-            return Err(ServerError::Other("message too large".into()));
+            return Err(ServerError::Other("the part headers are too large".into()));
         }
         if blank {
             break;
@@ -304,7 +304,7 @@ impl<'a> MultipartReader<'a> {
             self.in_part = false;
         }
         if self.dash_boundary == b"--" {
-            return Err(ServerError::Other("multipart: boundary is empty".into()));
+            return Err(ServerError::Other("the multipart boundary is empty".into()));
         }
         let mut expect_new_part = false;
         loop {
@@ -312,7 +312,11 @@ impl<'a> MultipartReader<'a> {
                 Ok(line) => line,
                 Err((line, SliceErr::Eof)) if self.is_final_boundary(&line) => return Ok(None),
                 Err((_, SliceErr::Err(e))) => return Err(e),
-                Err(_) => return Err(ServerError::Other("multipart: NextPart: EOF".into())),
+                Err(_) => {
+                    return Err(ServerError::Other(
+                        "unexpected EOF in the multipart body".into(),
+                    ));
+                }
             };
             if self.is_boundary_delimiter_line(&line) {
                 self.parts_read += 1;
@@ -328,7 +332,9 @@ impl<'a> MultipartReader<'a> {
                 return Ok(None);
             }
             if expect_new_part {
-                return Err(ServerError::Other("multipart: expecting a new Part".into()));
+                return Err(ServerError::Other(
+                    "a new part must follow the multipart boundary".into(),
+                ));
             }
             if self.parts_read == 0 {
                 continue;
@@ -338,7 +344,7 @@ impl<'a> MultipartReader<'a> {
                 continue;
             }
             return Err(ServerError::Other(
-                "multipart: unexpected line in Next()".into(),
+                "unexpected line between multipart parts".into(),
             ));
         }
     }
@@ -404,7 +410,9 @@ impl<'a> MultipartReader<'a> {
             return match &self.part_err {
                 Some(SliceErr::Eof) | None => Ok(0),
                 Some(SliceErr::Err(e)) => Err(e.clone()),
-                Some(SliceErr::BufferFull) => Err(ServerError::Other("bufio: buffer full".into())),
+                Some(SliceErr::BufferFull) => Err(ServerError::Other(
+                    "the line is longer than the read buffer".into(),
+                )),
             };
         }
         let n = d.len().min(self.part_n);

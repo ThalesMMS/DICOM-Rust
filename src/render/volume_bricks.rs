@@ -90,9 +90,9 @@ impl VolumeBrickGrid {
     }
     pub fn counts(&self) -> [u32; 3] {
         let mut counts = [0u32; 3];
-        for axis in 0..3 {
+        for (axis, count) in counts.iter_mut().enumerate() {
             if self.brick_size[axis] != 0 {
-                counts[axis] = brick_ceil_div(self.dimensions[axis], self.brick_size[axis]);
+                *count = brick_ceil_div(self.dimensions[axis], self.brick_size[axis]);
             }
         }
         counts
@@ -122,8 +122,8 @@ impl VolumeBrickGrid {
             index,
             ..VolumeBrick::default()
         };
-        for axis in 0..3 {
-            brick.origin[axis] = coordinate[axis].wrapping_mul(self.brick_size[axis]);
+        for (axis, position) in coordinate.into_iter().enumerate() {
+            brick.origin[axis] = position.wrapping_mul(self.brick_size[axis]);
             brick.size[axis] =
                 self.brick_size[axis].min(self.dimensions[axis].wrapping_sub(brick.origin[axis]));
         }
@@ -483,9 +483,9 @@ pub fn plan_volume_brick_atlas(
         return Err(invalid_bricks(format!("atlas capacity {capacity}")));
     }
     let mut limit = [0i64; 3];
-    for axis in 0..3 {
-        limit[axis] = i64::from(max_extent / grid.brick_size[axis]);
-        if limit[axis] == 0 {
+    for (axis, axis_limit) in limit.iter_mut().enumerate() {
+        *axis_limit = i64::from(max_extent / grid.brick_size[axis]);
+        if *axis_limit == 0 {
             return Err(invalid_bricks(format!(
                 "brick of {} voxels exceeds the {max_extent}-voxel atlas extent",
                 grid.brick_size[axis]

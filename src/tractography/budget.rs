@@ -319,7 +319,7 @@ impl Budget<'_> {
     }
     pub fn model(&mut self, r: Option<&Results>) -> Result<()> {
         let Some(r) = r else {
-            return Err(invalid("nil Results"));
+            return Err(invalid("missing Results"));
         };
         if r.track_sets.len() as i64 > self.l.max_track_sets
             || r.references.len() as i64 > self.l.max_references

@@ -36,7 +36,7 @@ struct Frame {
 }
 pub(crate) fn context_error(ctx: &Ctx) -> Option<Error> {
     match ctx.err()? {
-        CtxKind::DeadlineExceeded => Some(Error::msg("context deadline exceeded")),
+        CtxKind::DeadlineExceeded => Some(Error::msg("deadline exceeded")),
         _ => Some(Error::sentinel(Kind::ContextCanceled)),
     }
 }

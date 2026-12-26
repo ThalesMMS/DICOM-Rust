@@ -98,20 +98,20 @@ impl fmt::Display for ExtractAllError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ExtractAllError::InvalidOptions(detail) => {
-                write!(f, "dicom: invalid ExtractAll options: {detail}")
+                write!(f, "dicom: invalid frame extraction options: {detail}")
             }
             ExtractAllError::Limit { limit, maximum } => write!(
                 f,
-                "dicom: ExtractAll resource limit exceeded: {} maximum {maximum}",
+                "dicom: frame extraction resource limit exceeded: {} maximum {maximum}",
                 limit.as_str()
             ),
             ExtractAllError::Context(kind) => write!(
                 f,
                 "dicom: extract all Pixel Data: {}",
                 if *kind == CtxKind::Canceled {
-                    "context canceled"
+                    "canceled"
                 } else {
-                    "context deadline exceeded"
+                    "deadline exceeded"
                 }
             ),
             ExtractAllError::UnsupportedValue(path) => write!(

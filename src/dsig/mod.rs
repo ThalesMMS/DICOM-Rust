@@ -111,10 +111,12 @@ impl Kind {
             Kind::CertificateRevoked => "dicom dsig: certificate revoked",
             Kind::RevocationUnknown => "dicom dsig: no current certificate revocation list",
             Kind::CertificateUsage => "dicom dsig: certificate usage does not allow signing",
-            Kind::X509UnknownAuthority => "x509: certificate signed by unknown authority",
-            Kind::X509CertificateInvalid(_) => "x509: certificate invalid",
-            Kind::X509UnhandledCriticalExtension => "x509: unhandled critical extension",
-            Kind::ContextDeadline => "context deadline exceeded",
+            Kind::X509UnknownAuthority => "the certificate is not signed by a trusted authority",
+            Kind::X509CertificateInvalid(_) => "the certificate is not valid",
+            Kind::X509UnhandledCriticalExtension => {
+                "the certificate has an unsupported critical extension"
+            }
+            Kind::ContextDeadline => "deadline exceeded",
         }
     }
 }

@@ -197,11 +197,11 @@ pub(crate) fn serve_storage_c_store_stream(
     let (status, err) = stream.commit(&rctx);
     Ok(Some(normalize_store_status(status, err.as_ref())))
 }
-fn netstore_failure(operation: &str, cause: Error, published: bool) -> Error {
+fn instance_store_failure(operation: &str, cause: Error, published: bool) -> Error {
     let text = if published {
-        format!("netstore: {operation} failed after publication")
+        format!("instance store: {operation} failed after publication")
     } else {
-        format!("netstore: {operation} failed")
+        format!("instance store: {operation} failed")
     };
     cause.relabel(text)
 }
@@ -226,27 +226,27 @@ pub(crate) struct StreamFile {
 }
 pub(crate) fn begin_stream(ctx: &Ctx, out_dir: &str, sop_instance_uid: &str) -> Result<StreamFile> {
     if !object::is_valid_uid(sop_instance_uid.as_bytes()) {
-        return Err(Error::sentinel(Kind::NetstoreInvalidIdentity));
+        return Err(Error::sentinel(Kind::InstanceStoreInvalidIdentity));
     }
     if let Some(e) = context_err(ctx) {
-        return Err(netstore_failure("prepare", e, false));
+        return Err(instance_store_failure("prepare", e, false));
     }
     let dir = PathBuf::from(out_dir);
     match fs::symlink_metadata(&dir) {
         Ok(m) if m.is_dir() => {}
         Ok(_) => {
-            return Err(netstore_failure(
+            return Err(instance_store_failure(
                 "open output",
                 Error::new("not a directory"),
                 false,
             ));
         }
-        Err(e) => return Err(netstore_failure("open output", io_error(&e), false)),
+        Err(e) => return Err(instance_store_failure("open output", io_error(&e), false)),
     }
     let mut last = None;
     for _ in 0..10 {
         let token = uuid::Uuid::new_v4().simple().to_string();
-        let temporary = dir.join(format!(".netstore-{token}.partial"));
+        let temporary = dir.join(format!(".instance-{token}.partial"));
         match fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -264,10 +264,16 @@ pub(crate) fn begin_stream(ctx: &Ctx, out_dir: &str, sop_instance_uid: &str) -> 
                 });
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
-            Err(e) => return Err(netstore_failure("create temporary", io_error(&e), false)),
+            Err(e) => {
+                return Err(instance_store_failure(
+                    "create temporary",
+                    io_error(&e),
+                    false,
+                ));
+            }
         }
     }
-    Err(netstore_failure(
+    Err(instance_store_failure(
         "create temporary",
         io_error(&last.unwrap_or_else(|| std::io::Error::other("exists"))),
         false,
@@ -316,7 +322,7 @@ impl StreamFile {
         match fs::remove_file(&self.temporary) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(netstore_failure("cleanup", io_error(&e), false)),
+            Err(e) => Err(instance_store_failure("cleanup", io_error(&e), false)),
         }
     }
     pub fn commit(&mut self) -> Result<String> {
@@ -330,27 +336,27 @@ impl StreamFile {
     }
     fn publish(&mut self) -> Result<String> {
         if let Some(e) = context_err(&self.ctx) {
-            return Err(netstore_failure("write instance", e, false));
+            return Err(instance_store_failure("write instance", e, false));
         }
         let Some(f) = self.file.take() else {
             return Err(closed_error());
         };
         f.sync_all()
-            .map_err(|e| netstore_failure("sync instance", io_error(&e), false))?;
+            .map_err(|e| instance_store_failure("sync instance", io_error(&e), false))?;
         drop(f);
         match fs::symlink_metadata(&self.out_dir) {
             Ok(m) if m.is_dir() => {}
             _ => {
-                return Err(netstore_failure(
+                return Err(instance_store_failure(
                     "verify output",
-                    Error::sentinel(Kind::NetstoreUnsafeDirectory),
+                    Error::sentinel(Kind::InstanceStoreUnsafeDirectory),
                     false,
                 ));
             }
         }
         for i in 0..1000 {
             if let Some(e) = context_err(&self.ctx) {
-                return Err(netstore_failure("publish instance", e, false));
+                return Err(instance_store_failure("publish instance", e, false));
             }
             let name = if i == 0 {
                 format!("{}.dcm", self.instance)
@@ -361,10 +367,16 @@ impl StreamFile {
             match fs::hard_link(&self.temporary, &target) {
                 Ok(()) => return Ok(path_string(&self.out_dir, &name)),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(netstore_failure("publish instance", io_error(&e), false)),
+                Err(e) => {
+                    return Err(instance_store_failure(
+                        "publish instance",
+                        io_error(&e),
+                        false,
+                    ));
+                }
             }
         }
-        Err(Error::sentinel(Kind::NetstoreCollisionLimit))
+        Err(Error::sentinel(Kind::InstanceStoreCollisionLimit))
     }
 }
 impl Drop for StreamFile {

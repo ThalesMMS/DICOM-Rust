@@ -4,7 +4,7 @@ use super::codestream::{
 use super::geometry::{BAND_HH, BAND_HL, Band};
 use super::mq::{Contexts, Mq, SEGMENT_SENTINEL};
 use super::packet::{CodeBlockData, raw_pass};
-use super::{Result, errorf};
+use super::{Result, core_error};
 use crate::codec::jpeg2000::htj2k;
 use std::sync::OnceLock;
 #[cfg(test)]
@@ -177,13 +177,13 @@ pub(super) fn magnitude_bits(
 ) -> Result<i64> {
     let exponent = if q.style == QUANT_DERIVED {
         let Some(&first) = q.exponents.first() else {
-            return Err(errorf("a derived quantization with no exponent"));
+            return Err(core_error("a derived quantization with no exponent"));
         };
         first.saturating_add(band.level).saturating_sub(levels)
     } else {
         let index = subband_index(resolution, band.kind);
         let Some(&e) = usize::try_from(index).ok().and_then(|i| q.exponents.get(i)) else {
-            return Err(errorf(format_args!(
+            return Err(core_error(format_args!(
                 "subband {index} has no quantization exponent, of {} given",
                 q.exponents.len()
             )));
@@ -192,7 +192,7 @@ pub(super) fn magnitude_bits(
     };
     let bits = q.guard_bits.saturating_add(exponent).saturating_sub(1);
     if !(0..=31).contains(&bits) {
-        return Err(errorf(format_args!(
+        return Err(core_error(format_args!(
             "a subband claiming {bits} magnitude bits"
         )));
     }
@@ -569,12 +569,12 @@ impl BlockDecoder {
     }
     fn decode_ht(&mut self, block: &CodeBlockData, plane: i64, magnitude_bits: i64) -> Result<()> {
         let Some(set) = last_ht_set(block) else {
-            return Err(errorf("an HT code-block without a cleanup pass"));
+            return Err(core_error("an HT code-block without a cleanup pass"));
         };
         let top = plane;
         let plane = top.saturating_sub(set.index);
         if plane < 0 || (plane == 0 && set.refinement_passes > 0) {
-            return Err(errorf(format_args!(
+            return Err(core_error(format_args!(
                 "an HT code-block claims an HT set below bit-plane zero ({} sets from bit-plane {top})",
                 set.index.saturating_add(1),
             )));
@@ -590,7 +590,7 @@ impl BlockDecoder {
             &mut self.data,
             bound,
         ) {
-            return Err(errorf(format_args!("HT code-block: {e}")));
+            return Err(core_error(format_args!("HT code-block: {e}")));
         }
         if set.refinement_passes > 0 {
             if let Err(e) = htj2k::refine(
@@ -602,7 +602,7 @@ impl BlockDecoder {
                 self.vsc,
                 plane as u32,
             ) {
-                return Err(errorf(format_args!("HT code-block: {e}")));
+                return Err(core_error(format_args!("HT code-block: {e}")));
             }
             return Ok(());
         }
@@ -619,7 +619,7 @@ fn to_halves(data: &mut [i32], plane: i64) -> Result<()> {
         let mu = (*v as i64).abs();
         let mut halves = (2 * mu + 1) << plane;
         if halves >= limit {
-            return Err(errorf("HT code-block value past what an int32 holds"));
+            return Err(core_error("HT code-block value outside the 32-bit range"));
         }
         if *v < 0 {
             halves = -halves;
@@ -667,10 +667,10 @@ fn last_ht_set(block: &CodeBlockData) -> Option<HtSet<'_>> {
 pub(super) fn decode_block(block: &CodeBlockData, magnitude_bits: i64) -> Result<Vec<i32>> {
     let (w, h) = (block.block.width(), block.block.height());
     if w <= 0 || h <= 0 {
-        return Err(errorf(format_args!("a code-block of {w}x{h} samples")));
+        return Err(core_error(format_args!("a code-block of {w}x{h} samples")));
     }
     if w > 1 << 12 || h > 1 << 12 || w.saturating_mul(h) > 1 << 22 {
-        return Err(errorf(format_args!(
+        return Err(core_error(format_args!(
             "a code-block of {w}x{h} samples is larger than any legal one"
         )));
     }
@@ -683,8 +683,8 @@ pub(super) fn decode_block(block: &CodeBlockData, magnitude_bits: i64) -> Result
         return Ok(d.data);
     }
     if plane > 29 {
-        return Err(errorf(format_args!(
-            "a code-block claims bit plane {plane}, past what an int32 holds"
+        return Err(core_error(format_args!(
+            "a code-block claims bit plane {plane}, outside the 32-bit range"
         )));
     }
     if block.style & BLOCK_HT != 0 {
@@ -694,7 +694,7 @@ pub(super) fn decode_block(block: &CodeBlockData, magnitude_bits: i64) -> Result
     let planes = plane.saturating_add(1);
     let limit = planes.saturating_mul(3).saturating_sub(2);
     if block.passes > limit {
-        return Err(errorf(format_args!(
+        return Err(core_error(format_args!(
             "a code-block claims {} coding passes, of the {limit} its {planes} bit planes hold",
             block.passes,
         )));
@@ -723,7 +723,7 @@ pub(super) fn decode_block(block: &CodeBlockData, magnitude_bits: i64) -> Result
             }
         }
         if raw != segment_raw {
-            return Err(errorf(
+            return Err(core_error(
                 "a codeword segment mixes raw and arithmetic coding passes",
             ));
         }

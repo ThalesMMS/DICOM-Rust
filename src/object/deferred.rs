@@ -509,7 +509,7 @@ impl Object {
         for (i, step) in path.iter().enumerate() {
             if i == path.len() - 1 {
                 if step.item_index != -1 {
-                    return Err(Error::msg("dicom: bulk data leaf requires ItemIndex -1"));
+                    return Err(Error::msg("dicom: bulk data leaf requires item_index -1"));
                 }
                 break;
             }

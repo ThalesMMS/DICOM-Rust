@@ -105,7 +105,7 @@ impl Encoder {
             backend: if self.optimize_huffman {
                 "pure-rust"
             } else {
-                "stdjpeg"
+                "fixed-point"
             },
             compatibility_profiles: Vec::new(),
         }

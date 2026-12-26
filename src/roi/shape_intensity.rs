@@ -142,7 +142,7 @@ impl IntensityOrder {
     pub(crate) fn with_sorted<R>(&self, f: impl FnOnce(&[f64]) -> R) -> R {
         let mut state = self.lock();
         if !state.sorted {
-            pdqsort::sort_float64s(&mut state.values);
+            pdqsort::sort_f64(&mut state.values);
             state.sorted = true;
         }
         f(&state.values)
@@ -244,7 +244,7 @@ pub(crate) fn select_kth(values: &mut [f64], k: usize) {
     let mut budget = 2 * (usize::BITS - values.len().leading_zeros());
     while hi > lo {
         if budget == 0 {
-            pdqsort::sort_float64s(&mut values[lo..=hi]);
+            pdqsort::sort_f64(&mut values[lo..=hi]);
             return;
         }
         budget -= 1;
@@ -283,7 +283,7 @@ pub(crate) fn select_kth(values: &mut [f64], k: usize) {
         }
     }
 }
-const GO_SIZE_CLASSES: [usize; 68] = [
+const SIZE_CLASSES: [usize; 68] = [
     8, 16, 24, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256, 288, 320, 352,
     384, 416, 448, 480, 512, 576, 640, 704, 768, 896, 1024, 1152, 1280, 1408, 1536, 1792, 2048,
     2304, 2688, 3072, 3200, 3456, 4096, 4864, 5120, 5376, 6144, 6528, 6784, 6912, 8192, 9472, 9728,
@@ -307,7 +307,7 @@ pub(crate) fn grown_capacity(old_cap: usize, new_len: usize) -> usize {
     };
     let bytes = new_cap * 8;
     let rounded = if bytes <= 32768 - 8 {
-        GO_SIZE_CLASSES
+        SIZE_CLASSES
             .iter()
             .copied()
             .find(|class| *class >= bytes)

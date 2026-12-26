@@ -633,7 +633,7 @@ impl FrameReader<'_> {
         let (limits, _) = self.prepare_decode()?;
         if bytes > limits.max_native_bytes {
             return Err(limit_error(
-                "MaxNativeBytes",
+                "max_native_bytes",
                 bytes,
                 limits.max_native_bytes,
             ));

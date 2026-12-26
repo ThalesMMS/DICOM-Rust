@@ -9,14 +9,14 @@ use dicom_rust::object::{self, Element, Kind, Object, ReadFileOptions, Value, tr
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 const MAX_INPUT: usize = 4 << 20;
-const HARNESS: &str = "harness: input rejected";
+const REJECTED: &str = "case: input rejected";
 const F_SKIP_PIXEL_DATA: i64 = 1;
 const F_ALLOW_PARTIAL_READ: i64 = 2;
 const F_REJECT: i64 = 4;
 const F_NO_CATALOG: i64 = 8;
 const F_END: i64 = 16;
 fn rejected() -> String {
-    HARNESS.to_string()
+    REJECTED.to_string()
 }
 fn payload(data: &[u8]) -> String {
     if data.len() <= 16 {
@@ -43,7 +43,7 @@ fn dump(b: &mut String, elements: &[Element], indent: &str) {
                 ));
             }
             Value::Raw(raw) => b.push_str(&format!("{indent}{tag} {vr} {}\n", payload(raw))),
-            Value::Nil => b.push_str(&format!("{indent}{tag} {vr} nil\n")),
+            Value::Nil => b.push_str(&format!("{indent}{tag} {vr} none\n")),
             _ => b.push_str(&format!("{indent}{tag} {vr} other\n")),
         }
     }
@@ -152,7 +152,7 @@ pub fn read(
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Read" => {
+        "read" => {
             let out = read(
                 arg(args, 0)?,
                 arg(args, 1)?,

@@ -213,7 +213,6 @@ pub fn derive_stereo_eye_views(center: &ViewState) -> Result<StereoEyeViews, Ren
     Ok(result)
 }
 pub const FRAME_OUTPUT_CONTRACT_VERSION: u32 = 1;
-pub const FRAME_OUTPUT_HEADER_SIZE_V1: u32 = 96;
 pub const MAX_FRAME_BACKEND_ID_BYTES: usize = 128;
 pub const ERR_INVALID_FRAME_OUTPUT: &str = "render: invalid frame output";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -221,7 +220,7 @@ pub struct FrameFormat(pub u32);
 impl FrameFormat {
     pub const UNKNOWN: FrameFormat = FrameFormat(0);
     pub const GRAY_F32_TOP_LEFT: FrameFormat = FrameFormat(1);
-    pub const RGBA8_NRGBA_TOP_LEFT: FrameFormat = FrameFormat(2);
+    pub const RGBA8_STRAIGHT_TOP_LEFT: FrameFormat = FrameFormat(2);
     pub const SCALAR_VALIDITY_F32_TOP_LEFT: FrameFormat = FrameFormat(3);
 }
 pub const FRAME_WARNING_HOST_RENDER_TIMING: u64 = 1;
@@ -231,7 +230,6 @@ pub const FRAME_WARNING_VOLUME_FILTERED: u64 = 8;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct FrameOutput {
     pub contract_version: u32,
-    pub struct_size: u32,
     pub format: FrameFormat,
     pub width: u32,
     pub height: u32,
@@ -263,14 +261,8 @@ pub fn validate_frame_output(
             output.contract_version
         )));
     }
-    if output.struct_size < FRAME_OUTPUT_HEADER_SIZE_V1 {
-        return Err(frame_error(format!(
-            "struct size {} below V1 minimum {FRAME_OUTPUT_HEADER_SIZE_V1}",
-            output.struct_size
-        )));
-    }
     let bytes_per_pixel: u64 = match output.format {
-        FrameFormat::GRAY_F32_TOP_LEFT | FrameFormat::RGBA8_NRGBA_TOP_LEFT => 4,
+        FrameFormat::GRAY_F32_TOP_LEFT | FrameFormat::RGBA8_STRAIGHT_TOP_LEFT => 4,
         FrameFormat::SCALAR_VALIDITY_F32_TOP_LEFT => 8,
         other => return Err(frame_error(format!("unsupported format {}", other.0))),
     };
@@ -366,15 +358,16 @@ pub fn validate_frame_output(
             output.format.0
         )));
     }
-    if mpr && (presented || component_rgba) && output.format != FrameFormat::RGBA8_NRGBA_TOP_LEFT {
+    if mpr && (presented || component_rgba) && output.format != FrameFormat::RGBA8_STRAIGHT_TOP_LEFT
+    {
         return Err(frame_error(format!(
-            "presented MPR output format {} is not RGBA8_NRGBA",
+            "presented MPR output format {} is not RGBA8_STRAIGHT",
             output.format.0
         )));
     }
-    if expected.kind == ViewKind::VR && output.format != FrameFormat::RGBA8_NRGBA_TOP_LEFT {
+    if expected.kind == ViewKind::VR && output.format != FrameFormat::RGBA8_STRAIGHT_TOP_LEFT {
         return Err(frame_error(format!(
-            "VR output format {} is not RGBA8_NRGBA",
+            "VR output format {} is not RGBA8_STRAIGHT",
             output.format.0
         )));
     }
@@ -809,7 +802,7 @@ pub struct VolumeFilterMode(pub u32);
 impl VolumeFilterMode {
     pub const NONE: VolumeFilterMode = VolumeFilterMode(0);
     pub const GAUSSIAN: VolumeFilterMode = VolumeFilterMode(1);
-    pub const BASIC_SMOOTH_5X5: VolumeFilterMode = VolumeFilterMode(2);
+    pub const IN_PLANE_SMOOTH_5X5: VolumeFilterMode = VolumeFilterMode(2);
     pub const MEDIAN_3X3X3: VolumeFilterMode = VolumeFilterMode(3);
     pub const VESSEL_ENHANCE: VolumeFilterMode = VolumeFilterMode(4);
 }
@@ -897,17 +890,17 @@ pub fn plan_volume_gaussian(
     }
     (plan, None)
 }
-pub fn volume_basic_smooth_kernel() -> [[f32; 5]; 5] {
-    let mut kernel = [[0.0f32; 5]; 5];
-    for (y, row) in super::vr_prepared::BASIC_SMOOTH_5X5_KERNEL
-        .iter()
-        .enumerate()
-    {
-        for (x, weight) in row.iter().enumerate() {
-            kernel[y][x] = *weight as f32;
-        }
-    }
-    kernel
+const IN_PLANE_SMOOTH_SIGMA_PIXELS: f64 = 1.0;
+pub fn volume_in_plane_smooth_kernel() -> [[f32; 5]; 5] {
+    let variance = IN_PLANE_SMOOTH_SIGMA_PIXELS * IN_PLANE_SMOOTH_SIGMA_PIXELS;
+    let gaussian: [[f64; 5]; 5] = std::array::from_fn(|row| {
+        std::array::from_fn(|column| {
+            let (y, x) = (row as f64 - 2.0, column as f64 - 2.0);
+            crate::fmath::exp(-(x * x + y * y) / (2.0 * variance))
+        })
+    });
+    let total: f64 = gaussian.iter().flatten().sum();
+    gaussian.map(|row| row.map(|weight| (weight / total) as f32))
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct VrFusionState {
@@ -1180,7 +1173,7 @@ mod tests {
     use super::super::view_state::ERR_INVALID_VIEW_STATE;
     use super::*;
     #[test]
-    fn float32_like_go() {
+    fn float32_texts() {
         assert_eq!(f32_text(0.1), "0.1");
         assert_eq!(f32_text(1e-5), "1e-05");
         assert_eq!(f32_text(1234567.0), "1.234567e+06");
@@ -1191,6 +1184,45 @@ mod tests {
         s.clear();
         json_f32(&mut s, 123456.0);
         assert_eq!(s, "123456");
+    }
+    #[test]
+    fn in_plane_smoothing_is_a_normalised_gaussian() {
+        let kernel = volume_in_plane_smooth_kernel();
+        for (row, column, expected) in [
+            (2, 2, 0.162_103),
+            (2, 1, 0.098_320),
+            (1, 1, 0.059_634),
+            (2, 0, 0.021_938),
+            (1, 0, 0.013_306),
+            (0, 0, 0.002_969),
+        ] {
+            let weight = kernel[row][column];
+            assert!(
+                (weight - expected).abs() < 1e-6,
+                "[{row}][{column}] {weight}"
+            );
+        }
+        let sum: f64 = kernel.iter().flatten().map(|w| f64::from(*w)).sum();
+        assert!((sum - 1.0).abs() < 1e-6, "{sum}");
+    }
+    #[test]
+    fn in_plane_smoothing_is_symmetric_and_falls_from_the_centre() {
+        let kernel = volume_in_plane_smooth_kernel();
+        let mut weights = Vec::new();
+        for (row, line) in kernel.iter().enumerate() {
+            for (column, &weight) in line.iter().enumerate() {
+                assert!(weight.is_finite() && weight > 0.0);
+                assert_eq!(weight, kernel[column][row]);
+                assert_eq!(weight, kernel[4 - row][column]);
+                assert_eq!(weight, kernel[row][4 - column]);
+                let distance = row.abs_diff(2).pow(2) + column.abs_diff(2).pow(2);
+                weights.push((distance, weight));
+            }
+        }
+        weights.sort_by_key(|(distance, _)| *distance);
+        assert_eq!(weights[0], (0, kernel[2][2]));
+        assert!(weights[1].1 < weights[0].1);
+        assert!(weights.windows(2).all(|pair| pair[1].1 <= pair[0].1));
     }
     #[test]
     fn error_prefix() {

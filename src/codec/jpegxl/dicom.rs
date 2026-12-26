@@ -15,7 +15,7 @@ use crate::pixel::pixeldata::{
 use crate::textfmt;
 use std::fmt;
 pub const LOSSY_METHOD: &str = "ISO_18181_1";
-pub const BACKEND: &str = "dcm-rust-jpegxl";
+pub const BACKEND: &str = "dicom-rust-jpegxl";
 #[doc(hidden)]
 pub const UID_LOSSLESS: &str = "1.2.840.10008.1.2.4.110";
 pub const UID_JPEG_RECOMPRESSION: &str = "1.2.840.10008.1.2.4.111";

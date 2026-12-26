@@ -13,7 +13,7 @@ use super::spool::{
 };
 use super::wado::{
     PartReader, RetrieveLevel, RetrievePart, RetrieveRequest, has_multipart_frame_preference,
-    header_with, recover, retrieve_ref_matches, with_reader_closed,
+    header_with, recover, retrieve_ref_matches, set_sample_layout, with_reader_closed,
 };
 use super::{
     Inner, ServerError, ServerLimits, ServerWriter, Slots, check_read_lease,
@@ -729,7 +729,7 @@ fn classify_transcode_error(ctx: &Ctx, err: &tc::Error) -> ServerError {
         TcKind::Unsupported,
         TcKind::LossyDisallowed,
         TcKind::EncoderUnavailable,
-        TcKind::CodecRegistryNil,
+        TcKind::CodecRegistryMissing,
         TcKind::UnsupportedEncoderMetadata,
         TcKind::Pixel(PixelErrorKind::CodecNotFound),
         TcKind::Pixel(PixelErrorKind::PixelDataNotFound),
@@ -1801,10 +1801,13 @@ impl Inner {
                         outcome = Err(ServerError::Backend);
                         break;
                     }
-                    let header = header_with(
+                    let mut header = header_with(
                         &media_type_with_transfer_syntax(media, uid),
                         &self.frame_location(&reference, *n),
                     );
+                    if media == "application/octet-stream" {
+                        set_sample_layout(&mut header, &file.dataset);
+                    }
                     let written = mw
                         .create_part(&header, &mut |d: &[u8]| staged.write(d))
                         .and_then(|()| staged.write(&data).map(|_| ()));

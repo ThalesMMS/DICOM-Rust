@@ -37,7 +37,7 @@ pub enum ErrorKind {
     InvalidOptions,
     ResourceLimit,
     Malformed,
-    NilFile,
+    MissingFile,
     Open,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -306,8 +306,8 @@ pub fn summarize_file(
         return (
             Summary::default(),
             Some(Error {
-                kind: ErrorKind::NilFile,
-                message: "inspect DICOM file: dicom: nil file".to_string(),
+                kind: ErrorKind::MissingFile,
+                message: "inspect DICOM file: dicom: missing file".to_string(),
             }),
         );
     };

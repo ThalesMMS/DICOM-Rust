@@ -1,5 +1,5 @@
 use crate::numtext::format_float;
-pub const SIDECAR_SCHEMA: &str = "dcm-rust.nifti.sidecar/v1";
+pub const SIDECAR_SCHEMA: &str = "dicom-rust.nifti.sidecar/v1";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SidecarError {
     InvalidLimit,
@@ -65,7 +65,7 @@ pub(crate) fn json_string(out: &mut String, s: &str) {
 pub(crate) fn json_float(out: &mut String, f: f64) -> Result<(), String> {
     if f.is_nan() || f.is_infinite() {
         return Err(format!(
-            "json: unsupported value: {}",
+            "JSON cannot hold the value {}",
             format_float(f, 'g', -1)
         ));
     }

@@ -17,13 +17,12 @@ use crate::pixel::pixeldata::{extract_metadata, extract_native_frames};
 use crate::validation::iod;
 use crate::validation::{Mode, ValidationOptions, validate_file};
 pub const ERR_MISSING_SERIES_INSTANCE_UID: &str =
-    "dicom/seriesderive: missing derived Series Instance UID";
-pub const ERR_MISSING_SOP_INSTANCE_UID: &str =
-    "dicom/seriesderive: missing derived SOP Instance UID";
-pub const ERR_GEOMETRIC_PROFILE: &str = "dicom/seriesderive: unsupported geometric image profile";
-pub const ERR_GEOMETRIC_OPTIONS: &str = "dicom/seriesderive: invalid geometric options";
-pub const ERR_GEOMETRIC_LIMIT: &str = "dicom/seriesderive: geometric resource limit exceeded";
-pub const ERR_GEOMETRIC_VALIDATION: &str = "dicom/seriesderive: geometric image validation failed";
+    "seriesderive: missing derived Series Instance UID";
+pub const ERR_MISSING_SOP_INSTANCE_UID: &str = "seriesderive: missing derived SOP Instance UID";
+pub const ERR_GEOMETRIC_PROFILE: &str = "seriesderive: unsupported geometric image profile";
+pub const ERR_GEOMETRIC_OPTIONS: &str = "seriesderive: invalid geometric options";
+pub const ERR_GEOMETRIC_LIMIT: &str = "seriesderive: geometric resource limit exceeded";
+pub const ERR_GEOMETRIC_VALIDATION: &str = "seriesderive: geometric image validation failed";
 const TAG_IMAGE_TYPE: Tag = Tag::new(0x0008, 0x0008);
 const TAG_DERIVATION_DESCRIPTION: Tag = Tag::new(0x0008, 0x2111);
 const TAG_SOURCE_IMAGE_SEQUENCE: Tag = Tag::new(0x0008, 0x2112);
@@ -119,7 +118,7 @@ fn trim_space(s: &str) -> &str {
 }
 pub fn clone_to_series(src: Option<&File>, opts: &Options) -> Result<File, Error> {
     let Some(src) = src else {
-        return Err(Error::object(object::Error::sentinel(Kind::NilFile)));
+        return Err(Error::object(object::Error::sentinel(Kind::MissingFile)));
     };
     let series_uid = trim_space(&opts.series_instance_uid);
     if series_uid.is_empty() {
@@ -145,8 +144,8 @@ pub fn clone_to_series(src: Option<&File>, opts: &Options) -> Result<File, Error
             )));
         }
     };
-    let mut clone = clone_file(src)
-        .map_err(|e| Error::object_wrapped("dicom/seriesderive: clone source", e))?;
+    let mut clone =
+        clone_file(src).map_err(|e| Error::object_wrapped("seriesderive: clone source", e))?;
     let ds = &mut clone.dataset;
     ds.put(dio::ui(dio::TAG_SERIES_INSTANCE_UID, series_uid));
     ds.put(dio::ui(dio::TAG_SOP_INSTANCE_UID, sop_uid));
@@ -169,7 +168,7 @@ pub fn clone_to_series(src: Option<&File>, opts: &Options) -> Result<File, Error
             }],
         },
     )
-    .map_err(|e| Error::derivation(format!("dicom/seriesderive: {e}")))?;
+    .map_err(|e| Error::derivation(format!("seriesderive: {e}")))?;
     let value = trim_space(&opts.series_description);
     if !value.is_empty() {
         ds.put(dio::lo(dio::TAG_SERIES_DESCR, value));
@@ -180,7 +179,7 @@ pub fn clone_to_series(src: Option<&File>, opts: &Options) -> Result<File, Error
     }
     clone
         .rebuild_file_meta()
-        .map_err(|e| Error::object_wrapped("dicom/seriesderive: rebuild file meta", e))?;
+        .map_err(|e| Error::object_wrapped("seriesderive: rebuild file meta", e))?;
     Ok(clone)
 }
 fn derived_image_type(dataset: &Object) -> Vec<String> {
@@ -302,7 +301,7 @@ pub fn transform_image(
     geometric_options(opts)?;
     let profile = geometric_profile(src, &limits)?;
     let Some(src) = src else {
-        return Err(Error::object(object::Error::sentinel(Kind::NilFile)));
+        return Err(Error::object(object::Error::sentinel(Kind::MissingFile)));
     };
     let grid = geometric_grid(&profile, opts, &limits)?;
     let input_iod = validate_geometric_file(src, &limits)?;
@@ -887,7 +886,7 @@ fn dependent_pixel_layout(t: Tag) -> bool {
 }
 fn geometric_profile(src: Option<&File>, limits: &GeometricLimits) -> Result<Profile, Error> {
     let Some(src) = src else {
-        return Err(Error::object(object::Error::sentinel(Kind::NilFile)));
+        return Err(Error::object(object::Error::sentinel(Kind::MissingFile)));
     };
     let mut p = Profile::default();
     if !matches!(

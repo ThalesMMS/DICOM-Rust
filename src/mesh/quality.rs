@@ -266,7 +266,7 @@ pub fn analyze_quality(
 }
 fn analyze(m: Option<&Mesh>, o: &QualityOptions, r: &mut QualityReport) -> Result<(), MeshError> {
     let Some(m) = m else {
-        return Err(MeshError::invalid("nil quality context/mesh"));
+        return Err(MeshError::invalid("missing quality context/mesh"));
     };
     if let Some(normals) = &m.normals
         && normals.len() != m.vertices.len()
@@ -338,9 +338,9 @@ fn analyze(m: Option<&Mesh>, o: &QualityOptions, r: &mut QualityReport) -> Resul
             degenerate: false,
         };
         for v in &p[1..] {
-            for a in 0..3 {
-                b.lo[a] = fmath::min(b.lo[a], v[a]);
-                b.hi[a] = fmath::max(b.hi[a], v[a]);
+            for (a, &coord) in v.iter().enumerate() {
+                b.lo[a] = fmath::min(b.lo[a], coord);
+                b.hi[a] = fmath::max(b.hi[a], coord);
             }
         }
         let c = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));

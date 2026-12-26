@@ -24,14 +24,14 @@ pub enum ExportSentinel {
 impl ExportSentinel {
     pub fn text(self) -> &'static str {
         match self {
-            ExportSentinel::InvalidSource => "dicom/nifti: invalid source",
-            ExportSentinel::InvalidGeometry => "dicom/nifti: invalid or unsupported geometry",
-            ExportSentinel::MixedIdentity => "dicom/nifti: mixed series or frame of reference",
-            ExportSentinel::UnsupportedPixels => "dicom/nifti: unsupported pixel representation",
-            ExportSentinel::UnsupportedScaling => "dicom/nifti: unsupported scaling",
-            ExportSentinel::UnsupportedTemporal => "dicom/nifti: unsupported temporal dimension",
-            ExportSentinel::LimitExceeded => "dicom/nifti: resource limit exceeded",
-            ExportSentinel::NIfTI2Required => "dicom/nifti: NIfTI-2 required",
+            ExportSentinel::InvalidSource => "nifti: invalid source",
+            ExportSentinel::InvalidGeometry => "nifti: invalid or unsupported geometry",
+            ExportSentinel::MixedIdentity => "nifti: mixed series or frame of reference",
+            ExportSentinel::UnsupportedPixels => "nifti: unsupported pixel representation",
+            ExportSentinel::UnsupportedScaling => "nifti: unsupported scaling",
+            ExportSentinel::UnsupportedTemporal => "nifti: unsupported temporal dimension",
+            ExportSentinel::LimitExceeded => "nifti: resource limit exceeded",
+            ExportSentinel::NIfTI2Required => "nifti: NIfTI-2 required",
         }
     }
 }
@@ -103,7 +103,7 @@ impl fmt::Display for ExportError {
         if self.geometry_issue != GeometryIssue::None {
             code += &format!(" ({})", self.geometry_issue.as_str());
         }
-        write!(f, "dicom/nifti: {code}{location}")
+        write!(f, "nifti: {code}{location}")
     }
 }
 impl std::error::Error for ExportError {}

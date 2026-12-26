@@ -28,7 +28,7 @@ const TAG_ACTUAL_FRAME_DURATION: Tag = Tag::new(0x0018, 0x1242);
 const TAG_FRAME_TIME: Tag = Tag::new(0x0018, 0x1063);
 const TAG_FRAME_TIME_VECTOR: Tag = Tag::new(0x0018, 0x1065);
 const MILLISECOND: f64 = 1_000_000.0;
-const GO_ZERO_TIME: i128 = -62_135_596_800 * 1_000_000_000;
+const ZERO_TIME: i128 = -62_135_596_800 * 1_000_000_000;
 pub fn read(file: &File) -> Result<Timeline, super::Error> {
     read_timeline(file, true).map_err(super::Error::new)
 }
@@ -50,14 +50,12 @@ fn read_timeline(file: &File, validate_declared_positions: bool) -> Result<Timel
         frame_count = 1;
     }
     if frame_count > 1_000_000 {
-        return Err(format!(
-            "dicom/dynamic: unreasonable frame count {frame_count}"
-        ));
+        return Err(format!("dynamic: unreasonable frame count {frame_count}"));
     }
     let per_frame = dio::sequence(obj, TAG_PER_FRAME_FUNCTIONAL_GROUPS);
     if !per_frame.is_empty() && per_frame.len() as i64 != frame_count {
         return Err(format!(
-            "dicom/dynamic: {} per-frame groups for {} frames",
+            "dynamic: {} per-frame groups for {} frames",
             per_frame.len(),
             frame_count
         ));
@@ -68,7 +66,7 @@ fn read_timeline(file: &File, validate_declared_positions: bool) -> Result<Timel
     if !vector.is_empty() {
         if vector.len() as i64 != frame_count {
             return Err(format!(
-                "dicom/dynamic: FrameTimeVector has {} values for {} frames",
+                "dynamic: FrameTimeVector has {} values for {} frames",
                 vector.len(),
                 frame_count
             ));
@@ -76,7 +74,7 @@ fn read_timeline(file: &File, validate_declared_positions: bool) -> Result<Timel
         for (index, &increment) in vector.iter().enumerate() {
             if !finite(increment) || increment < 0.0 {
                 return Err(format!(
-                    "dicom/dynamic: invalid FrameTimeVector increment {} at frame {}",
+                    "dynamic: invalid FrameTimeVector increment {} at frame {}",
                     value_text(increment),
                     index
                 ));
@@ -84,7 +82,7 @@ fn read_timeline(file: &File, validate_declared_positions: bool) -> Result<Timel
         }
         if vector[0] != 0.0 {
             return Err(format!(
-                "dicom/dynamic: first FrameTimeVector increment is {}, want 0",
+                "dynamic: first FrameTimeVector increment is {}, want 0",
                 value_text(vector[0])
             ));
         }
@@ -167,7 +165,7 @@ fn read_timeline(file: &File, validate_declared_positions: bool) -> Result<Timel
                         Some(sum) => vector_offset = sum,
                         None => {
                             return Err(format!(
-                                "dicom/dynamic: FrameTimeVector overflows at frame {index}"
+                                "dynamic: FrameTimeVector overflows at frame {index}"
                             ));
                         }
                     }
@@ -183,9 +181,7 @@ fn read_timeline(file: &File, validate_declared_positions: bool) -> Result<Timel
             match multiply_duration(step, index) {
                 Some(offset) => (frame.offset, frame.has_offset) = (offset, true),
                 None => {
-                    return Err(format!(
-                        "dicom/dynamic: FrameTime overflows at frame {index}"
-                    ));
+                    return Err(format!("dynamic: FrameTime overflows at frame {index}"));
                 }
             }
         }
@@ -221,7 +217,7 @@ fn read_timeline(file: &File, validate_declared_positions: bool) -> Result<Timel
         && timeline.points().len() <= 1
     {
         return Err(format!(
-            "dicom/dynamic: NumberOfTemporalPositions={declared} but temporal frames cannot be separated"
+            "dynamic: NumberOfTemporalPositions={declared} but temporal frames cannot be separated"
         ));
     }
     Ok(timeline)
@@ -450,7 +446,7 @@ fn single_acquisition_value(object: &Object, tag: Tag) -> String {
 }
 fn parse_date_time(value: &str) -> (Instant, bool) {
     match dcmtime::parse_datetime(trim_unicode_space(value)) {
-        Ok(parsed) => (Instant(GO_ZERO_TIME + parsed.time.nanos_since_zero()), true),
+        Ok(parsed) => (Instant(ZERO_TIME + parsed.time.nanos_since_zero()), true),
         Err(_) => (Instant::default(), false),
     }
 }

@@ -4,7 +4,7 @@ use super::lookup::{
     ksx1001_encode,
 };
 use super::{CharsetError, display_code};
-use crate::textfmt::quote_rune;
+use crate::textfmt::quote_char;
 use std::collections::HashMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Area {
@@ -272,12 +272,12 @@ impl Iso2022CharacterSet {
             }
             let usable =
                 |raw: &[u8]| raw.len() != 1 || !is_reset_byte(raw[0], person_name, value_delimiter);
-            if let Some(raw) = self.reps[g0].encode_rune(value).filter(|r| usable(r)) {
+            if let Some(raw) = self.reps[g0].encode_char(value).filter(|r| usable(r)) {
                 encoded.extend_from_slice(&raw);
                 continue;
             }
             if let Some(raw) = g1
-                .and_then(|g| self.reps[g].encode_rune(value))
+                .and_then(|g| self.reps[g].encode_char(value))
                 .filter(|r| usable(r))
             {
                 encoded.extend_from_slice(&raw);
@@ -285,14 +285,14 @@ impl Iso2022CharacterSet {
             }
             let Some((rep, raw)) = self.find_repertoire(value, usable) else {
                 return Err(CharsetError::Unrepresentable(format!(
-                    "encode ISO 2022 rune {} at UTF-8 byte {offset}",
-                    quote_rune(value)
+                    "encode ISO 2022 character {} at UTF-8 byte {offset}",
+                    quote_char(value)
                 )));
             };
             if person_name && pn_group == 0 {
                 return Err(CharsetError::Unrepresentable(format!(
-                    "code extension for rune {} at UTF-8 byte {offset} is not permitted in the alphabetic PN component group",
-                    quote_rune(value)
+                    "code extension for character {} at UTF-8 byte {offset} is not permitted in the alphabetic PN component group",
+                    quote_char(value)
                 )));
             }
             if self.reps[rep].area == Area::G0 {
@@ -326,7 +326,7 @@ impl Iso2022CharacterSet {
     ) -> Option<(usize, Vec<u8>)> {
         self.allowed.iter().find_map(|&i| {
             self.reps[i]
-                .encode_rune(value)
+                .encode_char(value)
                 .filter(|raw| usable(raw))
                 .map(|raw| (i, raw))
         })
@@ -410,7 +410,7 @@ impl Repertoire {
             }
         }
     }
-    fn encode_rune(&self, value: char) -> Option<Vec<u8>> {
+    fn encode_char(&self, value: char) -> Option<Vec<u8>> {
         let c = value as u32;
         match self.kind {
             Kind::Ascii => (0x20..=0x7E).contains(&c).then(|| vec![c as u8]),
@@ -433,7 +433,7 @@ impl Repertoire {
                 _ => None,
             },
             Kind::KsX1001 => ksx1001_encode(value).map(Vec::from),
-            Kind::Gb2312 => encode_gb2312_rune(value),
+            Kind::Gb2312 => encode_gb2312_char(value),
             Kind::SingleByte => {
                 let raw = self
                     .codec
@@ -461,7 +461,7 @@ fn decode_gb2312(raw: &[u8]) -> Result<String, String> {
         .map(String::from)
         .ok_or_else(|| "undefined encoded character".into())
 }
-fn encode_gb2312_rune(value: char) -> Option<Vec<u8>> {
+fn encode_gb2312_char(value: char) -> Option<Vec<u8>> {
     match value {
         '\u{30FB}' => return Some(vec![0xA1, 0xA4]),
         '\u{2015}' => return Some(vec![0xA1, 0xAA]),

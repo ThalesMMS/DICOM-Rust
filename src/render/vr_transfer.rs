@@ -84,14 +84,14 @@ pub enum VrColorSpace {
 pub struct VrPrefilterId(pub u8);
 impl VrPrefilterId {
     pub const NONE: VrPrefilterId = VrPrefilterId(0);
-    pub const BASIC_SMOOTH_5X5: VrPrefilterId = VrPrefilterId(1);
+    pub const IN_PLANE_SMOOTH_5X5: VrPrefilterId = VrPrefilterId(1);
     pub const GAUSSIAN_1MM: VrPrefilterId = VrPrefilterId(2);
     pub const MEDIAN_3X3X3: VrPrefilterId = VrPrefilterId(3);
     pub const VESSEL_ENHANCE: VrPrefilterId = VrPrefilterId(4);
     pub fn as_str(self) -> &'static str {
         match self.0 {
             0 => "none",
-            1 => "basic-smooth-5x5",
+            1 => "in-plane-smooth-5x5",
             2 => "gaussian-1mm",
             3 => "median-3x3x3",
             4 => "vessel-enhance",
@@ -106,24 +106,25 @@ pub struct VrLightingMaterial {
     pub specular: f64,
     pub specular_power: f64,
 }
+const EDGE_LIGHT: f64 = 0.1;
 impl VrLightingMaterial {
     pub fn basic_clinical() -> VrLightingMaterial {
         VrLightingMaterial {
-            ambient: 0.15,
-            diffuse: 0.90,
-            specular: 0.30,
-            specular_power: 15.0,
+            ambient: EDGE_LIGHT,
+            diffuse: 0.8,
+            specular: 0.1,
+            specular_power: 5.0,
         }
     }
-    pub fn glossy_vascular() -> VrLightingMaterial {
+    pub fn glossy() -> VrLightingMaterial {
         VrLightingMaterial {
-            ambient: 0.15,
-            diffuse: 0.28,
-            specular: 1.42,
-            specular_power: 50.0,
+            ambient: EDGE_LIGHT,
+            diffuse: 0.4,
+            specular: 0.5,
+            specular_power: 30.0,
         }
     }
-    pub fn legacy() -> VrLightingMaterial {
+    pub fn default_surface() -> VrLightingMaterial {
         VrLightingMaterial {
             ambient: 0.3,
             diffuse: 0.7,
@@ -277,7 +278,7 @@ impl VrTransferFunction {
             VrColorMapping::CtMuscle,
             opacity,
             VrColorSpace::Srgb,
-            SLICER_CT_MUSCLE.color,
+            VR_CT_MUSCLE.color,
             &[],
             DEFAULT_VR_OPACITY_UNIT_DISTANCE_MM,
         )
@@ -680,7 +681,7 @@ impl VrPreset {
         if self.lighting_material_set && self.lighting_material.valid() {
             return self.lighting_material;
         }
-        VrLightingMaterial::legacy()
+        VrLightingMaterial::default_surface()
     }
     pub fn effective_background(&self) -> Rgba {
         let bg = self.background;
@@ -695,14 +696,14 @@ impl VrPreset {
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SlicerVrPreset {
+pub struct ClinicalVrPreset {
     pub name: &'static str,
     pub window_hu: (f64, f64),
     pub color: &'static [TfColorStop],
     pub alpha: &'static [TfAlphaStop],
     pub lighting: VrLightingMaterial,
 }
-impl SlicerVrPreset {
+impl ClinicalVrPreset {
     pub fn transfer_function(&self) -> VrTransferFunction {
         VrTransferFunction::new_normalized(
             self.color,
@@ -715,7 +716,7 @@ impl SlicerVrPreset {
         ((low + high) / 2.0, high - low)
     }
 }
-pub const SLICER_CT_CHEST_CONTRAST_ENHANCED: SlicerVrPreset = SlicerVrPreset {
+pub const VR_CT_CHEST_CONTRAST_ENHANCED: ClinicalVrPreset = ClinicalVrPreset {
     name: "CT-Chest-Contrast-Enhanced",
     window_hu: (67.0106, 3071.0),
     color: &[
@@ -766,7 +767,7 @@ pub const SLICER_CT_CHEST_CONTRAST_ENHANCED: SlicerVrPreset = SlicerVrPreset {
         specular_power: 10.0,
     },
 };
-pub const SLICER_CT_CORONARY_ARTERIES_3: SlicerVrPreset = SlicerVrPreset {
+pub const VR_CT_CORONARY_ARTERIES_3: ClinicalVrPreset = ClinicalVrPreset {
     name: "CT-Coronary-Arteries-3",
     window_hu: (128.643, 3661.0),
     color: &[
@@ -834,7 +835,7 @@ pub const SLICER_CT_CORONARY_ARTERIES_3: SlicerVrPreset = SlicerVrPreset {
         specular_power: 10.0,
     },
 };
-pub const SLICER_CT_MUSCLE: SlicerVrPreset = SlicerVrPreset {
+pub const VR_CT_MUSCLE: ClinicalVrPreset = ClinicalVrPreset {
     name: "CT-Muscle",
     window_hu: (-155.407, 3071.0),
     color: &[
@@ -885,11 +886,11 @@ pub const SLICER_CT_MUSCLE: SlicerVrPreset = SlicerVrPreset {
         specular_power: 10.0,
     },
 };
-pub fn slicer_vr_presets() -> [SlicerVrPreset; 3] {
+pub fn clinical_vr_presets() -> [ClinicalVrPreset; 3] {
     [
-        SLICER_CT_CHEST_CONTRAST_ENHANCED,
-        SLICER_CT_CORONARY_ARTERIES_3,
-        SLICER_CT_MUSCLE,
+        VR_CT_CHEST_CONTRAST_ENHANCED,
+        VR_CT_CORONARY_ARTERIES_3,
+        VR_CT_MUSCLE,
     ]
 }
 pub const LUNG_WINDOW_HU: (f64, f64) = (-1024.0, -200.0);
@@ -1077,4 +1078,70 @@ pub fn source_rgb_vr_preset() -> VrPreset {
     p.scattering = VrScattering::default();
     p.opacity_normals = true;
     p
+}
+#[cfg(test)]
+mod tests {
+    use super::super::mpr_scalar::default_volume_slab_options;
+    use super::super::vec3::Vec3;
+    use super::super::vr_volume::headlight_shading;
+    use super::*;
+    fn seen_at(degrees: f64, material: &VrLightingMaterial) -> (f64, f64) {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        headlight_shading(Vec3::new(sin, 0.0, cos), Vec3::new(0.0, 0.0, 1.0), material)
+    }
+    #[test]
+    fn lighting_materials_spend_the_light_of_white_and_no_more() {
+        for material in [
+            VrLightingMaterial::basic_clinical(),
+            VrLightingMaterial::glossy(),
+        ] {
+            assert!(material.valid());
+            for coefficient in [material.ambient, material.diffuse, material.specular] {
+                assert!((0.0..=1.0).contains(&coefficient));
+            }
+            assert!((1.0..=128.0).contains(&material.specular_power));
+            let (lit, specular) = seen_at(0.0, &material);
+            assert!((lit + specular - 1.0).abs() < 1e-12, "{material:?}");
+            let mut last = lit + specular;
+            for degrees in 1..=90 {
+                let (lit, specular) = seen_at(f64::from(degrees), &material);
+                let light = lit + specular;
+                assert!(light <= last && light >= 0.1 - 1e-12, "{degrees}");
+                last = light;
+            }
+            assert!((last - 0.1).abs() < 1e-12);
+        }
+    }
+    #[test]
+    fn the_matte_material_is_diffuse_and_the_glossy_one_specular() {
+        let matte = VrLightingMaterial::basic_clinical();
+        let glossy = VrLightingMaterial::glossy();
+        assert!(matte.specular < matte.diffuse);
+        assert!(glossy.specular > glossy.diffuse);
+        assert!(glossy.specular > matte.specular);
+        for (material, half) in [(matte, 15.0), (glossy, 6.0)] {
+            let highlight = |degrees| seen_at(degrees, &material).1 / material.specular;
+            assert!(highlight(half - 1.0) > 0.5, "{material:?}");
+            assert!(highlight(half + 1.0) < 0.5, "{material:?}");
+        }
+    }
+    #[test]
+    fn a_slab_is_lit_with_the_matte_material() {
+        let slab = default_volume_slab_options();
+        let matte = VrLightingMaterial::basic_clinical();
+        assert_eq!(
+            [
+                slab.ambient,
+                slab.diffuse,
+                slab.specular,
+                slab.specular_power
+            ],
+            [
+                matte.ambient,
+                matte.diffuse,
+                matte.specular,
+                matte.specular_power
+            ]
+        );
+    }
 }

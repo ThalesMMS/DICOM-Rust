@@ -63,10 +63,10 @@ impl<R: Read> Er7Input<R> {
             }
         }
         self.rd_err = Some(Some(Error::text(
-            "multiple Read calls return no data or error",
+            "repeated reads return no data and no error",
         )));
     }
-    fn bufio_peek(&mut self, n: usize) -> (usize, Option<Option<Error>>) {
+    fn peek_buffered(&mut self, n: usize) -> (usize, Option<Option<Error>>) {
         while self.buffered() < n && self.buffered() < BUF && self.rd_err.is_none() {
             self.fill();
         }
@@ -75,7 +75,7 @@ impl<R: Read> Er7Input<R> {
             let err = self
                 .rd_err
                 .take()
-                .unwrap_or(Some(Error::text("bufio: buffer full")));
+                .unwrap_or(Some(Error::text("the line is longer than the read buffer")));
             return (avail, Some(err));
         }
         (n, None)
@@ -88,7 +88,7 @@ impl<R: Read> Er7Input<R> {
             let data = self.buf[self.r..self.w].to_vec();
             return (data, Some(PeekErr::Eof));
         }
-        let (n, err) = self.bufio_peek(count);
+        let (n, err) = self.peek_buffered(count);
         if let Some(e) = cancel.err() {
             return (Vec::new(), Some(PeekErr::Err(e)));
         }

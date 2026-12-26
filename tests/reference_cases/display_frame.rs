@@ -23,7 +23,7 @@ fn result(r: Result<FrameImage, PixelError>) -> String {
 }
 pub fn frame_image(data: Vec<i64>, first: i64, last: i64) -> Result<String, String> {
     if data.len() > MAX_INPUT || last.wrapping_sub(first) > 64 || last < first {
-        return Err("harness: bad arguments".to_string());
+        return Err("case: bad arguments".to_string());
     }
     let data: Vec<u8> = data.iter().map(|&v| v as u8).collect();
     let file = match object::read_file(&data) {
@@ -42,7 +42,7 @@ pub fn frame_image(data: Vec<i64>, first: i64, last: i64) -> Result<String, Stri
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "FrameImage" => {
+        "frame_image" => {
             let out = frame_image(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

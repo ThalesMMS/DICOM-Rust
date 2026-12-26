@@ -361,8 +361,8 @@ impl<'a> GeodesicGraph<'a> {
     fn surface_point(&self, s: &SurfacePoint) -> [f64; 3] {
         let t = self.m.triangles[s.triangle as usize];
         let mut p = [0.0; 3];
-        for k in 0..3 {
-            p = add3(p, scale3(self.m.point(t[k]), s.barycentric[k]));
+        for (vertex, weight) in t.into_iter().zip(s.barycentric) {
+            p = add3(p, scale3(self.m.point(vertex), weight));
         }
         p
     }

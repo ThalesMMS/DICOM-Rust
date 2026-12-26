@@ -413,7 +413,7 @@ fn bounded_base_span(
 ) -> Result<i64, Error> {
     if max_entries < channel_count {
         return Err(Error::other(format!(
-            "waveform: MaxIndexEntries {max_entries} cannot retain one bucket for each of {channel_count} channels"
+            "waveform: max_index_entries {max_entries} cannot retain one bucket for each of {channel_count} channels"
         )));
     }
     let (mut low, mut high) = (1i64, sample_count);

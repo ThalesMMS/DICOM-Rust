@@ -62,7 +62,7 @@ pub struct PixelFormat {
 }
 impl PixelFormat {
     fn reader(&self) -> StoredSampleReader {
-        StoredSampleReader::legacy(
+        StoredSampleReader::lenient(
             self.bits_allocated,
             self.bits_stored,
             self.high_bit,

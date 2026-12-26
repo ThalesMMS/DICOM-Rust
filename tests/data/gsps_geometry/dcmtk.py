@@ -10,7 +10,7 @@ meta = FileMetaDataset()
 meta.TransferSyntaxUID = ExplicitVRLittleEndian
 ds = FileDataset(str(image), {}, file_meta=meta, preamble=bytes(128))
 ds.SOPClassUID = SecondaryCaptureImageStorage
-ds.SOPInstanceUID = "1.2.826.0.1.3680043.10.1561.475.1.1"
+ds.SOPInstanceUID = "1.2.826.0.1.3680043.10.1010.475.1.1"
 ds.StudyInstanceUID = "2.25.884"
 ds.SeriesInstanceUID = "2.25.8841"
 ds.PatientName = "Synthetic"

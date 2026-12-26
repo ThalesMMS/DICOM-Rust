@@ -158,7 +158,10 @@ pub fn split_mosaic(
         return Err(conversion_error(
             "options",
             -1,
-            Error::wrap(Kind::InvalidOptions, "SOPInstanceUIDForSlice is required"),
+            Error::wrap(
+                Kind::InvalidOptions,
+                "sop_instance_uid_for_slice is required",
+            ),
         ));
     };
     let g = mosaic_geometry_of(&src.dataset, opts.geometry)

@@ -28,15 +28,15 @@ pub enum Kind {
 impl Kind {
     pub fn text(self) -> &'static str {
         match self {
-            Kind::InvalidOptions => "dicom/tractography: invalid options",
-            Kind::InvalidData => "dicom/tractography: invalid data",
-            Kind::InvalidReference => "dicom/tractography: invalid reference",
-            Kind::UnsupportedValue => "dicom/tractography: materialized value required",
-            Kind::LimitExceeded => "dicom/tractography: limit exceeded",
+            Kind::InvalidOptions => "tractography: invalid options",
+            Kind::InvalidData => "tractography: invalid data",
+            Kind::InvalidReference => "tractography: invalid reference",
+            Kind::UnsupportedValue => "tractography: materialized value required",
+            Kind::LimitExceeded => "tractography: limit exceeded",
             Kind::GeomInvalidOptions => "tractographygeom: invalid options",
             Kind::GeomInvalidData => "tractographygeom: invalid geometry or scalar data",
             Kind::GeomLimitExceeded => "tractographygeom: display limit exceeded",
-            Kind::Canceled => "context canceled",
+            Kind::Canceled => "canceled",
         }
     }
 }

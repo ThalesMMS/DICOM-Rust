@@ -819,7 +819,7 @@ pub(crate) fn decode_frames_with_codec(
     }
     decode().map_err(|e| {
         let text = e.to_string();
-        if text.ends_with("context canceled") || text.ends_with("context deadline exceeded") {
+        if text.ends_with("canceled") || text.ends_with("deadline exceeded") {
             return e;
         }
         let mut err = codec_decode_error(uid);
@@ -1035,7 +1035,7 @@ fn table_attribute(obj: &Object, tag: Tag) -> Option<TableAttribute<'_>> {
     let elem = obj.get(tag)?;
     let value = match &elem.value {
         Value::Raw(raw) => TableValue::Raw(raw),
-        _ => TableValue::Unsupported("core.Value"),
+        _ => TableValue::Unsupported("not raw bytes"),
     };
     Some(TableAttribute {
         vr_ov: elem.vr() == Vr::OV,

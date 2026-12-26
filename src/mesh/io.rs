@@ -259,7 +259,7 @@ pub fn write_obj_parts(
     Ok(w.flush()?)
 }
 pub fn write_mtl(w: &mut dyn Write, parts: &[Part<'_>]) -> Result<(), MeshError> {
-    let mut out = String::from("# dcm-rust mesh materials\n");
+    let mut out = String::from("# dicom-rust mesh materials\n");
     let channel = |c: u8| format!("{:.4}", f64::from(c) / 255.0);
     for (i, part) in parts.iter().enumerate() {
         let c = part.color;

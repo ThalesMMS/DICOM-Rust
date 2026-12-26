@@ -21,7 +21,7 @@ impl Composite {
         let Some(t) = t else {
             return Err(Error::new(
                 ErrorKind::UnsupportedTransform,
-                "nil transform in composite",
+                "missing transform in composite",
             ));
         };
         self.transforms.push(t);

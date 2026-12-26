@@ -80,6 +80,59 @@ fn document(mut segments: Vec<seg::Segment>) -> seg::Document {
     }
 }
 #[test]
+fn mixed_series_references_round_trip_with_frame_only_derivations() {
+    let mut doc = document(vec![segment(1, "Test", None)]);
+    let mut known = doc.referenced_images[0].clone();
+    known.frames = vec![1];
+    let mut resolved = known.clone();
+    resolved.series_instance_uid.clear();
+    resolved.frames = vec![2];
+    let mut unknown = known.clone();
+    unknown.series_instance_uid.clear();
+    unknown.sop_instance_uid = "2.25.991".into();
+    unknown.frames = vec![3, 7];
+    doc.referenced_images = vec![resolved, known, unknown];
+    let frame = doc.frames[0].clone();
+    doc.frames = [1, 2, 3, 7]
+        .into_iter()
+        .enumerate()
+        .map(|(i, n)| seg::Frame {
+            slice_index: i as i64,
+            geometry: slice(i as f64),
+            referenced_sop_instance_uid: if n > 2 {
+                "2.25.991".into()
+            } else {
+                format!("{SERIES}.1")
+            },
+            referenced_frame_number: n,
+            ..frame.clone()
+        })
+        .collect();
+    let file = through_a_file(&seg::write(&doc).unwrap());
+    let groups = file.dataset.get_sequence(Tag::new(8, 0x1115)).unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(
+        groups[0].get_uid(Tag::new(0x20, 0xe)).as_deref(),
+        Some(SERIES)
+    );
+    let read = seg::read(&file.dataset).unwrap();
+    assert_eq!(read.frames[3].referenced_frame_number, 7);
+    let unknown = read
+        .referenced_images
+        .iter()
+        .find(|r| r.sop_instance_uid == "2.25.991")
+        .unwrap();
+    assert!(unknown.series_instance_uid.is_empty());
+    assert_eq!(unknown.sop_class_uid, CT_IMAGE);
+    assert_eq!(unknown.frames, [3, 7]);
+    assert!(seg::write(&read).is_ok());
+    let mut missing = doc.clone();
+    missing.referenced_images[2].sop_class_uid.clear();
+    assert!(seg::write(&missing).is_err());
+    doc.referenced_images[0].series_instance_uid = "2.25.999".into();
+    assert!(seg::write(&doc).is_err());
+}
+#[test]
 fn the_tracking_pair_round_trips_and_an_untracked_segment_has_none() {
     let doc = document(vec![
         segment(1, "Lesion", Some(("Lesion A", LESION_UID))),

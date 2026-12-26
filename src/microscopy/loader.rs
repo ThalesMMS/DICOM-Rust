@@ -57,7 +57,7 @@ impl TileCache {
         let (width, height) = (value.width as i64, value.height as i64);
         let wide = matches!(
             value.format,
-            TileFormat::Rgba64 | TileFormat::Nrgba64 | TileFormat::Gray16
+            TileFormat::Rgba64 | TileFormat::StraightRgba64 | TileFormat::Gray16
         );
         let bytes_per_pixel = if wide { 8 } else { 4 };
         if width <= 0 || height <= 0 || width > self.max_bytes / bytes_per_pixel / height {
@@ -66,7 +66,7 @@ impl TileCache {
         let owned = if wide {
             value.to_rgba64()
         } else {
-            value.to_nrgba()
+            value.to_straight_rgba()
         };
         let bytes = owned.pix.len() as i64;
         if let Some(entry) = self.entries.get_mut(&key) {
@@ -121,7 +121,7 @@ pub struct Loader<S> {
     state: Mutex<State>,
 }
 fn canceled() -> Error {
-    Error::with_cause(Kind::Other, Some(Cause::Canceled), "context canceled")
+    Error::with_cause(Kind::Other, Some(Cause::Canceled), "canceled")
 }
 impl Error {
     #[doc(hidden)]
@@ -166,7 +166,7 @@ impl<S: TileSource> Loader<S> {
         mut publish: impl FnMut(TileResult),
     ) -> Result<RequestOutcome, Error> {
         let Some(source) = &self.source else {
-            return Err(Error::other("dicom/microscopy: tile loader has no source"));
+            return Err(Error::other("microscopy: tile loader has no source"));
         };
         let generation = {
             let mut state = self.state();
@@ -174,7 +174,7 @@ impl<S: TileSource> Loader<S> {
                 return Err(Error::with_cause(
                     Kind::Other,
                     Some(Cause::LoaderClosed),
-                    "dicom/microscopy: tile loader is closed",
+                    "microscopy: tile loader is closed",
                 ));
             }
             state.generation += 1;

@@ -457,12 +457,13 @@ pub fn check_stream(
     }
     Ok(())
 }
+type FrameStream<'a> = (&'a [Vec<u8>], i64);
 fn frame_streams<'a>(
     offset_table: &[u8],
     fragments: &'a [Vec<u8>],
     frames: i64,
     family: Option<Family>,
-) -> Option<Vec<(&'a [u8], i64)>> {
+) -> Option<Vec<FrameStream<'a>>> {
     let frames = usize::try_from(frames.max(1)).ok()?;
     let mut starts: Vec<usize> = Vec::new();
     if offset_table.len() >= 4 && offset_table.len().is_multiple_of(4) {
@@ -522,7 +523,8 @@ fn frame_streams<'a>(
             .iter()
             .map(|f| f.len() as i64)
             .fold(0, i64::saturating_add);
-        out.push((frame.first()?.as_slice(), bytes));
+        frame.first()?;
+        out.push((frame, bytes));
     }
     Some(out)
 }
@@ -569,7 +571,7 @@ pub fn guard_file(file: &File, options: &GuardOptions) -> Result<(), GuardError>
                 }
                 return Ok(());
             };
-            for (i, (head, bytes)) in frames.into_iter().enumerate() {
+            for (i, (parts, bytes)) in frames.into_iter().enumerate() {
                 let i = i as i64;
                 if options.frame.is_some_and(|f| f != i) {
                     continue;
@@ -582,7 +584,25 @@ pub fn guard_file(file: &File, options: &GuardOptions) -> Result<(), GuardError>
                     });
                 }
                 if let Some(family) = family {
-                    check_stream(family, head, &m, i)?;
+                    let first = parts.first().ok_or_else(|| GuardError::Header {
+                        frame: i,
+                        details: "frame has no fragments".to_owned(),
+                    })?;
+                    match check_stream(family, first, &m, i) {
+                        Err(GuardError::Header { .. }) if parts.len() > 1 => {
+                            const PREFIX_LIMIT: usize = 1 << 20;
+                            let mut prefix = Vec::with_capacity((bytes as usize).min(PREFIX_LIMIT));
+                            for part in parts {
+                                let remaining = PREFIX_LIMIT.saturating_sub(prefix.len());
+                                if remaining == 0 {
+                                    break;
+                                }
+                                prefix.extend_from_slice(part.get(..remaining).unwrap_or(part));
+                            }
+                            check_stream(family, &prefix, &m, i)?;
+                        }
+                        result => result?,
+                    }
                 }
             }
             Ok(())

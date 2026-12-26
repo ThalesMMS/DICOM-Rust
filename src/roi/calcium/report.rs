@@ -7,7 +7,7 @@ use crate::sr::measurement_report::{
     TrackingIdentifier,
 };
 use crate::sr::{ImageReference, from_code};
-pub const ERR_INVALID_MEASUREMENT_REPORT: &str = "dicom/sr: invalid measurement report";
+pub const ERR_INVALID_MEASUREMENT_REPORT: &str = "sr: invalid measurement report";
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ReportOptions {
     pub sop_class_uid: String,

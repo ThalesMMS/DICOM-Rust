@@ -374,7 +374,7 @@ impl TemplateValidator {
                     0
                 };
                 let (mut ties, mut best_static) = (0, 0i64);
-                for row_index in start..frame.rows.len() {
+                for (row_index, row) in frame.rows.iter().enumerate().skip(start) {
                     steps += 1;
                     if steps > o.max_steps {
                         add_finding(
@@ -386,7 +386,6 @@ impl TemplateValidator {
                         );
                         break;
                     }
-                    let row = &frame.rows[row_index];
                     let (matches, reason) =
                         row_matches(row, child, &child_contexts, &self.registry, lookups, &o);
                     if !reason.is_empty() && mismatch_code.is_empty() {
@@ -781,7 +780,7 @@ fn call_condition(
 ) -> Result<bool, String> {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| condition(input))) {
         Ok(r) => r.map_err(|e| e.to_string()),
-        Err(_) => Err("dicom/sr: template condition failed".into()),
+        Err(_) => Err("sr: template condition failed".into()),
     }
 }
 fn index_targets<'a>(
@@ -1427,12 +1426,12 @@ fn combined_condition(
     Some(Arc::new(move |input: &TemplateConditionContext| {
         let l = match &left {
             Some(c) => call_condition(c, input),
-            None => Err("dicom/sr: template condition failed".into()),
+            None => Err("sr: template condition failed".into()),
         };
         match l {
             Ok(true) => match &right {
                 Some(c) => call_condition(c, input),
-                None => Err("dicom/sr: template condition failed".into()),
+                None => Err("sr: template condition failed".into()),
             },
             other => other,
         }

@@ -90,7 +90,7 @@ impl<'a> PDataWriter<'a> {
     }
     fn flush(&mut self, is_last: bool) -> Result<()> {
         let Some(assoc) = self.assoc else {
-            return Err(Error::new("dicom dimse: nil association"));
+            return Err(Error::new("dicom dimse: missing association"));
         };
         if !is_last && self.buf.is_empty() {
             return Ok(());
@@ -356,7 +356,7 @@ pub(crate) fn receive_pdata_values(
     assoc: Option<&Association>,
 ) -> Result<Vec<ul::PDataValue>> {
     let Some(assoc) = assoc else {
-        return Err(Error::new("dicom dimse: nil association"));
+        return Err(Error::new("dicom dimse: missing association"));
     };
     let values = assoc.take_pdata_carryover(ctx)?;
     if !values.is_empty() {

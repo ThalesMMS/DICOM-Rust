@@ -6,9 +6,9 @@ use super::{
 use crate::object::{Object, Tag, Vr};
 use crate::{fmath, numtext, textfmt};
 use std::fmt;
-const INVALID_DESCRIPTOR: &str = "dicom/display: invalid LUT descriptor";
-const INVALID_DATA: &str = "dicom/display: LUT data does not match descriptor";
-const UNSUPPORTED_SEGMENTED: &str = "dicom/display: unsupported segmented palette color LUT";
+const INVALID_DESCRIPTOR: &str = "display: invalid LUT descriptor";
+const INVALID_DATA: &str = "display: LUT data does not match descriptor";
+const UNSUPPORTED_SEGMENTED: &str = "display: unsupported segmented palette color LUT";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectErrorKind {
     InvalidLutDescriptor,
@@ -38,10 +38,10 @@ impl ObjectError {
     }
     fn from_display(err: DisplayError) -> ObjectError {
         let kind = match &err {
-            DisplayError::InvalidLutData(_) | DisplayError::LegacyLut { data: true, .. } => {
+            DisplayError::InvalidLutData(_) | DisplayError::NonstandardLut { data: true, .. } => {
                 ObjectErrorKind::InvalidLutData
             }
-            DisplayError::InvalidLutDescriptor(_) | DisplayError::LegacyLut { .. } => {
+            DisplayError::InvalidLutDescriptor(_) | DisplayError::NonstandardLut { .. } => {
                 ObjectErrorKind::InvalidLutDescriptor
             }
             DisplayError::Frame { .. } => ObjectErrorKind::Other,

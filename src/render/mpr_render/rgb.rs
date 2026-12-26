@@ -26,9 +26,9 @@ impl RgbReslice<'_> {
         }
         let [r, g, b] = self.channels;
         if r.geometry() != g.geometry() || r.geometry() != b.geometry() {
-            return Err(invalid_field("ChannelGeometry"));
+            return Err(invalid_field("channel_geometry"));
         }
-        let mode = SlabMode::from_code(self.slab.mode).ok_or_else(|| invalid_field("SlabMode"))?;
+        let mode = SlabMode::from_code(self.slab.mode).ok_or_else(|| invalid_field("slab_mode"))?;
         let (axis, first, step, samples) = fused_slab_plan(&FusedMprRequest {
             base: Some(r),
             target_plane: self.plane,
@@ -41,11 +41,11 @@ impl RgbReslice<'_> {
         let pixels = width
             .checked_mul(height)
             .and_then(|n| usize::try_from(n).ok())
-            .ok_or_else(|| limited_field("OutputPixels"))?;
+            .ok_or_else(|| limited_field("output_pixels"))?;
         let mut output = Vec::new();
         output
             .try_reserve_exact(pixels)
-            .map_err(|_| limited_field("WorkingBytes"))?;
+            .map_err(|_| limited_field("working_bytes"))?;
         let readers = [
             r.acquire_reader()?,
             g.acquire_reader()?,

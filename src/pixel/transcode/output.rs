@@ -310,7 +310,7 @@ fn table_attribute(obj: &Object, tag: Tag) -> Option<TableAttribute<'_>> {
         vr_ov: e.vr() == Vr::OV,
         value: match &e.value {
             Value::Raw(r) => TableValue::Raw(r),
-            _ => TableValue::Unsupported("core.Value"),
+            _ => TableValue::Unsupported("not raw bytes"),
         },
     })
 }
@@ -534,7 +534,7 @@ pub(crate) fn move_embedded_overlays(
         return Err(Error::new(
             ErrorKind::EmbeddedOverlay,
             format!(
-                "{base}: {} overlay group(s); set TranscodeOptions.ExtractEmbeddedOverlays",
+                "{base}: {} overlay group(s); set extract_embedded_overlays",
                 overlays.len()
             ),
         ));
@@ -907,7 +907,7 @@ fn transcode_icon(
     if metadata.is_err()
         && recovery.default_image_pixel_module
         && let Some((repaired, applied)) =
-            super::decompress::with_legacy_image_recovery(icon, &icon_source, recovery)?
+            super::decompress::with_image_recovery(icon, &icon_source, recovery)?
     {
         defaulted = repaired;
         icon = &defaulted;
@@ -927,7 +927,7 @@ fn transcode_icon(
         if icon_target.uid != UID_ENCAPSULATED_UNCOMPRESSED
             && (icon_source.uid != icon_target.uid
                 || options.force_reencode
-                || recovery.requires_legacy_pixel_repair())
+                || recovery.requires_pixel_repair())
         {
             let resolved = encode::resolve(&icon_target, &m, options)?;
             if !resolved.caps.lossless {
@@ -948,7 +948,7 @@ fn transcode_icon(
         let repaired;
         let mut icon = icon;
         let mut icon_source = icon_source.clone();
-        if recovery.requires_legacy_pixel_repair() {
+        if recovery.requires_pixel_repair() {
             let (normalized, _) = super::decompress::decompress_for_transcode_recovering(
                 icon,
                 &icon_source,
@@ -1046,7 +1046,7 @@ pub(super) fn canonical_native_bytes(
     limits: &TranscodeLimits,
 ) -> Result<Vec<u8>, Error> {
     if syntax.encapsulated && syntax.uid != UID_ENCAPSULATED_UNCOMPRESSED && registry.is_none() {
-        return Err(super::decompress::codec_registry_nil(&syntax.uid));
+        return Err(super::decompress::codec_registry_missing(&syntax.uid));
     }
     let (mut native, _) = decompress_for_transcode(
         obj,

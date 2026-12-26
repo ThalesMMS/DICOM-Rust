@@ -199,7 +199,7 @@ fn flate_terminal(err: &crate::object::error::Error) -> Terminal {
         Terminal::Other(err.message().to_string())
     }
 }
-const GZIP_HEADER: &str = "gzip: invalid header";
+const GZIP_HEADER: &str = "malformed gzip header";
 fn take<'a>(rest: &'a [u8], at: &mut usize, n: usize) -> Result<&'a [u8], Terminal> {
     if rest.len() - *at < n {
         return Err(Terminal::UnexpectedEof);
@@ -280,7 +280,7 @@ pub fn gunzip(input: &[u8]) -> Result<ByteStream, Terminal> {
         if stored_crc != crc || stored_size != size {
             return Ok(ByteStream::new(
                 out,
-                Terminal::Other("gzip: invalid checksum".to_string()),
+                Terminal::Other("gzip checksum mismatch".to_string()),
             ));
         }
         if let Err(terminal) = gzip_header(input, &mut pos) {
@@ -295,13 +295,15 @@ pub(crate) fn zlib_stream(input: &[u8]) -> Result<ByteStream, Terminal> {
     let (cmf, flg) = (input[0], input[1]);
     let header = (cmf as u16) << 8 | flg as u16;
     if cmf & 0x0F != 8 || cmf >> 4 > 7 || !header.is_multiple_of(31) {
-        return Err(Terminal::Other("zlib: invalid header".to_string()));
+        return Err(Terminal::Other("malformed zlib header".to_string()));
     }
     if flg & 0x20 != 0 {
         if input.len() < 6 {
             return Err(Terminal::UnexpectedEof);
         }
-        return Err(Terminal::Other("zlib: invalid dictionary".to_string()));
+        return Err(Terminal::Other(
+            "the zlib stream needs a preset dictionary".to_string(),
+        ));
     }
     let (data, err, consumed) = inflate_raw(&input[2..]);
     let terminal = flate_terminal(&err);
@@ -316,7 +318,7 @@ pub(crate) fn zlib_stream(input: &[u8]) -> Result<ByteStream, Terminal> {
     if stored != adler32_update(1, &data) {
         return Ok(ByteStream::new(
             data,
-            Terminal::Other("zlib: invalid checksum".to_string()),
+            Terminal::Other("zlib checksum mismatch".to_string()),
         ));
     }
     Ok(ByteStream::new(data, Terminal::Eof))

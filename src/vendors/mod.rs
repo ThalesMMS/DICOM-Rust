@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use crate::dictionary::reservations::private_tag;
 use crate::object::{Object, Tag, UNDEFINED_LENGTH};
-use crate::textfmt::decode_rune;
+use crate::textfmt::decode_char;
 use std::fmt;
 mod blobs;
 mod elscint_pixels;
@@ -44,10 +44,10 @@ pub enum Kind {
 impl Kind {
     pub fn text(self) -> &'static str {
         match self {
-            Kind::NotFound => "dicom/vendors: private blob not found",
-            Kind::Invalid => "dicom/vendors: invalid private blob",
-            Kind::Limit => "dicom/vendors: private blob exceeds limits",
-            Kind::UnsupportedHeader => "dicom/vendors: unsupported private header variant",
+            Kind::NotFound => "vendors: private blob not found",
+            Kind::Invalid => "vendors: invalid private blob",
+            Kind::Limit => "vendors: private blob exceeds limits",
+            Kind::UnsupportedHeader => "vendors: unsupported private header variant",
             Kind::Siemens(kind) => kind.text(),
         }
     }
@@ -178,7 +178,7 @@ impl Cursor<'_> {
         }
     }
 }
-fn decode_last_rune(b: &[u8]) -> (Option<char>, usize) {
+fn decode_last_char(b: &[u8]) -> (Option<char>, usize) {
     let end = b.len();
     if end == 0 {
         return (None, 0);
@@ -188,7 +188,7 @@ fn decode_last_rune(b: &[u8]) -> (Option<char>, usize) {
     while start > floor && b[start] & 0xC0 == 0x80 {
         start -= 1;
     }
-    let (r, width) = decode_rune(&b[start..end]);
+    let (r, width) = decode_char(&b[start..end]);
     if start + width != end {
         return (None, 1);
     }
@@ -196,13 +196,13 @@ fn decode_last_rune(b: &[u8]) -> (Option<char>, usize) {
 }
 pub(crate) fn trim_unicode_space(mut b: &[u8]) -> &[u8] {
     loop {
-        match decode_rune(b) {
+        match decode_char(b) {
             (Some(c), width) if width > 0 && c.is_whitespace() => b = &b[width..],
             _ => break,
         }
     }
     loop {
-        match decode_last_rune(b) {
+        match decode_last_char(b) {
             (Some(c), width) if width > 0 && c.is_whitespace() => b = &b[..b.len() - width],
             _ => break,
         }
@@ -237,7 +237,7 @@ pub(crate) fn text_lines(text: &[u8]) -> Vec<ByteString> {
 mod tests {
     use super::*;
     #[test]
-    fn trims_like_go() {
+    fn trims_spaces() {
         assert_eq!(trim_unicode_space(b" \t a b \xc2\xa0\r\n"), b"a b");
         assert_eq!(trim_unicode_space(b"\xff a \xff"), b"\xff a \xff");
         assert_eq!(trim_unicode_space(b"\xe2\x80\x83"), b"");

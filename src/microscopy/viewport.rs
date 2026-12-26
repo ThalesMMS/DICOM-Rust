@@ -20,7 +20,7 @@ pub struct Channel {
     pub opacity: f64,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct NrgbaImage {
+pub struct StraightRgbaImage {
     pub width: usize,
     pub height: usize,
     pub pix: Vec<u8>,
@@ -34,7 +34,7 @@ pub struct RgbaImage {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TileLayer {
     pub tile: Tile,
-    pub image: Option<NrgbaImage>,
+    pub image: Option<StraightRgbaImage>,
     pub tint: [u8; 4],
     pub opacity: f64,
 }
@@ -178,14 +178,14 @@ pub fn compose_viewport_to_size(
     rotation_degrees: i64,
 ) -> Result<RgbaImage, Error> {
     if viewport.is_empty() {
-        return Err(Error::other("dicom/microscopy: empty viewport"));
+        return Err(Error::other("microscopy: empty viewport"));
     }
     if output_width <= 0 || output_height <= 0 {
-        return Err(Error::other("dicom/microscopy: empty output"));
+        return Err(Error::other("microscopy: empty output"));
     }
     if output_width.saturating_mul(output_height) > 100_000_000 {
         return Err(Error::other(format!(
-            "dicom/microscopy: output {output_width}x{output_height} exceeds safety limit"
+            "microscopy: output {output_width}x{output_height} exceeds safety limit"
         )));
     }
     let mut out = RgbaImage {
@@ -249,7 +249,7 @@ pub fn compose_viewport_to_size(
                     f64_to_u8((alpha * 255.0).round()),
                 ];
                 let at = ((target_y * output_width + target_x) * 4) as usize;
-                blend_nrgba(&mut out.pix[at..at + 4], pixel);
+                blend_straight_rgba(&mut out.pix[at..at + 4], pixel);
             }
         }
     }
@@ -271,7 +271,7 @@ fn premultiply(p: [u8; 4]) -> [u8; 4] {
     let channel = |v: u8| ((u32::from(v) * 0x101 * u32::from(p[3]) / 0xff) >> 8) as u8;
     [channel(p[0]), channel(p[1]), channel(p[2]), p[3]]
 }
-fn blend_nrgba(destination: &mut [u8], source: [u8; 4]) {
+fn blend_straight_rgba(destination: &mut [u8], source: [u8; 4]) {
     if source[3] == 0 {
         return;
     }
@@ -302,7 +302,7 @@ fn rotate_right_angles(source: RgbaImage, degrees: i64) -> Result<RgbaImage, Err
     let degrees = degrees.rem_euclid(360);
     if degrees % 90 != 0 {
         return Err(Error::other(
-            "dicom/microscopy: rotation must be a multiple of 90 degrees",
+            "microscopy: rotation must be a multiple of 90 degrees",
         ));
     }
     if degrees == 0 {

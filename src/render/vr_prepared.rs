@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use super::error::{ErrorKind, RenderError};
 use super::parallel::{Cancellation, ctx_err, parallel_rows_worker_context};
+use super::view_contracts::volume_in_plane_smooth_kernel;
 use super::volume::{Sampler, Volume, checked_voxel_count};
 use super::vr_space_leap::{VrBlockGrid, build_vr_block_grid};
 use super::vr_transfer::{VrPrefilterId, finite};
@@ -173,14 +174,7 @@ fn sampler_modality_values(ctx: Ctx<'_>, sampler: &Sampler) -> Result<Vec<f32>, 
     }
     Ok(values)
 }
-pub(crate) const BASIC_SMOOTH_5X5_KERNEL: [[f64; 5]; 5] = [
-    [1.0, 1.0, 1.0, 1.0, 1.0],
-    [1.0, 4.0, 4.0, 4.0, 1.0],
-    [1.0, 4.0, 12.0, 4.0, 1.0],
-    [1.0, 4.0, 4.0, 4.0, 1.0],
-    [1.0, 1.0, 1.0, 1.0, 1.0],
-];
-fn basic_smooth_5x5(ctx: Ctx<'_>, sampler: &Sampler) -> Result<Vec<f32>, RenderError> {
+fn in_plane_smooth_5x5(ctx: Ctx<'_>, sampler: &Sampler) -> Result<Vec<f32>, RenderError> {
     if sampler.cols <= 0 || sampler.rows <= 0 || sampler.depth <= 0 {
         return Err(RenderError::new(
             ErrorKind::InvalidVolumeSnapshot,
@@ -190,6 +184,8 @@ fn basic_smooth_5x5(ctx: Ctx<'_>, sampler: &Sampler) -> Result<Vec<f32>, RenderE
     let Some(count) = checked_voxel_count(sampler.cols, sampler.rows, sampler.depth) else {
         return Err(invalid_snapshot("prepared volume is too large"));
     };
+    let kernel = volume_in_plane_smooth_kernel().map(|row| row.map(f64::from));
+    let total: f64 = kernel.iter().flatten().sum();
     let values: Vec<AtomicU32> = (0..count).map(|_| AtomicU32::new(0)).collect();
     let invalid = AtomicBool::new(false);
     let (values_ref, invalid_ref) = (&values, &invalid);
@@ -207,9 +203,7 @@ fn basic_smooth_5x5(ctx: Ctx<'_>, sampler: &Sampler) -> Result<Vec<f32>, RenderE
                             let sx = (x + kx).max(0).min(sampler.cols - 1);
                             match sampler.value_at(sx, sy, z) {
                                 Some(value) if finite(value) => {
-                                    sum += value
-                                        * BASIC_SMOOTH_5X5_KERNEL[(ky + 2) as usize]
-                                            [(kx + 2) as usize];
+                                    sum += value * kernel[(ky + 2) as usize][(kx + 2) as usize];
                                 }
                                 _ => {
                                     invalid_ref.store(true, Ordering::Relaxed);
@@ -219,7 +213,7 @@ fn basic_smooth_5x5(ctx: Ctx<'_>, sampler: &Sampler) -> Result<Vec<f32>, RenderE
                         }
                     }
                     values_ref[((z * sampler.rows + y) * sampler.cols + x) as usize]
-                        .store(((sum / 60.0) as f32).to_bits(), Ordering::Relaxed);
+                        .store(((sum / total) as f32).to_bits(), Ordering::Relaxed);
                 }
             }
         }
@@ -286,7 +280,7 @@ impl Volume {
                     ];
                     super::vr_vessel_enhance::vessel_enhance(ctx, &source, dims, spacing)?
                 }
-                _ => basic_smooth_5x5(ctx, &sampler)?,
+                _ => in_plane_smooth_5x5(ctx, &sampler)?,
             };
             check(ctx)?;
             let components = u64::from(grid.components());

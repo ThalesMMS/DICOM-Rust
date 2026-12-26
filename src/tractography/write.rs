@@ -28,7 +28,7 @@ pub fn write(ctx: &Context, r: Option<&Results>, opts: &WriteOptions) -> Result<
     }
     b.model(r)?;
     let Some(r) = r else {
-        return Err(invalid("nil Results"));
+        return Err(invalid("missing Results"));
     };
     model_valid(&b, r, true)?;
     let mut metadata = None;

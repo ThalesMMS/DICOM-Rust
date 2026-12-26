@@ -57,16 +57,16 @@ pub enum Kind {
 impl Kind {
     pub fn text(self) -> &'static str {
         match self {
-            Kind::InvalidOptions => "dicom/multiframe: invalid options",
-            Kind::InvalidSource => "dicom/multiframe: invalid source",
-            Kind::UnsupportedSopClass => "dicom/multiframe: unsupported SOP class",
-            Kind::Nonconformant => "dicom/multiframe: non-conformant enhanced image",
-            Kind::ResourceLimit => "dicom/multiframe: resource limit exceeded",
-            Kind::ConcatenationIncomplete => "dicom/multiframe: concatenation incomplete",
-            Kind::ConcatenationInconsistent => "dicom/multiframe: concatenation inconsistent",
-            Kind::ConcatenationSplit => "dicom/multiframe: cannot split into a concatenation",
-            Kind::NotMosaic => "dicom/multiframe: not a Siemens mosaic",
-            Kind::NotUihGrid => "dicom/multiframe: not a UIH grid image",
+            Kind::InvalidOptions => "multiframe: invalid options",
+            Kind::InvalidSource => "multiframe: invalid source",
+            Kind::UnsupportedSopClass => "multiframe: unsupported SOP class",
+            Kind::Nonconformant => "multiframe: non-conformant enhanced image",
+            Kind::ResourceLimit => "multiframe: resource limit exceeded",
+            Kind::ConcatenationIncomplete => "multiframe: concatenation incomplete",
+            Kind::ConcatenationInconsistent => "multiframe: concatenation inconsistent",
+            Kind::ConcatenationSplit => "multiframe: cannot split into a concatenation",
+            Kind::NotMosaic => "multiframe: not a Siemens mosaic",
+            Kind::NotUihGrid => "multiframe: not a UIH grid image",
         }
     }
 }

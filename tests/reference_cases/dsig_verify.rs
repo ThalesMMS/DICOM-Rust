@@ -11,10 +11,10 @@ fn digest(data: &[u8]) -> String {
 }
 pub fn verify(data: Vec<i64>) -> Result<String, String> {
     if data.len() > MAX_INPUT {
-        return Err("harness: input too large".to_string());
+        return Err("case: input too large".to_string());
     }
     let data: Vec<u8> = data.iter().map(|&b| b as u8).collect();
-    let f = object::read_file(&data).map_err(|(_, e)| format!("harness: {e}"))?;
+    let f = object::read_file(&data).map_err(|(_, e)| format!("case: {e}"))?;
     let list = dsig::signatures(f.dataset.elements());
     let mut b = format!("signatures={}\n", list.len());
     for sig in &list {
@@ -74,7 +74,7 @@ pub fn verify(data: Vec<i64>) -> Result<String, String> {
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "Verify" => {
+        "verify" => {
             let out = verify(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

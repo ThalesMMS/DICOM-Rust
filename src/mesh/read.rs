@@ -152,7 +152,9 @@ fn model_point(raw: &[&str], scale: f64) -> Result<[f32; 3], MeshError> {
     for (i, slot) in p.iter_mut().enumerate() {
         let v = model_number(raw[i])? * scale;
         if !v.is_finite() || v.abs() > f64::from(f32::MAX) {
-            return Err(invalid("coordinate outside finite float32 millimetres"));
+            return Err(invalid(
+                "coordinate outside the range of finite 32-bit floats",
+            ));
         }
         *slot = v as f32;
     }

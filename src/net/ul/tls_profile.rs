@@ -314,11 +314,11 @@ impl TlsCertificate {
         let chain = certificates_from_pem(certificates)?;
         if chain.is_empty() {
             return Err(Error::other(
-                "tls: failed to find any PEM data in certificate input",
+                "the TLS certificate input holds no PEM certificate",
             ));
         }
         let key = PrivateKeyDer::from_pem_slice(key)
-            .map_err(|e| Error::other(format!("tls: failed to parse private key: {e}")))?;
+            .map_err(|e| Error::other(format!("unreadable TLS private key: {e}")))?;
         check_key_pair(&chain[0], &key)?;
         Ok(TlsCertificate { chain, key })
     }
@@ -328,10 +328,12 @@ fn check_key_pair(leaf: &CertificateDer<'_>, key: &PrivateKeyDer<'_>) -> Result<
     const EC: &str = "1.2.840.10045.2.1";
     const ED25519: &str = "1.3.101.112";
     let (_, cert) = X509Certificate::from_der(leaf.as_ref())
-        .map_err(|_| Error::other("x509: malformed certificate"))?;
+        .map_err(|_| Error::other("malformed certificate"))?;
     let cert_algorithm = cert.public_key().algorithm.algorithm.to_id_string();
     if !matches!(cert_algorithm.as_str(), RSA | EC | ED25519) {
-        return Err(Error::other("tls: unknown public key algorithm"));
+        return Err(Error::other(
+            "the certificate has an unsupported public key algorithm",
+        ));
     }
     let key_algorithm = match key {
         PrivateKeyDer::Pkcs1(_) => Some(RSA),
@@ -353,17 +355,17 @@ fn check_key_pair(leaf: &CertificateDer<'_>, key: &PrivateKeyDer<'_>) -> Result<
     };
     if key_algorithm.is_some_and(|k| k != cert_algorithm) {
         return Err(Error::other(
-            "tls: private key type does not match public key type",
+            "the private key and the certificate have different key types",
         ));
     }
-    let mismatch = || Error::other("tls: private key does not match public key");
+    let mismatch = || Error::other("the private key does not belong to the certificate");
     if cert_algorithm == RSA {
         let x509_parser::public_key::PublicKey::RSA(public) = cert
             .public_key()
             .parsed()
-            .map_err(|_| Error::other("x509: malformed certificate"))?
+            .map_err(|_| Error::other("malformed certificate"))?
         else {
-            return Err(Error::other("x509: malformed certificate"));
+            return Err(Error::other("malformed certificate"));
         };
         if let Some((modulus, exponent)) = rsa_private_public_part(key)
             && (unsigned(modulus) != unsigned(public.modulus)
@@ -454,13 +456,13 @@ fn unsigned(bytes: &[u8]) -> &[u8] {
 pub fn certificates_from_pem(pem: &[u8]) -> Result<Vec<CertificateDer<'static>>> {
     CertificateDer::pem_slice_iter(pem)
         .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|e| Error::other(format!("x509: malformed PEM certificate: {e}")))
+        .map_err(|e| Error::other(format!("malformed PEM certificate: {e}")))
 }
 pub fn crls_from_pem(pem: &[u8]) -> Result<Vec<Vec<u8>>> {
     CertificateRevocationListDer::pem_slice_iter(pem)
         .map(|r| r.map(|crl| crl.as_ref().to_vec()))
         .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|e| Error::other(format!("x509: malformed PEM CRL: {e}")))
+        .map_err(|e| Error::other(format!("malformed PEM certificate revocation list: {e}")))
 }
 #[derive(Debug, Clone, Default)]
 pub struct TlsProfileOptions {
@@ -479,7 +481,7 @@ fn weak(detail: String) -> Error {
 }
 pub(crate) fn check_tls_certificate_strength(der: &[u8]) -> Result<()> {
     let (_, cert) = X509Certificate::from_der(der)
-        .map_err(|e| Error::other(format!("x509: malformed certificate: {e}")))?;
+        .map_err(|e| Error::other(format!("malformed certificate: {e}")))?;
     check_parsed_strength(&cert)
 }
 fn check_parsed_strength(cert: &X509Certificate<'_>) -> Result<()> {
@@ -515,7 +517,7 @@ fn check_parsed_strength(cert: &X509Certificate<'_>) -> Result<()> {
                 "1.2.840.10045.3.1.7" => 256,
                 "1.3.132.0.34" => 384,
                 "1.3.132.0.35" => 521,
-                _ => return Err(weak("unsupported <nil> key".into())),
+                _ => return Err(weak("unsupported key".into())),
             };
             if bits < 256 {
                 return Err(weak(format!("{bits}-bit ECC key")));
@@ -526,7 +528,7 @@ fn check_parsed_strength(cert: &X509Certificate<'_>) -> Result<()> {
         _ if algorithm == "1.3.101.110" => {
             return Err(weak("unsupported ECDH key".into()));
         }
-        _ => return Err(weak("unsupported <nil> key".into())),
+        _ => return Err(weak("unsupported key".into())),
     }
     let name = match cert.signature_algorithm.algorithm.to_id_string().as_str() {
         "1.2.840.113549.1.1.2" => "MD2-RSA",
@@ -561,31 +563,34 @@ fn classify_webpki(e: &webpki::Error) -> Error {
     if name.starts_with("UnknownIssuer") {
         x509_failure(
             TlsFailureClass::UnknownCa,
-            "x509: certificate signed by unknown authority",
+            "the certificate is not signed by a trusted authority",
         )
     } else if name.starts_with("CertNotValidYet") {
         x509_failure(
             TlsFailureClass::CertificateExpired,
-            "x509: certificate has expired or is not yet valid",
+            "the certificate is outside its validity period",
         )
         .also(Kind::TlsCertificateNotYetValid)
     } else if name.starts_with("CertExpired") {
         x509_failure(
             TlsFailureClass::CertificateExpired,
-            "x509: certificate has expired or is not yet valid",
+            "the certificate is outside its validity period",
         )
     } else if name.starts_with("CertNotValidForName") {
         x509_failure(
             TlsFailureClass::HostnameMismatch,
-            "x509: certificate is not valid for the requested name",
+            "the certificate is not valid for the requested name",
         )
     } else if name.starts_with("RequiredEkuNotFound") {
         x509_failure(
             TlsFailureClass::CertificateUsage,
-            "x509: certificate specifies an incompatible key usage",
+            "the certificate does not allow this key usage",
         )
     } else {
-        x509_failure(TlsFailureClass::BadCertificate, format!("x509: {name}"))
+        x509_failure(
+            TlsFailureClass::BadCertificate,
+            format!("certificate: {name}"),
+        )
     }
 }
 #[derive(Debug, Clone)]
@@ -621,12 +626,7 @@ impl PeerPolicy {
         intermediates: &[CertificateDer<'_>],
         now: UnixTime,
     ) -> Result<Vec<CertInfo>> {
-        let bad = || {
-            x509_failure(
-                TlsFailureClass::BadCertificate,
-                "x509: malformed certificate",
-            )
-        };
+        let bad = || x509_failure(TlsFailureClass::BadCertificate, "malformed certificate");
         self.verified_chain_der(end_entity, intermediates, now)?
             .iter()
             .map(|der| CertInfo::parse(der).ok_or_else(bad))
@@ -645,7 +645,7 @@ impl PeerPolicy {
             if early || secs > validity.not_after.timestamp() {
                 let err = x509_failure(
                     TlsFailureClass::CertificateExpired,
-                    "x509: certificate has expired or is not yet valid",
+                    "the certificate is outside its validity period",
                 );
                 return Err(if early {
                     err.also(Kind::TlsCertificateNotYetValid)
@@ -654,14 +654,18 @@ impl PeerPolicy {
                 });
             }
         }
-        let cert = webpki::EndEntityCert::try_from(end_entity)
-            .map_err(|e| x509_failure(TlsFailureClass::BadCertificate, format!("x509: {e:?}")))?;
+        let cert = webpki::EndEntityCert::try_from(end_entity).map_err(|e| {
+            x509_failure(
+                TlsFailureClass::BadCertificate,
+                format!("certificate: {e:?}"),
+            )
+        })?;
         match &self.name {
             NameCheck::None => {}
             NameCheck::Invalid => {
                 return Err(x509_failure(
                     TlsFailureClass::HostnameMismatch,
-                    "x509: certificate is not valid for the requested name",
+                    "the certificate is not valid for the requested name",
                 ));
             }
             NameCheck::Name(name) => cert
@@ -698,7 +702,7 @@ impl PeerPolicy {
                 {
                     let err = x509_failure(
                         TlsFailureClass::CertificateExpired,
-                        "x509: certificate has expired or is not yet valid",
+                        "the certificate is outside its validity period",
                     );
                     return Err(if self.anchor_not_yet_valid(path.anchor(), secs) {
                         err.also(Kind::TlsCertificateNotYetValid)
@@ -801,7 +805,7 @@ impl PeerPolicy {
         let at = SystemTime::now();
         let chain = self
             .verified_chain(end_entity, intermediates, now)
-            .map_err(|e| e.prefixed("tls: failed to verify certificate"))?;
+            .map_err(|e| e.prefixed("TLS certificate not accepted"))?;
         check_tls_certificate_strength(end_entity.as_ref())?;
         self.check_revocation(chain, at)
     }
@@ -822,6 +826,7 @@ pub(crate) fn https_server_verifier(
     roots: Vec<CertificateDer<'static>>,
     server_name: &str,
     provider: &CryptoProvider,
+    pin: Option<[u8; 32]>,
 ) -> Arc<dyn ServerCertVerifier> {
     let mut kept = Vec::with_capacity(roots.len());
     let mut anchors = Vec::with_capacity(roots.len());
@@ -835,16 +840,19 @@ pub(crate) fn https_server_verifier(
         Ok(name) => NameCheck::Name(name),
         Err(_) => NameCheck::Invalid,
     };
-    Arc::new(ProfileServerVerifier(Arc::new(PeerPolicy {
-        verifying_server: true,
-        verify_chain: true,
-        roots: kept,
-        anchors,
-        name,
-        revocation: None,
-        algorithms: provider.signature_verification_algorithms,
-        check_strength: false,
-    })))
+    Arc::new(ProfileServerVerifier(
+        Arc::new(PeerPolicy {
+            verifying_server: true,
+            verify_chain: true,
+            roots: kept,
+            anchors,
+            name,
+            revocation: None,
+            algorithms: provider.signature_verification_algorithms,
+            check_strength: false,
+        }),
+        pin,
+    ))
 }
 fn alert_error(err: &Error, own_chain_check: bool) -> rustls::Error {
     let certificate = match err.tls_failure() {
@@ -855,7 +863,7 @@ fn alert_error(err: &Error, own_chain_check: bool) -> rustls::Error {
     rustls::Error::InvalidCertificate(certificate)
 }
 #[derive(Debug)]
-struct ProfileServerVerifier(Arc<PeerPolicy>);
+struct ProfileServerVerifier(Arc<PeerPolicy>, Option<[u8; 32]>);
 impl ServerCertVerifier for ProfileServerVerifier {
     fn verify_server_cert(
         &self,
@@ -866,6 +874,16 @@ impl ServerCertVerifier for ProfileServerVerifier {
         now: UnixTime,
     ) -> std::result::Result<ServerCertVerified, rustls::Error> {
         match self.0.verify_server(end_entity, intermediates, now) {
+            Ok(())
+                if self.1.is_some_and(|expected| {
+                    use sha2::{Digest, Sha256};
+                    expected != <[u8; 32]>::from(Sha256::digest(end_entity.as_ref()))
+                }) =>
+            {
+                Err(rustls::Error::General(
+                    "server certificate fingerprint mismatch".into(),
+                ))
+            }
             Ok(()) => Ok(ServerCertVerified::assertion()),
             Err(e) => {
                 let alert = alert_error(&e, false);
@@ -983,7 +1001,7 @@ pub(crate) fn client_certificate_resolver(
     let key = provider
         .key_provider
         .load_private_key(key)
-        .map_err(|e| Error::other(format!("tls: private key: {e}")))?;
+        .map_err(|e| Error::other(format!("TLS private key: {e}")))?;
     let issuers = vec![
         chain
             .iter()
@@ -1107,7 +1125,7 @@ impl TlsClientConfig {
         let mut config = (*self.config).clone();
         config
             .dangerous()
-            .set_certificate_verifier(Arc::new(ProfileServerVerifier(Arc::new(bound))));
+            .set_certificate_verifier(Arc::new(ProfileServerVerifier(Arc::new(bound), None)));
         Arc::new(config)
     }
     pub fn from_rustls(config: Arc<rustls::ClientConfig>, server_name: &str) -> TlsClientConfig {
@@ -1151,7 +1169,7 @@ impl TlsServerConfig {
             .unwrap_or_default()
     }
 }
-const GO_PREFERENCE: [u16; 6] = [
+const PREFERENCE: [u16; 6] = [
     TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
     TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
     TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
@@ -1167,7 +1185,7 @@ fn provider_for(suites: &[u16]) -> CryptoProvider {
         cs::TLS13_AES_256_GCM_SHA384,
         cs::TLS13_CHACHA20_POLY1305_SHA256,
     ];
-    for id in GO_PREFERENCE {
+    for id in PREFERENCE {
         if !suites.contains(&id) {
             continue;
         }
@@ -1211,9 +1229,7 @@ fn profile_common(opts: &TlsProfileOptions) -> Result<Common> {
         versions.push(&rustls::version::TLS13);
     }
     if versions.is_empty() {
-        return Err(Error::other(
-            "tls: no supported versions satisfy MinVersion and MaxVersion",
-        ));
+        return Err(Error::other("no TLS version is both supported and allowed"));
     }
     Ok(Common {
         provider: Arc::new(provider_for(spec.suites)),
@@ -1247,7 +1263,7 @@ fn certified_keys(common: &Common, opts: &TlsProfileOptions) -> Result<Vec<Arc<C
                 .provider
                 .key_provider
                 .load_private_key(c.key.clone_key())
-                .map_err(|e| Error::other(format!("tls: private key: {e}")))?;
+                .map_err(|e| Error::other(format!("TLS private key: {e}")))?;
             Ok(Arc::new(CertifiedKey::new(c.chain.clone(), key)))
         })
         .collect()
@@ -1258,7 +1274,7 @@ fn anchors_of(roots: &[CertificateDer<'static>]) -> Result<Vec<TrustAnchor<'stat
         .map(|c| {
             webpki::anchor_from_trusted_cert(c)
                 .map(|a| a.to_owned())
-                .map_err(|e| Error::other(format!("x509: malformed trusted certificate: {e:?}")))
+                .map_err(|e| Error::other(format!("malformed trusted certificate: {e:?}")))
         })
         .collect()
 }
@@ -1322,9 +1338,9 @@ pub fn client_tls_config(opts: TlsProfileOptions) -> Result<TlsClientConfig> {
         .collect();
     let mut config = rustls::ClientConfig::builder_with_provider(common.provider.clone())
         .with_protocol_versions(&common.versions)
-        .map_err(|e| Error::other(format!("tls: {e}")))?
+        .map_err(|e| Error::other(format!("TLS: {e}")))?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(ProfileServerVerifier(policy.clone())))
+        .with_custom_certificate_verifier(Arc::new(ProfileServerVerifier(policy.clone(), None)))
         .with_client_cert_resolver(Arc::new(ClientCertificates { keys, issuers }));
     config.resumption = rustls::client::Resumption::disabled();
     Ok(TlsClientConfig {
@@ -1386,7 +1402,7 @@ pub fn server_tls_config(opts: TlsProfileOptions) -> Result<TlsServerConfig> {
     });
     let builder = rustls::ServerConfig::builder_with_provider(common.provider.clone())
         .with_protocol_versions(&common.versions)
-        .map_err(|e| Error::other(format!("tls: {e}")))?;
+        .map_err(|e| Error::other(format!("TLS: {e}")))?;
     let mut config = match mandatory {
         Some(mandatory) => builder.with_client_cert_verifier(Arc::new(ProfileClientVerifier {
             policy: policy.clone(),

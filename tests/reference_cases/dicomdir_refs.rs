@@ -23,11 +23,11 @@ fn render_id(r: Result<dicomdir::FileId, dicomdir::Error>) -> String {
             id.0.len(),
             quote_list(&id.0)
         ),
-        Err(e) => format!("err {} is={} nil=true", quote(&e.to_string()), classes(&e)),
+        Err(e) => format!("err {} is={} none=true", quote(&e.to_string()), classes(&e)),
     }
 }
 pub fn new_id(components: String) -> Result<String, String> {
-    let parts: Vec<String> = if components == "<nil>" {
+    let parts: Vec<String> = if components == "<none>" {
         Vec::new()
     } else {
         components.split('|').map(str::to_string).collect()
@@ -90,7 +90,7 @@ fn temp_dir(prefix: &str) -> Result<String, String> {
             return Ok(abs.to_string_lossy().into_owned());
         }
     }
-    Err("harness: no temp dir".to_string())
+    Err("case: no temp dir".to_string())
 }
 fn build(tree: &str) -> Result<Tmp, String> {
     let t = Tmp {
@@ -117,7 +117,7 @@ fn build(tree: &str) -> Result<Tmp, String> {
         };
         total += data.len();
         if total > 64 << 10 {
-            return Err("harness: input too large".to_string());
+            return Err("case: input too large".to_string());
         }
         if let Some(parent) = std::path::Path::new(&p).parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -138,7 +138,7 @@ pub fn resolve_in(
     } else {
         t.path(&root_rel)
     };
-    let values: Vec<String> = if file_id == "<nil>" {
+    let values: Vec<String> = if file_id == "<none>" {
         Vec::new()
     } else {
         file_id.split('|').map(str::to_string).collect()
@@ -168,7 +168,10 @@ pub fn resolve_in(
 pub fn paths_in(tree: String, rel: String) -> Result<String, String> {
     let t = build(&tree)?;
     match dicomdir::referenced_paths(&t.path(&rel)) {
-        Err(e) => Ok(format!("err {} nil=true\n", quote(&t.norm(&e.to_string())))),
+        Err(e) => Ok(format!(
+            "err {} none=true\n",
+            quote(&t.norm(&e.to_string()))
+        )),
         Ok(paths) => {
             let mut b = String::new();
             for p in paths {
@@ -180,23 +183,23 @@ pub fn paths_in(tree: String, rel: String) -> Result<String, String> {
 }
 pub fn call(name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match name {
-        "NewID" => {
+        "new_id" => {
             let out = new_id(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "ParseID" => {
+        "parse_id" => {
             let out = parse_id(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "Refs" => {
+        "refs" => {
             let out = refs(arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "ResolveIn" => {
+        "resolve_in" => {
             let out = resolve_in(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?, arg(args, 3)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "PathsIn" => {
+        "paths_in" => {
             let out = paths_in(arg(args, 0)?, arg(args, 1)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }

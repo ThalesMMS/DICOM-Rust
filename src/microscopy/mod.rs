@@ -40,7 +40,7 @@ pub use source::{
     DicomwebFrameClient, DicomwebTileSource, FileOpener, LocalTileSource, TileSource, TileSourceFn,
 };
 pub use viewport::{
-    Channel, NrgbaImage, RgbaImage, ScaleBar, TileLayer, Viewport, compose_viewport,
+    Channel, RgbaImage, ScaleBar, StraightRgbaImage, TileLayer, Viewport, compose_viewport,
     compose_viewport_to_size, rotate_viewport,
 };
 pub use webclient::DicomwebClientFrames;
@@ -108,13 +108,13 @@ pub enum Kind {
 impl Kind {
     pub fn text(self) -> &'static str {
         match self {
-            Kind::NotTiledMicroscopy => "dicom/microscopy: not a tiled microscopy image",
-            Kind::InvalidSlide => "dicom/microscopy: invalid slide metadata",
-            Kind::UncalibratedSlide => "dicom/microscopy: slide coordinates are not calibrated",
-            Kind::ColorResourceLimit => "dicom/microscopy: color metadata resource limit",
-            Kind::MissingOpticalPath => "dicom/microscopy: frame optical path unavailable",
-            Kind::UnknownOpticalPath => "dicom/microscopy: unknown optical path",
-            Kind::Other => "dicom/microscopy: error",
+            Kind::NotTiledMicroscopy => "microscopy: not a tiled microscopy image",
+            Kind::InvalidSlide => "microscopy: invalid slide metadata",
+            Kind::UncalibratedSlide => "microscopy: slide coordinates are not calibrated",
+            Kind::ColorResourceLimit => "microscopy: color metadata resource limit",
+            Kind::MissingOpticalPath => "microscopy: frame optical path unavailable",
+            Kind::UnknownOpticalPath => "microscopy: unknown optical path",
+            Kind::Other => "microscopy: error",
         }
     }
 }

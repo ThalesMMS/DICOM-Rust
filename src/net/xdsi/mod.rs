@@ -49,13 +49,11 @@ impl fmt::Display for Error {
             Error::Availability => {
                 f.write_str("xdsi: imaging instance availability not established")
             }
-            Error::Context(CtxKind::Canceled) => f.write_str("context canceled"),
-            Error::Context(_) => f.write_str("context deadline exceeded"),
+            Error::Context(CtxKind::Canceled) => f.write_str("canceled"),
+            Error::Context(_) => f.write_str("deadline exceeded"),
             Error::PeerStatus(code) => write!(f, "xdsi: peer HTTP status {code}"),
             Error::Transport { timeout: true, .. } => f.write_str("xdsi: HTTP exchange timed out"),
-            Error::Transport { canceled: true, .. } => {
-                f.write_str("xdsi: HTTP exchange: context canceled")
-            }
+            Error::Transport { canceled: true, .. } => f.write_str("xdsi: HTTP exchange: canceled"),
             Error::Transport { .. } => f.write_str("xdsi: HTTP exchange failed"),
             Error::Other(text) => f.write_str(text),
         }

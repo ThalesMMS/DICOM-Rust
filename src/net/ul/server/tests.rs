@@ -41,33 +41,38 @@ struct Running {
     reported: Arc<Mutex<Vec<String>>>,
 }
 fn start(policy: SaturationPolicy, max: i64) -> Running {
+    timed_server(policy, max, None)
+}
+fn timed_server(policy: SaturationPolicy, max: i64, timeout: Option<Nanos>) -> Running {
     let listener = Arc::new(listen(ListenOptions::default()).expect("listen"));
     let addr = listener.local_addr().expect("address").to_string();
     let reported = Arc::new(Mutex::new(Vec::new()));
     let sink = reported.clone();
-    let server = Arc::new(
-        AssociationServer::new(
-            listener.clone(),
-            AssociationServerOptions {
-                accept: AcceptOptions {
-                    ae_title: "SCP".into(),
-                    supported_abstract_syntaxes: vec![VERIFY.into()],
-                    supported_transfer_syntaxes: vec![IVR.into()],
-                    artim_timeout: Nanos::from_secs(2),
-                    ..Default::default()
-                },
-                max_concurrent_associations: max,
-                saturation_policy: policy,
-                handler: Some(releasing_handler()),
-                on_accept_error: Some(Arc::new(move |e| {
-                    sink.lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .push(e.text().to_string());
-                })),
+    let server = AssociationServer::new(
+        listener.clone(),
+        AssociationServerOptions {
+            accept: AcceptOptions {
+                ae_title: "SCP".into(),
+                supported_abstract_syntaxes: vec![VERIFY.into()],
+                supported_transfer_syntaxes: vec![IVR.into()],
+                artim_timeout: Nanos::from_secs(2),
+                ..Default::default()
             },
-        )
-        .expect("server"),
-    );
+            max_concurrent_associations: max,
+            saturation_policy: policy,
+            handler: Some(releasing_handler()),
+            on_accept_error: Some(Arc::new(move |e| {
+                sink.lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .push(e.text().to_string());
+            })),
+        },
+    )
+    .expect("server");
+    let server = Arc::new(match timeout {
+        Some(limit) => server.with_first_byte_wait(limit),
+        None => server,
+    });
     let serving = {
         let server = server.clone();
         std::thread::spawn(move || server.serve(None))
@@ -79,6 +84,52 @@ fn start(policy: SaturationPolicy, max: i64) -> Running {
         serving,
         reported,
     }
+}
+#[test]
+fn first_byte_waiters_have_their_own_budget_and_stop_promptly() {
+    use std::io::Read;
+    use std::net::TcpStream;
+    use std::time::Instant;
+    let r = timed_server(SaturationPolicy::Reject, 1, Some(Nanos::from_secs(30)));
+    let mut idle = vec![TcpStream::connect(&r.addr).unwrap()];
+    let until = Instant::now() + Duration::from_secs(6);
+    while r.server.waiting_for_first_byte() != 1 {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    associate(&r.addr).unwrap().release(None).unwrap();
+    for _ in 1..64 {
+        idle.push(TcpStream::connect(&r.addr).unwrap());
+    }
+    while r.server.waiting_for_first_byte() != 64 {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut extra = TcpStream::connect(&r.addr).unwrap();
+    extra
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    assert!(matches!(extra.read(&mut [0]), Ok(0)) || extra.take_error().unwrap().is_some());
+    let then = Instant::now();
+    stop(r).0.unwrap();
+    assert!(then.elapsed() < Duration::from_secs(2));
+    drop(idle);
+}
+#[test]
+fn first_byte_expiry_reports_the_numeric_peer() {
+    use std::io::Read;
+    let r = timed_server(SaturationPolicy::Reject, 1, Some(Nanos::from_millis(90)));
+    let mut idle = std::net::TcpStream::connect(&r.addr).unwrap();
+    idle.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let address = idle.local_addr().unwrap();
+    assert_eq!(idle.read(&mut [0]).unwrap(), 0);
+    let (result, reports) = stop(r);
+    result.unwrap();
+    assert!(
+        reports
+            .iter()
+            .any(|msg| msg.contains(&address.port().to_string()) && msg.contains("first byte"))
+    );
 }
 fn associate(addr: &str) -> crate::net::ul::Result<Association> {
     dial(
@@ -138,7 +189,9 @@ fn transient_accept_errors_leave_associations_in_progress_alone() {
         served.expect("serve ends without an error");
         assert_eq!(reported.len(), 2, "{policy:?}: {reported:?}");
         assert!(
-            reported.iter().all(|t| t.starts_with("accept tcp: ")),
+            reported
+                .iter()
+                .all(|t| t.starts_with("accept a connection: ")),
             "{reported:?}"
         );
     }
@@ -168,7 +221,11 @@ fn a_fatal_accept_error_still_ends_serve() {
         )]);
     let served = r.serving.join().expect("serve thread");
     let err = served.expect_err("the listening socket is unusable");
-    assert!(err.text().starts_with("accept tcp: "), "{}", err.text());
+    assert!(
+        err.text().starts_with("accept a connection: "),
+        "{}",
+        err.text()
+    );
     assert_eq!(r.server.snapshot().accept_errors, 0);
 }
 #[test]

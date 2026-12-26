@@ -6,7 +6,7 @@ use crate::render::parallel;
 use crate::textfmt::float_v;
 use std::fmt;
 use std::sync::Mutex;
-pub const ERR_FIT: &str = "dicom/fitmap: cannot fit map";
+pub const ERR_FIT: &str = "fitmap: cannot fit map";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
     message: String,

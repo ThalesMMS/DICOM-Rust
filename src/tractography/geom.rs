@@ -155,7 +155,7 @@ fn unit(a: V3) -> V3 {
 fn operation<'a>(ctx: &Context, r: Option<&'a Results>) -> Result<&'a Results> {
     validate(ctx, r, Limits::default())?;
     let Some(r) = r else {
-        return Err(super::invalid("nil Results"));
+        return Err(super::invalid("missing Results"));
     };
     for s in &r.track_sets {
         for t in &s.tracks {

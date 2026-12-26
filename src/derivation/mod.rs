@@ -20,7 +20,7 @@ const TAG_PURPOSE_OF_REFERENCE: Tag = Tag::new(0x0040, 0xa170);
 const TAG_SHARED_FUNCTIONAL_GROUPS: Tag = Tag::new(0x5200, 0x9229);
 const TAG_PER_FRAME_FUNCTIONAL_GROUPS: Tag = Tag::new(0x5200, 0x9230);
 const MAX_DERIVATION_DESCRIPTION_LENGTH: usize = 1024;
-pub const ERR_INVALID: &str = "dicom/derivation: invalid derivation";
+pub const ERR_INVALID: &str = "derivation: invalid derivation";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error(pub String);
 impl std::fmt::Display for Error {
@@ -146,7 +146,7 @@ pub struct Source {
 }
 pub fn source_of(obj: Option<&Object>, purpose: Option<Code>) -> Result<Source, Error> {
     let Some(obj) = obj else {
-        return Err(invalid("nil source"));
+        return Err(invalid("missing source"));
     };
     let source = Source {
         sop_class_uid: dio::clean_uid(obj, TAG_SOP_CLASS_UID),
@@ -245,7 +245,7 @@ impl Derivation {
 }
 pub fn apply(obj: Option<&mut Object>, d: &Derivation) -> Result<(), Error> {
     let Some(obj) = obj else {
-        return Err(invalid("nil object"));
+        return Err(invalid("missing object"));
     };
     let elements = record(obj.elements(), d)?;
     for e in elements {
@@ -255,7 +255,7 @@ pub fn apply(obj: Option<&mut Object>, d: &Derivation) -> Result<(), Error> {
 }
 pub fn apply_functional_groups(obj: Option<&mut Object>, d: &Derivation) -> Result<(), Error> {
     let Some(obj) = obj else {
-        return Err(invalid("nil object"));
+        return Err(invalid("missing object"));
     };
     let shared_items = match obj.get(TAG_SHARED_FUNCTIONAL_GROUPS).map(|e| &e.value) {
         Some(Value::Sequence(items)) if items.len() == 1 => items.clone(),

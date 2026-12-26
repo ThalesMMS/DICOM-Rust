@@ -121,7 +121,7 @@ pub fn new_histogram(
     }
     if explicit && opts.bin_width > 0.0 {
         return Err(Error::msg(
-            "autothreshold: BinWidth cannot be combined with an explicit range",
+            "autothreshold: bin_width cannot be combined with an explicit range",
         ));
     }
     if explicit

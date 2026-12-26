@@ -343,7 +343,7 @@ impl FrameReader<'_> {
         let limits = normalized(limits)?;
         if layout.bytes > limits.max_native_bytes {
             return Err(limit_error(
-                "MaxNativeBytes",
+                "max_native_bytes",
                 layout.bytes,
                 limits.max_native_bytes,
             ));
@@ -359,7 +359,7 @@ impl FrameReader<'_> {
         };
         if ratio > limits.max_expansion_ratio {
             return Err(limit_error(
-                "MaxExpansionRatio",
+                "max_expansion_ratio",
                 ratio,
                 limits.max_expansion_ratio,
             ));

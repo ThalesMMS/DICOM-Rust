@@ -23,8 +23,8 @@ impl std::fmt::Display for PersistentError {
         f.write_str(match self {
             PersistentError::Inconsistent => ERR_PERSISTENT_INDEX,
             PersistentError::ResourceLimit => super::Sentinel::ResourceLimit.text(),
-            PersistentError::Canceled => "context canceled",
-            PersistentError::DeadlineExceeded => "context deadline exceeded",
+            PersistentError::Canceled => "canceled",
+            PersistentError::DeadlineExceeded => "deadline exceeded",
         })
     }
 }
@@ -691,7 +691,7 @@ fn de_geometry(n: &Node) -> Option<Geometry> {
         slice_thickness: field(st, de_float)?,
     })
 }
-fn de_pointer<T>(n: Option<&Node>, f: impl Fn(&Node) -> Option<T>) -> Option<Option<T>> {
+fn de_optional<T>(n: Option<&Node>, f: impl Fn(&Node) -> Option<T>) -> Option<Option<T>> {
     match n {
         None => Some(None),
         Some(n) if is_null(n) => Some(None),
@@ -830,11 +830,11 @@ fn de_record(n: &Node) -> Option<Record> {
     Some(Record {
         source,
         file_meta,
-        patient: de_pointer(patient, de_patient)?,
+        patient: de_optional(patient, de_patient)?,
         study,
         series,
         instance,
-        geometry: de_pointer(geometry, de_geometry)?,
+        geometry: de_optional(geometry, de_geometry)?,
         selected: BTreeMap::new(),
         missing,
         diagnostics,

@@ -136,7 +136,7 @@ pub(crate) fn bind_measurement_snapshot(
     mut options: MetadataSnapshotOptions,
 ) -> Result<TemplateMetadataSnapshot, SrError> {
     let Some(doc) = doc else {
-        return Err(SrError::new(Kind::NilDocument, ""));
+        return Err(SrError::new(Kind::MissingDocument, ""));
     };
     let d = default_metadata_snapshot_options();
     if options.max_depth == 0 {

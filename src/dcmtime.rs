@@ -345,7 +345,7 @@ fn write_truncated_microseconds(out: &mut String, nanoseconds: i64, precision: P
     for _ in 0..digits {
         let digit = microseconds
             .checked_div(divisor)
-            .expect("runtime error: integer divide by zero");
+            .expect("the divisor stays above zero for six digits");
         out.push(char::from((48 + digit) as u8));
         microseconds %= divisor;
         divisor /= 10;
@@ -756,7 +756,7 @@ mod tests {
         assert_eq!(PrecisionLevel::MS3.to_string(), "MS3");
     }
     #[test]
-    fn normalizes_like_go() {
+    fn normalizes_fields() {
         let t = ZonedTime::from_fields(2020, 2, 30, 24, 60, 60, 1_000_000_000, 0);
         assert_eq!(t.date(), (2020, 3, 2));
         assert_eq!((t.hour(), t.minute(), t.second()), (1, 1, 1));

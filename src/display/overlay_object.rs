@@ -9,10 +9,9 @@ use super::{
 use crate::object::{Element, Object, Tag, Vr};
 use crate::{numtext, textfmt};
 use std::collections::HashSet;
-const INVALID_SHUTTER: &str = "dicom/display: invalid display shutter geometry";
-const UNSUPPORTED_SHUTTER: &str = "dicom/display: unsupported display shutter shape";
-const UNSUPPORTED_GSPS: &str =
-    "dicom/display: Grayscale Softcopy Presentation State is not supported";
+const INVALID_SHUTTER: &str = "display: invalid display shutter geometry";
+const UNSUPPORTED_SHUTTER: &str = "display: unsupported display shutter shape";
+const UNSUPPORTED_GSPS: &str = "display: Grayscale Softcopy Presentation State is not supported";
 const INVALID_OVERLAY: &str = "dicom: invalid overlay";
 const TAG_SOP_CLASS_UID: Tag = Tag::new(0x0008, 0x0016);
 const TAG_PRESENTATION_LUT_SEQUENCE: Tag = Tag::new(0x2050, 0x0010);
@@ -265,7 +264,7 @@ pub fn validate_shutter(shutter: Option<&Shutter>) -> Result<(), ObjectError> {
         shapes += 1;
         if r.left > r.right || r.upper > r.lower {
             return Err(shutter_error(format_args!(
-                "invalid rectangular shutter {{Left:{} Right:{} Upper:{} Lower:{}}}",
+                "invalid rectangular shutter {{left: {} right: {} upper: {} lower: {}}}",
                 r.left, r.right, r.upper, r.lower
             )));
         }

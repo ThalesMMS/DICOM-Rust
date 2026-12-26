@@ -72,7 +72,7 @@ pub(crate) fn check_codec_availability(
     uid: &str,
 ) -> Result<(), Error> {
     match registry {
-        None => Err(super::decompress::codec_registry_nil(
+        None => Err(super::decompress::codec_registry_missing(
             transfer::normalize_uid(uid),
         )),
         Some(registry) => registry
@@ -139,7 +139,7 @@ pub(crate) fn verify_transcoded_frame(
         return Ok(None);
     };
     if target.encapsulated && target.uid != UID_ENCAPSULATED_UNCOMPRESSED && o.decoder.is_none() {
-        return Err(super::decompress::codec_registry_nil(&target.uid));
+        return Err(super::decompress::codec_registry_missing(&target.uid));
     }
     let (decoded, _) = decompress_for_transcode(
         &proxy,

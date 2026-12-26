@@ -13,7 +13,7 @@ pub const ERR_GROW_CUT_MISSING_SEEDS: &str =
     "roi: GrowCut requires foreground and background seeds";
 pub const ERR_GROW_CUT_NON_FINITE_VALUE: &str = "roi: GrowCut value is not finite";
 pub const ERR_GROW_CUT_CANCELLED: &str = "roi: GrowCut cancelled";
-pub const ERR_GROW_CUT_INVALID_VALUE_SOURCE: &str = "roi: GrowCut value source is nil";
+pub const ERR_GROW_CUT_INVALID_VALUE_SOURCE: &str = "roi: GrowCut value source is missing";
 pub const ERR_GROW_CUT_INVALID_LIMITS: &str = "roi: invalid GrowCut resource limits";
 const DEFAULT_GROW_CUT_MAX_VOXELS: i64 = 32 * 1024 * 1024;
 const DEFAULT_GROW_CUT_MAX_BYTES: i64 = 768 * 1024 * 1024;

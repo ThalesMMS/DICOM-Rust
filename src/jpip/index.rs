@@ -301,9 +301,12 @@ impl CodestreamIndex {
         limits: IndexLimits,
     ) -> Result<(), NoPrecincts> {
         self.packet_count = 0;
-        for t in 0..self.tiles.len() {
+        if params.len() != self.tiles.len() {
+            return Err(NoPrecincts);
+        }
+        for (t, param) in params.iter().enumerate() {
             self.new_precincts(t);
-            let lengths = &params[t].plt_lengths;
+            let lengths = &param.plt_lengths;
             let tile = &mut self.tiles[t];
             let parts = tile.parts.clone();
             let geometry = tile.geometry.clone();

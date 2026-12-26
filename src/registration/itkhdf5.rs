@@ -138,8 +138,8 @@ fn slice_dataset<'a>(path: String, p: Vec<f64>) -> WriteDataset<'a> {
 }
 fn root_datasets<'a>() -> Vec<WriteDataset<'a>> {
     vec![
-        string_dataset("/HDFVersion".into(), "HDF5 superblock 0; in Rust"),
-        string_dataset("/ITKVersion".into(), "dcm-rust; ITK 5.4 transform schema"),
+        string_dataset("/HDFVersion".into(), "HDF5 superblock 0"),
+        string_dataset("/ITKVersion".into(), "dicom-rust; ITK 5.4 transform schema"),
     ]
 }
 fn params() -> RegError {

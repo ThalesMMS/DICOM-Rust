@@ -61,7 +61,7 @@ impl std::fmt::Debug for Frame {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RenderImage {
-    Nil,
+    Empty,
     Gray {
         width: usize,
         height: usize,
@@ -83,7 +83,7 @@ impl RenderImage {
     }
     pub fn size(&self) -> (usize, usize) {
         match self {
-            RenderImage::Nil => (0, 0),
+            RenderImage::Empty => (0, 0),
             RenderImage::Gray { width, height, .. } | RenderImage::Rgba { width, height, .. } => {
                 (*width, *height)
             }
@@ -91,7 +91,7 @@ impl RenderImage {
     }
     pub fn pixels(&self) -> &[u8] {
         match self {
-            RenderImage::Nil => &[],
+            RenderImage::Empty => &[],
             RenderImage::Gray { pixels, .. } | RenderImage::Rgba { pixels, .. } => pixels,
         }
     }
@@ -103,7 +103,7 @@ pub fn blank_image(width: i64, height: i64) -> RenderImage {
 }
 pub fn load_frame(frame: Option<&Frame>) -> Result<Frame, RenderError> {
     let Some(frame) = frame else {
-        return Err(RenderError::other("render: nil frame"));
+        return Err(RenderError::other("render: missing frame"));
     };
     let Some(loader) = &frame.load_pixels else {
         return match &frame.decode_err {
@@ -358,7 +358,7 @@ fn sample_reader(md: &Metadata, big_endian: bool) -> Option<StoredSampleReader> 
     let high = i64::from(md.high_bit);
     let signed = md.pixel_representation != 0;
     match bits {
-        8 | 16 => Some(StoredSampleReader::legacy(
+        8 | 16 => Some(StoredSampleReader::lenient(
             bits, stored, high, signed, big_endian,
         )),
         32 if md.pixel_representation <= 1 => {
@@ -415,7 +415,7 @@ pub fn render_frame(
             let image = if untyped {
                 blank_image(i64::from(md.columns), i64::from(md.rows))
             } else {
-                RenderImage::Nil
+                RenderImage::Empty
             };
             (image, Some(RenderError::other(e.to_string())))
         }

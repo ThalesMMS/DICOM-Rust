@@ -122,8 +122,8 @@ pub enum DiagnosticCode {
     MissingSopInstanceUid,
     InvalidSopInstanceUid,
     MalformedObject,
-    NilDataset,
-    ReaderNotPorted,
+    MissingDataset,
+    ReaderUnavailable,
 }
 impl DiagnosticCode {
     pub fn as_str(self) -> &'static str {
@@ -137,8 +137,8 @@ impl DiagnosticCode {
             DiagnosticCode::MissingSopInstanceUid => "missing_sop_instance_uid",
             DiagnosticCode::InvalidSopInstanceUid => "invalid_sop_instance_uid",
             DiagnosticCode::MalformedObject => "malformed_object",
-            DiagnosticCode::NilDataset => "nil_dataset",
-            DiagnosticCode::ReaderNotPorted => "reader_not_ported",
+            DiagnosticCode::MissingDataset => "missing_dataset",
+            DiagnosticCode::ReaderUnavailable => "reader_unavailable",
         }
     }
 }
@@ -201,7 +201,7 @@ impl std::error::Error for SpatialRegError {
         std::error::Error::source(&self.0)
     }
 }
-pub const ERR_RESOLUTION: &str = "dicom/clinicalrelation: resolution failed";
+pub const ERR_RESOLUTION: &str = "clinicalrelation: resolution failed";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cause {
     Gsps(gsps::Error),
@@ -213,7 +213,7 @@ pub enum Cause {
     ParametricMap(crate::parametricmap::Error),
     Vps(crate::vps::Error),
     Message(String),
-    NotPorted(&'static str),
+    Unavailable(&'static str),
 }
 impl fmt::Display for Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -227,8 +227,8 @@ impl fmt::Display for Cause {
             Cause::ParametricMap(e) => e.fmt(f),
             Cause::Vps(e) => e.fmt(f),
             Cause::Message(m) => f.write_str(m),
-            Cause::NotPorted(reader) => {
-                write!(f, "dicom-rust: {reader} is not ported")
+            Cause::Unavailable(reader) => {
+                write!(f, "dicom-rust: {reader} is not available")
             }
         }
     }
@@ -241,8 +241,8 @@ pub struct ResolutionError {
     pub resolution: Box<Resolution>,
 }
 impl ResolutionError {
-    pub fn is_not_ported(&self) -> bool {
-        self.code == DiagnosticCode::ReaderNotPorted
+    pub fn is_reader_unavailable(&self) -> bool {
+        self.code == DiagnosticCode::ReaderUnavailable
     }
 }
 impl fmt::Display for ResolutionError {

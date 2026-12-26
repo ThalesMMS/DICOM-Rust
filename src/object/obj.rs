@@ -58,12 +58,12 @@ pub(crate) fn strings_encoded_length(values: &[String]) -> Length {
 }
 fn value_type_name(v: &Value) -> &'static str {
     match v {
-        Value::Nil => "<nil>",
-        Value::Raw(_) => "core.RawValue",
-        Value::Strings(_) => "core.StringValue",
-        Value::Sequence(_) => "core.SequenceValue",
-        Value::Fragments { .. } => "core.FragmentSequence",
-        Value::BulkData(_) => "core.BulkDataValue",
+        Value::Nil => "no value",
+        Value::Raw(_) => "raw bytes",
+        Value::Strings(_) => "text",
+        Value::Sequence(_) => "sequence",
+        Value::Fragments { .. } => "fragments",
+        Value::BulkData(_) => "bulk data",
     }
 }
 impl Object {
@@ -600,7 +600,7 @@ pub fn binary_ints(elem: &Element, big_endian: bool) -> Result<Vec<i64>, Error> 
                 let value = read_u64(chunk, big_endian);
                 if value > i64::MAX as u64 {
                     return Err(Error::msg(format!(
-                        "dicom: element {tag} unsigned value {value} overflows int64"
+                        "dicom: element {tag} unsigned value {value} does not fit a 64-bit integer"
                     )));
                 }
                 value as i64

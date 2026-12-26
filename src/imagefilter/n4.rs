@@ -712,7 +712,7 @@ fn convergence_of(before: &[f64], after: &[f64]) -> f64 {
 fn validate<'a>(ctx: Ctx<'_>, input: Option<&'a Volume>) -> Result<&'a Volume, FilterError> {
     ctx_err(ctx)?;
     let Some(input) = input else {
-        return Err(FilterError::invalid("nil volume"));
+        return Err(FilterError::invalid("missing volume"));
     };
     match voxel_count(input.dims) {
         Some(n) if input.data.len() as i64 == n => {}

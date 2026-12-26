@@ -14,7 +14,7 @@ const MAX_VALUES: usize = 32;
 const MAX_TEXT_BYTES: usize = 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
-    NilDataset,
+    MissingDataset,
     NotHangingProtocol,
     MissingName,
     BoundsExceeded,
@@ -187,8 +187,8 @@ pub struct Protocol {
 pub fn read(obj: Option<&Object>) -> Result<Protocol, Error> {
     let Some(obj) = obj else {
         return Err(Error {
-            kind: ErrorKind::NilDataset,
-            message: "dicom hanging protocol: nil dataset".to_string(),
+            kind: ErrorKind::MissingDataset,
+            message: "dicom hanging protocol: missing dataset".to_string(),
         });
     };
     let uid = derivedio::clean_uid(obj, TAG_SOP_CLASS_UID);

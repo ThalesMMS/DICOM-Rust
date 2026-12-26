@@ -38,10 +38,7 @@ pub struct StoreResult {
     pub failed: Option<Vec<StoreItem>>,
 }
 fn type_error(raw: &[u8], typ: &str) -> String {
-    format!(
-        "json: cannot unmarshal {} into value of type {typ}",
-        jsonwire::kind(raw)
-    )
+    format!("expected {typ}, found {}", jsonwire::kind(raw))
 }
 fn dataset_from_raw(raw: &[u8], first: &mut Option<String>) -> Dataset {
     let mut dataset: Dataset = Vec::new();
@@ -49,7 +46,7 @@ fn dataset_from_raw(raw: &[u8], first: &mut Option<String>) -> Dataset {
         Some(b'{') => {}
         Some(b'n') => return dataset,
         _ => {
-            first.get_or_insert_with(|| type_error(raw, "Dataset"));
+            first.get_or_insert_with(|| type_error(raw, "a data set object"));
             return dataset;
         }
     }
@@ -103,7 +100,7 @@ pub fn datasets_from_dicom_json(data: &[u8]) -> Result<Option<Vec<Dataset>>, Str
                 .collect::<Vec<_>>(),
         ),
         Some(b'n') => None,
-        _ => return Err(type_error(raw, "array of Dataset")),
+        _ => return Err(type_error(raw, "an array of data sets")),
     };
     if let Some(e) = first {
         return Err(e);
@@ -142,20 +139,20 @@ fn any_json(value: &JAny, out: &mut String) {
     }
 }
 fn parse_uint16(s: &str, base: u32) -> Result<u16, String> {
-    let fail = |what: &str| format!("parse_uint: parsing {}: {what}", quote(s));
+    let fail = |what: &str| format!("{} {what}", quote(s));
     let (digits, radix, underscores) = if base == 0 {
         (&s[2.min(s.len())..], 16, true)
     } else {
         (s, base, false)
     };
     if digits.is_empty() {
-        return Err(fail("invalid syntax"));
+        return Err(fail("is not a valid number"));
     }
     if underscores {
         let bytes = digits.as_bytes();
         for (i, &c) in bytes.iter().enumerate() {
             if c == b'_' && (i + 1 == bytes.len() || bytes[i + 1] == b'_') {
-                return Err(fail("invalid syntax"));
+                return Err(fail("is not a valid number"));
             }
         }
     }
@@ -166,7 +163,7 @@ fn parse_uint16(s: &str, base: u32) -> Result<u16, String> {
             continue;
         }
         let Some(d) = c.to_digit(radix) else {
-            return Err(fail("invalid syntax"));
+            return Err(fail("is not a valid number"));
         };
         if !overflow {
             n = n * u64::from(radix) + u64::from(d);
@@ -174,7 +171,7 @@ fn parse_uint16(s: &str, base: u32) -> Result<u16, String> {
         }
     }
     if overflow {
-        return Err(fail("value out of range"));
+        return Err(fail("does not fit 16 bits"));
     }
     Ok(n as u16)
 }

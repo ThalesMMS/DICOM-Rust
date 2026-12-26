@@ -37,9 +37,9 @@ pub enum Kind {
 impl Kind {
     fn text(self) -> &'static str {
         match self {
-            Kind::NotFound => "dicom/mrdiffusion: no diffusion b-value",
-            Kind::Invalid => "dicom/mrdiffusion: invalid diffusion attribute",
-            Kind::Adc => "dicom/mrdiffusion: cannot fit ADC",
+            Kind::NotFound => "mrdiffusion: no diffusion b-value",
+            Kind::Invalid => "mrdiffusion: invalid diffusion attribute",
+            Kind::Adc => "mrdiffusion: cannot fit ADC",
             Kind::Tensor => "mrdiffusion: invalid tensor reconstruction",
             Kind::TensorRank => "mrdiffusion: tensor design rank insufficient",
             Kind::Other => "",

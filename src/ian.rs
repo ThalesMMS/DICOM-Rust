@@ -632,7 +632,7 @@ pub struct Service {
 impl Service {
     pub fn new(handler: Option<Handler>, options: ServiceOptions) -> Result<Service> {
         let Some(handler) = handler else {
-            return Err(Error::Other("ian: nil handler".into()));
+            return Err(Error::Other("ian: missing handler".into()));
         };
         let mut limits = options.limits;
         if limits.max_data_set_bytes < 0

@@ -67,7 +67,7 @@ fn element_has_non_ascii_text(element: &Element) -> bool {
             .iter()
             .any(|item| item.elements.iter().any(element_has_non_ascii_text)),
         Value::Strings(values) => values.iter().any(|v| !is_plain_ascii(v.as_bytes())),
-        Value::Raw(raw) => !is_plain_ascii(raw),
+        Value::Raw(raw) => element.vr().is_string_like() && !is_plain_ascii(raw),
         _ => false,
     }
 }
@@ -116,9 +116,9 @@ pub(super) fn elements_equal(a: &Element, b: &Element) -> bool {
     if a.tag() != b.tag() || a.vr() != b.vr() {
         return false;
     }
-    let (a_nil, b_nil) = (matches!(a.value, Value::Nil), matches!(b.value, Value::Nil));
-    if a_nil || b_nil {
-        return a_nil && b_nil && a.header.length == b.header.length;
+    let (a_missing, b_missing) = (matches!(a.value, Value::Nil), matches!(b.value, Value::Nil));
+    if a_missing || b_missing {
+        return a_missing && b_missing && a.header.length == b.header.length;
     }
     match (encode_element_explicit_le(a), encode_element_explicit_le(b)) {
         (Some(x), Some(y)) => x == y,
@@ -126,17 +126,99 @@ pub(super) fn elements_equal(a: &Element, b: &Element) -> bool {
     }
 }
 pub fn copy_patient_identity(source: &Object, obj: &mut Object) -> Result<Vec<Element>, Error> {
-    if character_set_terms(source) != character_set_terms(obj) {
-        for tag in PATIENT_IDENTITY_TAGS {
-            if let Some(element) = source.get(tag)
-                && element_has_non_ascii_text(element)
-            {
-                return Err(Error::msg(format!(
-                    "{ERR_PATIENT_IDENTITY_CHARACTER_SET}: {tag}"
-                )));
+    let aliases = [
+        (TAG_PATIENTS_NAME, Tag::new(0x10, 0x1001), Vr::PN),
+        (TAG_PATIENT_ID, Tag::new(0x10, 0x1000), Vr::LO),
+    ];
+    let mut patch = Object::new();
+    let mut prepared = Object::new();
+    let mut modified = Vec::new();
+    let incompatible = |tag| Error::msg(format!("{ERR_PATIENT_IDENTITY_CHARACTER_SET}: {tag}"));
+    if let Some(declaration) = obj.get(TAG_SPECIFIC_CHARACTER_SET) {
+        patch.put(declaration.clone());
+    } else if PATIENT_IDENTITY_TAGS
+        .iter()
+        .any(|tag| source.get(*tag).is_some_and(element_has_non_ascii_text))
+    {
+        if obj.elements().iter().any(element_has_non_ascii_text) {
+            return Err(incompatible(TAG_SPECIFIC_CHARACTER_SET));
+        }
+        patch.set_strings(
+            TAG_SPECIFIC_CHARACTER_SET,
+            Vr::CS,
+            &["ISO_IR 192".to_owned()],
+        )?;
+        modified.push(previous_value(
+            None,
+            patch.get(TAG_SPECIFIC_CHARACTER_SET).unwrap(),
+        ));
+    }
+    if let Some(cs) = patch.get(TAG_SPECIFIC_CHARACTER_SET) {
+        prepared.put(cs.clone());
+    }
+    let different = character_set_terms(source) != character_set_terms(&patch);
+    let charset = patch
+        .character_set()
+        .map_err(|_| incompatible(TAG_SPECIFIC_CHARACTER_SET))?;
+    for tag in PATIENT_IDENTITY_TAGS {
+        if let Some(prior) = obj.get(tag) {
+            patch.put(prior.clone());
+        }
+        if let Some(element) = source.get(tag) {
+            if different && element_has_non_ascii_text(element) {
+                let vr = element.vr();
+                if !vr.uses_specific_character_set() {
+                    return Err(incompatible(tag));
+                }
+                let values = source.lookup_strings(tag).map_err(|_| incompatible(tag))?;
+                for text in &values {
+                    if vr == Vr::PN {
+                        charset.encode_person_name(text)
+                    } else {
+                        charset.encode(text)
+                    }
+                    .map_err(|_| incompatible(tag))?;
+                }
+                prepared
+                    .set_strings(tag, vr, &values)
+                    .map_err(|_| incompatible(tag))?;
+            } else {
+                prepared.put(element.clone());
             }
         }
     }
+    modified.extend(apply_identity(&prepared, &mut patch));
+    for (tag, alias, vr) in aliases {
+        if obj.get(tag).is_none() || !modified.iter().any(|v| v.tag() == tag) {
+            continue;
+        }
+        let old = obj.lookup_strings(tag)?;
+        if old.iter().all(|text| text.trim().is_empty())
+            || patch.get_strings(tag).as_ref() == Some(&old)
+        {
+            continue;
+        }
+        let mut values = if obj.get(alias).is_some() {
+            obj.lookup_strings(alias)?
+        } else {
+            Vec::new()
+        };
+        values.extend(old.into_iter().filter(|text| !text.trim().is_empty()));
+        patch
+            .set_strings(alias, vr, &values)
+            .map_err(|_| incompatible(alias))?;
+        modified.push(previous_value(obj.get(alias), patch.get(alias).unwrap()));
+    }
+    for old in &modified {
+        if let Some(updated) = patch.get(old.tag()) {
+            obj.put(updated.clone());
+        } else {
+            obj.remove(old.tag());
+        }
+    }
+    Ok(modified)
+}
+fn apply_identity(source: &Object, obj: &mut Object) -> Vec<Element> {
     let issuer_before = obj.get_string(TAG_ISSUER_OF_PATIENT_ID).unwrap_or_default();
     let issuer_after = source
         .get_string(TAG_ISSUER_OF_PATIENT_ID)
@@ -172,5 +254,5 @@ pub fn copy_patient_identity(source: &Object, obj: &mut Object) -> Result<Vec<El
             obj.remove(tag);
         }
     }
-    Ok(modified)
+    modified
 }

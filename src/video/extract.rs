@@ -81,10 +81,10 @@ pub fn copy(file: &File, dst: &mut dyn Write, limits: Limits) -> (Info, Result<(
         Value::Nil => copy_deferred(&file.dataset, &mut probe, limits, &mut info),
         other => {
             let name = match other {
-                Value::Sequence(_) => "core.SequenceValue",
-                Value::Strings(_) => "core.StringValue",
-                Value::BulkData(_) => "core.BulkDataValue",
-                _ => "core.RawValue",
+                Value::Sequence(_) => "sequence",
+                Value::Strings(_) => "text",
+                Value::BulkData(_) => "bulk data",
+                _ => "raw bytes",
             };
             Err(fragments_error(format!("Pixel Data value has type {name}")))
         }
@@ -207,7 +207,7 @@ fn copy_materialized(
             return Err(Error::other(format!("dicom: write video fragment: {err}")));
         }
         if n != fragment.len() {
-            return Err(Error::other("short write"));
+            return Err(Error::other("incomplete write"));
         }
     }
     Ok(())
@@ -235,7 +235,7 @@ fn copy_deferred(
     copy_encoded_fragments(&mut source, dst, limits, info)?;
     let unread = source.at < encoded.len();
     let pending =
-        provider_err.or_else(|| unread.then(|| "io: read/write on closed pipe".to_string()));
+        provider_err.or_else(|| unread.then(|| "read or write on a closed pipe".to_string()));
     match pending {
         Some(err) => Err(Error::other(format!(
             "dicom: replay deferred video Pixel Data: {err}"
@@ -323,7 +323,7 @@ fn copy_encoded_fragments(
             return Err(Error::other(err.to_string()));
         }
         if n != payload.len() {
-            return Err(Error::other("short write"));
+            return Err(Error::other("incomplete write"));
         }
         if (payload.len() as i64) < length {
             return Err(src.short("truncated media fragment"));

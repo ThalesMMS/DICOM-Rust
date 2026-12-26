@@ -333,13 +333,13 @@ pub fn plan_concatenation(
     opts: &SplitOptions,
 ) -> Result<Vec<ConcatenationPart>, Error> {
     let Some(source) = source else {
-        return Err(split_err("nil source"));
+        return Err(split_err("missing source"));
     };
     if opts.max_frames < 0
         || opts.max_pixel_bytes < 0
         || (opts.max_frames == 0 && opts.max_pixel_bytes == 0)
     {
-        return Err(split_err("set MaxFrames or MaxPixelBytes"));
+        return Err(split_err("set max_frames or max_pixel_bytes"));
     }
     let dataset = &source.dataset;
     let source_uid = clean_uid(dataset, TAG_SOP_INSTANCE_UID);

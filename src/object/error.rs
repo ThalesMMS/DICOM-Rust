@@ -22,7 +22,7 @@ pub enum Kind {
     Other,
     WalkResourceLimit,
     InvalidWalkOptions,
-    NilFile,
+    MissingFile,
     MissingSopClassUid,
     MissingSopInstanceUid,
     SopClassMismatch,
@@ -61,7 +61,7 @@ impl Kind {
             Kind::DeflateCorrupt | Kind::Other => "",
             Kind::WalkResourceLimit => "dicom: Walk resource limit exceeded",
             Kind::InvalidWalkOptions => "dicom: invalid Walk options",
-            Kind::NilFile => "dicom: nil file",
+            Kind::MissingFile => "dicom: missing file",
             Kind::MissingSopClassUid => "dicom: missing SOP Class UID",
             Kind::MissingSopInstanceUid => "dicom: missing SOP Instance UID",
             Kind::SopClassMismatch => "dicom: File Meta and data set SOP Class UIDs differ",
@@ -76,7 +76,7 @@ impl Kind {
             Kind::LegacySyntaxFrameSink => {
                 "dicom: legacy transfer syntaxes cannot stream frames to a sink"
             }
-            Kind::ContextCanceled => "context canceled",
+            Kind::ContextCanceled => "canceled",
             Kind::WritePlanLimit => "dicom: sequence write planning limit exceeded",
         }
     }

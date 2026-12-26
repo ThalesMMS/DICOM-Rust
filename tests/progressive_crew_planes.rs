@@ -16,7 +16,7 @@ fn stored(x: usize, y: usize, z: usize) -> i16 {
 fn volume() -> Arc<Volume> {
     let window = WindowLevel::new(40.0, 400.0);
     let mut stack = Stack::new(Vec::new());
-    stack.uid = "1.2.826.0.1.3680043.10.1561.41".into();
+    stack.uid = "1.2.826.0.1.3680043.10.1010.41".into();
     stack.default_window = window.clone();
     stack.pixel_spacing = vec![0.8, 0.8];
     stack.slice_thickness = 1.5;
@@ -29,7 +29,7 @@ fn volume() -> Arc<Volume> {
             }
         }
         stack.frames.push(Some(Arc::new(Frame {
-            sop_instance_uid: format!("1.2.826.0.1.3680043.10.1561.41.{}", z + 1),
+            sop_instance_uid: format!("1.2.826.0.1.3680043.10.1010.41.{}", z + 1),
             metadata: Metadata {
                 rows: ROWS as u16,
                 columns: COLS as u16,

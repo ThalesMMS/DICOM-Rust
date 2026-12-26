@@ -32,7 +32,7 @@ fn frame<'a>(pixels: &'a [u8], columns: usize, format: PixelFormat) -> Frame<'a>
     }
 }
 fn reference<T: StoredTarget>(pixels: &[u8], format: PixelFormat) -> Result<Vec<i64>, usize> {
-    let reader = StoredSampleReader::legacy(
+    let reader = StoredSampleReader::lenient(
         format.bits_allocated,
         format.bits_stored,
         format.high_bit,

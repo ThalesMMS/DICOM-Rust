@@ -5,7 +5,7 @@ use crate::nifti::gzip::{adler32_update, crc32_update};
 pub enum PngSource<'a> {
     Gray(&'a [u8]),
     Rgba(&'a [u8]),
-    Nrgba(&'a [u8]),
+    StraightRgba(&'a [u8]),
 }
 const PNG_HEADER: &[u8] = b"\x89PNG\r\n\x1a\n";
 const IDAT_BUFFER: usize = 1 << 15;
@@ -124,10 +124,7 @@ impl std::fmt::Display for PngError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             PngError::InvalidSize { width, height } => {
-                write!(
-                    f,
-                    "png: invalid format: invalid image size: {width}x{height}"
-                )
+                write!(f, "a {width}x{height} image cannot be written as PNG")
             }
             PngError::Deflate(text) => f.write_str(text),
         }
@@ -140,7 +137,7 @@ pub fn encode_png(source: PngSource<'_>, width: usize, height: usize) -> Result<
     }
     let (color_type, bpp) = match source {
         PngSource::Gray(_) => (0u8, 1usize),
-        PngSource::Rgba(p) | PngSource::Nrgba(p) => {
+        PngSource::Rgba(p) | PngSource::StraightRgba(p) => {
             let opaque = p.as_chunks::<4>().0.iter().all(|px| px[3] == 0xff);
             if opaque { (2, 3) } else { (6, 4) }
         }
@@ -165,7 +162,7 @@ pub fn encode_png(source: PngSource<'_>, width: usize, height: usize) -> Result<
     for y in 0..height {
         match source {
             PngSource::Gray(p) => cr[0][1..].copy_from_slice(&p[y * width..(y + 1) * width]),
-            PngSource::Rgba(p) | PngSource::Nrgba(p) => {
+            PngSource::Rgba(p) | PngSource::StraightRgba(p) => {
                 let row = &p[y * width * 4..(y + 1) * width * 4];
                 let premultiplied = matches!(source, PngSource::Rgba(_));
                 for (x, s) in row.as_chunks::<4>().0.iter().enumerate() {
@@ -231,15 +228,13 @@ impl IdatBuffer {
         }
     }
 }
-pub(crate) fn encode_nrgba64_no_compression(
+pub(crate) fn encode_straight_rgba64_no_compression(
     pix: &[u16],
     width: usize,
     height: usize,
 ) -> Result<Vec<u8>, String> {
     if width == 0 || height == 0 || pix.len() != width * height * 4 {
-        return Err(format!(
-            "png: invalid format: invalid image size: {width}x{height}"
-        ));
+        return Err(format!("a {width}x{height} image cannot be written as PNG"));
     }
     let opaque = pix.as_chunks::<4>().0.iter().all(|p| p[3] == 0xffff);
     let (color_type, channels) = if opaque { (2u8, 3usize) } else { (6, 4) };

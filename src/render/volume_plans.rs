@@ -7,8 +7,8 @@ use super::view_state::{
 };
 use super::volume::{RegularGridGeometry, Volume, plan_regular_grid_geometry};
 use super::volume_store::{
-    VOLUME_SNAPSHOT_CONTRACT_VERSION, VOLUME_SNAPSHOT_HEADER_SIZE_V1, VolumeDerivation,
-    VolumeDescriptor, VolumeSampleDomain, VolumeScalarFormat, validate_descriptor,
+    VOLUME_SNAPSHOT_CONTRACT_VERSION, VolumeDerivation, VolumeDescriptor, VolumeSampleDomain,
+    VolumeScalarFormat, validate_descriptor,
 };
 use super::vr_histogram::MAX_VR_JOINT_HISTOGRAM_SAMPLES;
 use crate::fmath;
@@ -232,7 +232,6 @@ impl VolumeRegularizationPlan {
         let slice = row * dims[1] as u64;
         let d = VolumeDescriptor {
             contract_version: VOLUME_SNAPSHOT_CONTRACT_VERSION,
-            header_size: VOLUME_SNAPSHOT_HEADER_SIZE_V1,
             volume_generation: generation,
             parent_generation: parent,
             derivation: VolumeDerivation::REGULARIZED,

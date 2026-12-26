@@ -34,8 +34,8 @@ impl std::fmt::Display for Error {
             Error::Limit => "dicom record store: logical disk budget exceeded",
             Error::Unavailable => "dicom record store: unavailable or inconsistent",
             Error::Invalid => "dicom record store: invalid argument or record",
-            Error::Canceled => "context canceled",
-            Error::DeadlineExceeded => "context deadline exceeded",
+            Error::Canceled => "canceled",
+            Error::DeadlineExceeded => "deadline exceeded",
             Error::Io(text) => text,
         })
     }
@@ -90,7 +90,7 @@ fn same_file(a: &Stamp, b: &Stamp) -> bool {
     a.regular && b.regular && a.id == b.id && a.len == b.len && a.modified == b.modified
 }
 fn refused() -> io::Error {
-    io::Error::other("dicom nofollow: link or reparse point refused")
+    io::Error::other("dicom: link or reparse point refused")
 }
 fn absolute(dir: &Path) -> io::Result<PathBuf> {
     let abs = std::path::absolute(dir)?;
@@ -146,7 +146,7 @@ fn nofollow_directory_hops(path: &Path, hops: usize) -> io::Result<fs::Metadata>
                     return Err(refused());
                 }
                 if !m.is_dir() {
-                    return Err(io::Error::other("dicom nofollow: not a directory"));
+                    return Err(io::Error::other("dicom: not a directory"));
                 }
                 current = next;
             }
@@ -185,7 +185,7 @@ fn open_at(dir: &Path, name: &str) -> io::Result<(File, fs::Metadata)> {
     let path = dir.join(name);
     let m = entry_metadata(&path)?;
     if m.is_dir() && !platform::OPENS_DIRECTORY_ENTRIES {
-        return Err(io::Error::other("dicom nofollow: directory entry"));
+        return Err(io::Error::other("dicom: directory entry"));
     }
     let f = File::open(&path)?;
     let i = f.metadata()?;

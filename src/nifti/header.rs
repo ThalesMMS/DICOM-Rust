@@ -390,7 +390,7 @@ fn normalize_header_dimensions(header: &mut Header) -> Result<(), Error> {
     }
     Ok(())
 }
-const HEADER_DESCRIPTION: &[u8] = b"dcm-rust NIfTI-1 export";
+const HEADER_DESCRIPTION: &[u8] = b"dicom-rust NIfTI-1 export";
 const TEMPORAL_UNIT_SECOND: u8 = 8;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct HeaderSpec {

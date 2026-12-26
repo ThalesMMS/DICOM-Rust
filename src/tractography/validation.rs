@@ -17,7 +17,7 @@ pub fn validate(ctx: &Context, r: Option<&Results>, l: Limits) -> Result<()> {
     let mut b = operation(ctx, l)?;
     b.model(r)?;
     let Some(r) = r else {
-        return Err(invalid("nil Results"));
+        return Err(invalid("missing Results"));
     };
     if let Some(metadata) = &r.metadata {
         let m = b.facade(metadata)?;
@@ -56,16 +56,16 @@ fn valid_code(c: &Code, depth: i64) -> Result<()> {
     {
         return Err(invalid("code"));
     }
-    let runes = c.value.chars().count();
+    let chars = c.value.chars().count();
     let urn_like = c.value.contains("://") || c.value.starts_with("urn:");
     match c.kind {
         super::SHORT_CODE => {
-            if runes > 16 || urn_like {
+            if chars > 16 || urn_like {
                 return Err(invalid("short code form"));
             }
         }
         super::LONG_CODE => {
-            if runes <= 16 || urn_like {
+            if chars <= 16 || urn_like {
                 return Err(invalid("long code form"));
             }
         }

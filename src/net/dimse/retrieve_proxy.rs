@@ -1543,7 +1543,7 @@ impl<'a> RetrieveClient<'a> {
         sop_class_uid: &str,
     ) -> Result<RetrieveClient<'a>> {
         let Some(assoc) = assoc else {
-            return Err(Error::new("dicom dimse: nil association"));
+            return Err(Error::new("dicom dimse: missing association"));
         };
         let pc = accepted_context_for_sop_class(assoc, sop_class_uid)?;
         let syntax = transfer_syntax_for_accepted_context(&pc)?;
@@ -1552,7 +1552,7 @@ impl<'a> RetrieveClient<'a> {
     fn validate(&self) -> Result<(&'a Association, Syntax)> {
         let Some(assoc) = self.assoc else {
             return Err(Error::new(
-                "dicom dimse: retrieve client association is nil",
+                "dicom dimse: retrieve client association is missing",
             ));
         };
         if self.presentation_ctx_id == 0 {

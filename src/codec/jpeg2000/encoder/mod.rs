@@ -25,55 +25,6 @@ const CODE_BLOCK_EXPONENT: i64 = 6;
 const CODE_BLOCK_SIZE: usize = 1 << CODE_BLOCK_EXPONENT;
 const MAX_AUTO_LEVELS: i64 = 5;
 const MIN_GUARD_BITS: i64 = 2;
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Quality {
-    #[default]
-    Lossless,
-    Medium,
-    HighCompression,
-}
-impl Quality {
-    pub fn target_ratio(self, rows: u16, columns: u16) -> u32 {
-        match self {
-            Self::Lossless => 0,
-            Self::Medium if u32::from(rows) * u32::from(columns) >= 1024 * 1024 => 8,
-            Self::Medium => 6,
-            Self::HighCompression => 16,
-        }
-    }
-    pub fn encoder_for_frame(self, frame: &[u8], m: &Metadata) -> Result<Encoder, Error> {
-        let ratio = self.target_ratio(m.rows, m.columns);
-        if ratio == 0 {
-            return Encoder::new(&Options {
-                transfer_syntax_uid: UID_LOSSLESS.into(),
-                ..Default::default()
-            });
-        }
-        let bytes = frame.len() / ratio as usize;
-        let (mut low, mut high) = (-8i32, 16i32);
-        let mut best = None;
-        while low <= high {
-            let exponent = low + (high - low) / 2;
-            let encoder = Encoder::new(&Options {
-                transfer_syntax_uid: UID_LOSSY.into(),
-                step_size: 2.0f64.powi(exponent),
-                allow_lossy: true,
-                ..Default::default()
-            })?;
-            let size = encoder.encode_frame(frame, m)?.data.len();
-            if size <= bytes {
-                best = Some(encoder);
-                high = exponent - 1;
-            } else {
-                if best.is_none() && exponent == 16 {
-                    best = Some(encoder);
-                }
-                low = exponent + 1;
-            }
-        }
-        best.ok_or_else(|| unsupported("compression ratio"))
-    }
-}
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Options {
     pub transfer_syntax_uid: String,

@@ -141,7 +141,7 @@ fn region_bytes(r: Region) -> Result<i64, FilterError> {
 }
 fn identity_valid(s: &LocalChainSource) -> Result<(), FilterError> {
     if s.reader.is_none() {
-        return Err(FilterError::invalid("nil chain source"));
+        return Err(FilterError::invalid("missing chain source"));
     }
     if voxel_count(s.identity.dims).is_none() {
         return Err(FilterError::invalid("chain dimensions"));
@@ -163,8 +163,6 @@ fn chain_filter(
 ) -> Result<RegionalFilter, FilterError> {
     let f = match f {
         RegionalFilter::Bilateral(_) | RegionalFilter::NonLocalMeans(_) => *f,
-        RegionalFilter::NilBilateral => return Err(FilterError::invalid("nil chain bilateral")),
-        RegionalFilter::NilNonLocalMeans => return Err(FilterError::invalid("nil chain NLM")),
         _ => {
             return Err(FilterError::invalid(
                 "chain admits only bilateral/NLM; global filters need an external materialized barrier",
@@ -400,7 +398,7 @@ impl Cancellation for ActiveCtx<'_> {
             return Some(e);
         }
         if self.flag.load(Ordering::SeqCst) {
-            return Some(RenderError::new(RenderKind::Canceled, "context canceled"));
+            return Some(RenderError::new(RenderKind::Canceled, "canceled"));
         }
         None
     }
